@@ -1,16 +1,20 @@
 /* Service worker: makes the app open offline.
    Bump VERSION whenever you change any app file, so phones and desktops pick up the update. */
-const VERSION = 'ld-2026-11-10-1';
+const VERSION = 'ld-2026-12-19-9';
 const CORE = [
   './',
   'index.html',
   'manifest.webmanifest',
   'css/app.css',
+  'css/os.css',
   'js/config.js',
   'js/app.js',
   'js/sync.js',
   'js/garmin.js',
+  'js/brief.js',
+  'js/os.js',
   'js/push.js',
+  'img/bg.jpg',
   'icons/icon.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -64,6 +68,11 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   const same = url.origin === self.location.origin;
   if (!same && req.url !== CDN) return; // Supabase API calls always go to the network
+  if (same && url.pathname.includes('/data/')) {
+    // Morning brief: always the newest file from the network, the cached one only offline
+    e.respondWith(fetch(req).then(res => { if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); } return res; }).catch(() => caches.match(req, { ignoreSearch: true })));
+    return;
+  }
   if (req.mode === 'navigate') {
     // App shell: cached copy, so it opens instantly and offline.
     e.respondWith(caches.match('index.html', { ignoreSearch: true }).then(r => r || fetch(req)));

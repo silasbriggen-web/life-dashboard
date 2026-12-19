@@ -84,11 +84,11 @@ async function refresh(){
   const sync=window.LDSync,sb=sync&&sync.client(),user=sync&&sync.user();
   if(!sb||!user||!navigator.onLine)return;
   try{
-    const from=LD.add(LD.T(),-45);
+    const from=LD.add(LD.T(),-120); // 4 months, for the 90-day charts
     const r=await sb.from('garmin_daily').select('date,data').eq('user_id',user.id).gte('date',from).order('date');
     if(r.error)throw r.error;
     const rows={};(r.data||[]).forEach(x=>{rows[x.date]=x.data||{};});
-    // keep older cached rows (outside the 45-day window) so the history card stays filled
+    // keep older cached rows (outside the 120-day window) so the history card stays filled
     Object.keys(cache.rows).forEach(d=>{if(d<from)rows[d]=cache.rows[d];});
     // weigh-ins from the scale (Zepp Life → Apple Health → Shortcut); the table exists only after supabase/scale.sql
     const scale={};
@@ -174,6 +174,6 @@ Object.assign(LD.ACT,{
   }
 });
 
-window.LDGarmin={merge:merge,refresh:refresh,hasData:()=>!!latestDate(),latest:latestDate,todayHtml:todayHtml,setupHtml:setupHtml,scaleHtml:scaleHtml};
+window.LDGarmin={merge:merge,refresh:refresh,hasData:()=>!!latestDate(),latest:latestDate,rows:()=>cache.rows,todayHtml:todayHtml,setupHtml:setupHtml,scaleHtml:scaleHtml};
 LD.render();
 })();

@@ -1,0 +1,566 @@
+/* Silas OS pages. Built like the big training apps: one headline, three dials, one panel per topic, lists instead of boxes.
+   Today (dials, today's session with weather, coming up, morning brief), Plan (block, this week, tests),
+   the top and bottom of Training (recent sessions, load) and Progress (trends you can open).
+   Reads the Garmin / intervals.icu rows (garmin.js) and the app state; only the week arrows change ui. */
+(function(){
+'use strict';
+const LD=window.LD;
+if(!LD)return;
+const esc=LD.esc;
+const num=v=>(v==null||v===''||isNaN(+v))?null:+v;
+/* Personal normal ranges (from the morning check-ins in the Claude project) */
+/* Personal normal ranges live in the private app data (state.custom.normal, sent from Claude),
+   never in this public code. Without them: the middle of the last 60 days. */
+function normalRange(){
+  const c=(LD.state.custom||{}).normal;
+  if(c&&Array.isArray(c.rhr)&&Array.isArray(c.hrv))return c;
+  const t=LD.T(),h=baseline('hrv',t),r=baseline('rhr',t);
+  if(h.m==null||r.m==null||!h.s||!r.s||h.n<14)return null;
+  return {rhr:[Math.round(r.m-r.s/2),Math.round(r.m+r.s/2)],hrv:[Math.round(h.m-h.s/2),Math.round(h.m+h.s/2)],auto:1};
+}
+const TESTS={K5:'5 km test',FTP:'FTP test',R800:'6 × 800 m',VO4:'4 × 4 min VO₂'};
+const DAYN=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const WDAY=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const pd=s=>new Date(s+'T12:00:00');
+const dw=s=>(pd(s).getDay()+6)%7;
+const isoWeek=s=>{const d=pd(s);d.setDate(d.getDate()+3-(d.getDay()+6)%7);const w1=new Date(d.getFullYear(),0,4);return 1+Math.round(((d-w1)/864e5-3+(w1.getDay()+6)%7)/7);};
+const longDate=s=>WDAY[dw(s)]+' · '+pd(s).getDate()+' '+MON[pd(s).getMonth()];
+
+function rows(){try{return (window.LDGarmin&&window.LDGarmin.rows&&window.LDGarmin.rows())||{};}catch(e){return {};}}
+function series(key,days,end){
+  const r=rows(),out=[],t=end||LD.T();
+  for(let i=days-1;i>=0;i--){const d=LD.add(t,-i),v=num((r[d]||{})[key]);out.push({d:d,v:v});}
+  return out;
+}
+const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+function sd(a){const m=mean(a);return a.length>1?Math.sqrt(a.reduce((x,y)=>x+(y-m)*(y-m),0)/(a.length-1)):null;}
+function baseline(key,t){
+  const vals=series(key,60,LD.add(t,-1)).map(x=>x.v).filter(v=>v!=null);
+  return {m:mean(vals),s:sd(vals),n:vals.length};
+}
+/* the newest morning: today, else yesterday (the watch may not have synced yet) */
+function morning(t){
+  const r=rows();
+  for(const d of [t,LD.add(t,-1)]){const x=r[d];if(x&&(num(x.hrv)!=null||num(x.rhr)!=null))return {d:d,x:x};}
+  return null;
+}
+function ampelFor(x){
+  const rhr=num(x.rhr),hrv=num(x.hrv),sc=num(x.sleep_score);
+  if(rhr==null||hrv==null)return null;
+  const N=normalRange();
+  if(!N)return null;
+  // red: resting HR 4+ above the top of normal, HRV 14+ below the bottom of normal, or a very poor night
+  if(rhr>=N.rhr[1]+4||hrv<N.hrv[0]-14||(sc!=null&&sc<50))return 'red';
+  if(rhr<=N.rhr[1]&&hrv>=N.hrv[0]&&(sc==null||sc>=70))return 'green';
+  return 'yellow';
+}
+function readiness(m,t){
+  if(!m)return null;
+  const x=m.x,hb=baseline('hrv',t),rb=baseline('rhr',t);
+  let s=50;
+  const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
+  if(hrv!=null&&hb.m!=null&&hb.s)s+=Math.max(-2.5,Math.min(2.5,(hrv-hb.m)/hb.s))*10;
+  if(rhr!=null&&rb.m!=null&&rb.s)s-=Math.max(-2.5,Math.min(2.5,(rhr-rb.m)/rb.s))*7;
+  if(sl!=null)s+=Math.max(-12,Math.min(8,(sl-7.5)*6));
+  if(ss!=null)s+=Math.max(-10,Math.min(8,(ss-75)/2.5));
+  return {v:Math.round(Math.max(3,Math.min(99,s))),hb:hb,rb:rb};
+}
+const ADVICE={
+  green:['Recovery is on track.','Train as planned.'],
+  yellow:['Take it a bit easier.','Keep the plan, drop one set per exercise or do 4 instead of 5 intervals.'],
+  red:['Recovery first today.','Easy 30 min or a rest day. No intervals, no heavy sets.']
+};
+function fmtH(h){if(h==null)return '–';const m=Math.round(h*60);return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0');}
+
+/* ---------- charts: thin white marks on glass ---------- */
+function ringSvg(f,label,col,w){
+  w=w||140;const r=w/2-9,c=2*Math.PI*r;f=f==null?0:Math.max(0,Math.min(1,f));
+  return '<svg width="'+w+'" height="'+w+'" viewBox="0 0 '+w+' '+w+'" role="img" aria-label="'+esc(label)+'"><circle cx="'+w/2+'" cy="'+w/2+'" r="'+r+'" fill="none" stroke="var(--os-track)" stroke-width="7"/><circle cx="'+w/2+'" cy="'+w/2+'" r="'+r+'" fill="none" stroke="'+(col||'var(--os-ink)')+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+(c*f).toFixed(1)+' '+c.toFixed(1)+'" transform="rotate(-90 '+w/2+' '+w/2+')"/></svg>';
+}
+function lineSvg(sets,o){
+  o=o||{};
+  const W=o.w||260,H=o.h||110,L=o.axis===false?4:26,R=6,Tp=8,B=o.dates===false?6:18;
+  const all=[].concat.apply([],sets.map(s=>s.pts.filter(p=>p.v!=null)));
+  if(all.length<2)return empty('Not enough data yet.');
+  let lo=Math.min.apply(null,all.map(p=>p.v)),hi=Math.max.apply(null,all.map(p=>p.v));
+  if(o.band){lo=Math.min(lo,o.band[0]);hi=Math.max(hi,o.band[1]);}
+  const pad=(hi-lo)*.18||1;lo-=pad;hi+=pad;
+  const n=sets[0].pts.length,x=i=>L+(W-L-R)*i/Math.max(1,n-1),y=v=>Tp+(H-Tp-B)*(1-(v-lo)/(hi-lo));
+  let s='<svg class="os-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'')+'">';
+  if(o.band)s+='<rect x="'+L+'" width="'+(W-L-R)+'" y="'+y(o.band[1]).toFixed(1)+'" height="'+Math.max(1,y(o.band[0])-y(o.band[1])).toFixed(1)+'" fill="var(--os-ink)" opacity=".08" rx="3"/>';
+  if(o.axis!==false)[lo+pad,hi-pad].forEach(v=>{s+='<text x="'+(L-6)+'" y="'+(y(v)+3).toFixed(1)+'" text-anchor="end">'+Math.round(v)+'</text>';});
+  if(o.dates!==false)s+='<text x="'+L+'" y="'+(H-3)+'">'+esc(LD.fmtS(sets[0].pts[0].d))+'</text><text x="'+(W-R)+'" y="'+(H-3)+'" text-anchor="end">'+esc(LD.fmtS(sets[0].pts[n-1].d))+'</text>';
+  sets.forEach((st,k)=>{
+    let path='',pen=false;
+    st.pts.forEach((p,i)=>{if(p.v==null){if(!o.connect)pen=false;return;}path+=(pen?'L':'M')+x(i).toFixed(1)+' '+y(p.v).toFixed(1)+' ';pen=true;});
+    s+='<path d="'+path+'" fill="none" stroke="'+(st.col||'var(--os-ink)')+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"'+(st.dash?' stroke-dasharray="4 4"':'')+'/>';
+    if(k===0){const vs=st.pts.map((p,i)=>({p:p,i:i})).filter(q=>q.p.v!=null),lq=vs[vs.length-1];if(!lq)return;
+      s+='<circle cx="'+x(lq.i).toFixed(1)+'" cy="'+y(lq.p.v).toFixed(1)+'" r="3.5" fill="'+(st.col||'var(--os-ink)')+'" stroke="var(--os-ring)" stroke-width="2"/>';}
+  });
+  return s+'</svg>';
+}
+function barsSvg(items,o){
+  o=o||{};
+  const W=o.w||260,H=o.h||96,B=18,Tp=6,n=items.length,gap=n>10?4:10,bw=(W-gap*(n-1))/n;
+  const mx=Math.max(o.min||1,Math.max.apply(null,items.map(i=>i.v||0)));
+  const y=v=>Tp+(H-Tp-B)*(1-v/mx);
+  let s='<svg class="os-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'')+'">';
+  if(o.ref!=null&&o.ref<=mx)s+='<line x1="0" x2="'+W+'" y1="'+y(o.ref).toFixed(1)+'" y2="'+y(o.ref).toFixed(1)+'" stroke="var(--os-ink)" stroke-dasharray="2 5" opacity=".45"/>';
+  items.forEach((it,i)=>{
+    const x0=i*(bw+gap),v=it.v||0,top=y(v);
+    s+='<rect x="'+x0.toFixed(1)+'" y="'+(v?top:H-B-4).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+(v?Math.max(4,H-B-top):4).toFixed(1)+'" rx="'+Math.min(6,bw/2).toFixed(1)+'" fill="var(--os-ink)" opacity="'+(v?(it.dim?.38:.92):.18)+'"><title>'+esc(it.tip||'')+'</title></rect>';
+    if(it.l)s+='<text x="'+(x0+bw/2).toFixed(1)+'" y="'+(H-3)+'" text-anchor="middle">'+esc(it.l)+'</text>';
+  });
+  return s+'</svg>';
+}
+
+/* ---------- training data ---------- */
+const KIND_COL={Strength:'#eef1f6',Run:'#8fb8ff',Ride:'#7fd6c2',Other:'#f2b38c'};
+function kindOf(z){
+  if(z.type!=='cardio')return 'Strength';
+  const k=String(z.kind||'');
+  return /run|lauf/i.test(k)?'Run':/ride|bike|zwift|rad|cycl/i.test(k)?'Ride':'Other';
+}
+function sessMin(z){return z.type==='cardio'?(num(z.min)||0):(num(z.min)||50);}
+function done(from,to){return LD.state.sessions.filter(z=>z.date>=from&&z.date<=to&&LD.sessHasData(z)).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);}
+function weekMinutes(m){
+  return LD.weekDays(m).map((d,i)=>{
+    const v=done(d,d).reduce((a,z)=>a+sessMin(z),0);
+    return {l:DAYN[i].slice(0,1),v:v,d:d,tip:DAYN[i]+' · '+v+' min'};
+  });
+}
+function nextTests(t,n){
+  const out=[];
+  for(let i=0;i<=150&&out.length<(n||2);i++){const d=LD.add(t,i),p=LD.planFor(d);if(p&&TESTS[p.id])out.push({d:d,n:TESTS[p.id],p:p,in:i});}
+  return out;
+}
+function sessTitle(z){
+  if(z.type==='cardio')return z.kind||'Cardio';
+  return (LD.TNAME&&LD.TNAME[z.type])||z.type;
+}
+function sessMeta(z){
+  if(z.type==='cardio')return [z.dist?z.dist+' km':null,z.min?z.min+' min':null,z.hr?z.hr+' bpm':null,z.w?z.w+' W':null].filter(Boolean).join(' · ');
+  const ex=LD.EXALL||{},ids=Object.keys(z.sets||{}).filter(k=>(z.sets[k]||[]).some(x=>x&&x.reps!=null));
+  return ids.length+' exercises · '+ids.reduce((a,k)=>a+z.sets[k].filter(x=>x&&x.reps!=null).length,0)+' sets';
+}
+const ICO={Strength:'<path d="M3 8v4M6 6v8M14 6v8M17 8v4M6 10h8"/>',Run:'<circle cx="12" cy="4" r="1.6"/><path d="M9 18l2-5 3 2 1 4M11 13l1-5-3 1-2 3M12 8l3 3 2-1"/>',Ride:'<circle cx="5" cy="14" r="3"/><circle cx="15" cy="14" r="3"/><path d="M5 14l3-6h5l2 6M8 8l2 6h5"/>',Other:'<circle cx="10" cy="10" r="6"/><path d="M10 7v3l2 2"/>'};
+const ico=k=>'<span class="os-ico" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'+(ICO[k]||ICO.Other)+'</svg></span>';
+function typeOf(p){
+  if(!p||p.k==='r')return {t:'Rest',c:'rest'};
+  if(TESTS[p.id])return {t:'Test',c:'test'};
+  if(p.k==='s')return {t:'Lift',c:'lift'};
+  const s=(p.id||'')+' '+(p.t||'');
+  if(/RUN|R800|K5|run|lauf/i.test(s))return {t:'Run',c:'run'};
+  if(/ZW|FTP|RIDE|VO4|ride|bike|zwift/i.test(s))return {t:'Bike',c:'bike'};
+  return {t:'Cardio',c:'run'};
+}
+
+/* ---------- layout pieces: few surfaces, clear hierarchy (Whoop / Oura / Apple Fitness / Hevy) ---------- */
+function hero(kick,title,dim,sub,act){
+  return '<header class="os-hero"><div class="os-hl"><div class="os-kick">'+kick+'</div><h1 class="os-title">'+title+(dim?' <span>'+dim+'</span>':'')+'</h1>'
+    +(sub&&sub.length?'<div class="os-sub">'+sub.filter(Boolean).map(x=>'<span>'+x+'</span>').join('<i aria-hidden="true">·</i>')+'</div>':'')+'</div>'
+    +(act?'<div class="os-act">'+act+'</div>':'')+'</header>';
+}
+const sec=(title,body,right,cls)=>'<section class="os-sec'+(cls?' '+cls:'')+'"><div class="os-sh"><h2 class="os-h2">'+title+'</h2>'+(right||'')+'</div>'+body+'</section>';
+const empty=t=>'<p class="os-empty">'+t+'</p>';
+const COLS={green:'#8fe3b0',yellow:'#f4cf7a',red:'#ff9a8f'};
+function dial(f,val,unit,lab,sub,col,act){
+  return '<button class="os-dial" '+(act||'')+'><span class="os-dr">'+ringSvg(f,lab+' '+val,col)+'<span class="c"><b>'+val+'</b>'+(unit?'<small>'+unit+'</small>':'')+'</span></span><span class="os-dl">'+lab+'</span><span class="os-ds">'+sub+'</span></button>';
+}
+function row(left,right,sub,cls,attrs){
+  return '<div class="os-r'+(cls?' '+cls:'')+'"'+(attrs||'')+'><span class="os-rl">'+left+(sub?'<small>'+sub+'</small>':'')+'</span><span class="os-rr">'+right+'</span></div>';
+}
+
+/* ================= TODAY ================= */
+function today(){
+  const t=LD.T(),m=morning(t),x=m?m.x:{},a=m?ampelFor(x):null,rd=readiness(m,t);
+  const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
+  const B=window.LDBrief,p=LD.planFor(t),ty=typeOf(p),tests=nextTests(t,1);
+  const mon=LD.monday(t),wk=weekMinutes(mon),tot=wk.reduce((s,i)=>s+i.v,0);
+  const planned=LD.weekDays(mon).reduce((s,d)=>{const q=LD.planFor(d);return s+(q.k==='r'?0:q.k==='s'?50:45);},0);
+  let h=hero(longDate(t)+' · Week '+isoWeek(t),
+    a?ADVICE[a][0]:rd?'Readiness is '+rd.v+'.':'Good morning.',
+    a?'':rd?'Your normal ranges show up after 14 days of data.':'No recovery data yet.',
+    [a?ADVICE[a][1]:'Wear the watch tonight, then readiness shows up here.'],null);
+  // three dials
+  h+='<div class="os-dials">'
+    +dial(rd?rd.v/100:null,rd?rd.v:'–','','Readiness',a?'HRV '+hrv+' · RHR '+rhr:'no data',a?COLS[a]:'var(--os-ink)',goD('rd'))
+    +dial(sl!=null?sl/8:null,sl!=null?fmtH(sl).replace(' ',''):'–','','Sleep',ss!=null?'score '+Math.round(ss)+(sl!=null&&sl<7?' · short':''):'goal 8 h','#a9c1ff',goD('sleep'))
+    +dial(planned?tot/planned:null,(tot/60).toFixed(1),'h','This week','of '+(planned/60).toFixed(1)+' h planned','var(--os-ink)',goD('week',null,mon))
+    +'</div>';
+  // today's session + weather
+  const w=B?B.weatherInfo(t):null;
+  let tp='<div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span></div>'
+    +'<div class="os-big">'+esc(LD.planName(p))+'</div>'
+    +(p.d&&p.k!=='r'?'<p class="os-desc">'+esc(String(p.d).slice(0,160))+'</p>':p.k==='r'?'<p class="os-desc">Rest day. Sleep, walk, stretch.</p>':'');
+  if(w&&!w.fail)tp+='<div class="os-wx"><span><b>'+w.mx+'°</b> / '+w.mn+'° · '+esc(w.label)+' · rain '+(w.rain!=null?w.rain+' %':'–')+'</span>'+(w.run?'<span class="os-muted">'+esc(w.run)+'</span>':'')+'</div>';
+  const dn=p.k==='c'?doneToday(t):null;
+  if(dn)tp+='<div class="os-cta"><span class="os-done">'+esc(dn)+'</span><button class="os-link" '+goD('act',acts(t)[0].id,t)+'>All stats →</button></div>';
+  else if(p.k!=='r')tp+='<div class="os-cta"><button class="btn os-go" data-a="nav" data-id="train">Start session <span aria-hidden="true">→</span></button>'+(a&&a!=='green'?'<span class="os-muted">'+(a==='red'?'Easy 30 min instead.':'One set less per exercise.')+'</span>':'')+'</div>';
+  // coming up
+  let cu='<div class="os-list">';
+  for(let i=1;i<=4;i++){const d=LD.add(t,i),q=LD.planFor(d),tq=typeOf(q);
+    cu+=row('<span class="os-when">'+(i===1?'Tomorrow':DAYN[dw(d)])+'</span><span class="os-chip '+tq.c+'">'+tq.t+'</span>',esc(LD.planName(q)),'','os-cu');}
+  if(tests[0])cu+=row('<span class="os-when">Next test</span>',esc(tests[0].n)+' <em>in '+tests[0].in+' d</em>','','os-cu');
+  cu+='</div>';
+  // morning brief
+  let br='';
+  if(B){
+    const it=B.items(t),list=[].concat(it.news.slice(0,3).map(x=>['SRF',x]),it.sport.slice(0,2).map(x=>['Sport',x]),it.science.slice(0,1).map(x=>['Study',x]));
+    if(list.length)br=sec('Morning brief','<div class="os-list">'+list.map(q=>{const x=q[1],ok=/^https?:\/\//.test(x.l||'');
+      return '<a class="os-r os-news"'+(ok?' href="'+esc(x.l)+'" target="_blank" rel="noopener"':'')+'><span class="os-src">'+q[0]+'</span><span class="os-rl">'+esc(x.t)+'</span></a>';}).join('')+'</div>',
+      it.at?'<span class="os-muted">'+esc(LD.fmtS(String(it.at).slice(0,10)))+'</span>':'');
+  }
+  h+='<div class="os-main"><div>'+sec('Today','<div class="os-panel os-hero-panel">'+tp+'</div>')+br+'</div><div>'+sec('Coming up','<div class="os-panel">'+cu+'</div>')+'</div></div>';
+  return h;
+}
+
+/* ================= PLAN ================= */
+function blockHtml(t){
+  const from=LD.add(LD.monday(t),-14),weeks=14,to=LD.add(from,weeks*7-1),span=weeks*7;
+  const wk=[];
+  for(let i=0;i<weeks;i++){
+    const m=LD.add(from,i*7),ids=LD.weekDays(m).map(d=>(LD.planFor(d)||{}).id||'');
+    const c=ids.indexOf('DELOAD')>=0?'Deload':ids.some(id=>TESTS[id])?'Tests':ids.filter(id=>id==='REST').length>=4?'Rest':'Build';
+    wk.push({m:m,c:c});
+  }
+  const seg=[];wk.forEach(w=>{const l=seg[seg.length-1];if(l&&l.c===w.c)l.n++;else seg.push({c:w.c,m:w.m,n:1});});
+  const pos=d=>Math.max(0,Math.min(100,LD.diff(from,d)/span*100));
+  let h='<div class="os-block"><div class="os-track">';
+  seg.forEach(s=>{h+='<div class="os-seg '+s.c.toLowerCase()+'" style="left:'+pos(s.m).toFixed(2)+'%;width:'+(s.n*7/span*100).toFixed(2)+'%"><span>'+s.c+'</span></div>';});
+  h+='<div class="os-now" style="left:'+pos(t).toFixed(2)+'%"><b>Now</b></div></div><div class="os-marks">';
+  for(let i=0;i<span;i++){const d=LD.add(from,i),p=LD.planFor(d);if(p&&TESTS[p.id])h+='<div class="os-mark" style="left:'+pos(d).toFixed(2)+'%"><i></i><b>'+esc(TESTS[p.id])+'</b><small>'+esc(LD.fmtS(d))+'</small></div>';}
+  h+='</div><div class="os-ends"><span>'+esc(LD.fmtS(from))+'</span><span>'+esc(LD.fmtS(to))+'</span></div></div>';
+  return h;
+}
+const TEST_BENCH={FTP:'ftp',K5:'k5',VO4:'vo2'};
+function plan(){
+  const t=LD.T(),ui=LD.ui,st=LD.state;
+  if(!ui.osw)ui.osw=LD.monday(t);
+  const m=ui.osw,days=LD.weekDays(m),tests=nextTests(t,4);
+  let h=hero('Plan · Week '+isoWeek(t),
+    tests[0]?esc(tests[0].n)+' in '+tests[0].in+' days.':'Train, recover, repeat.',
+    tests[1]?'Then '+tests.slice(1).map(q=>esc(q.n)).join(', ')+'.':'',
+    ['Rewritten after every test'],null);
+  h+=sec('Block',blockHtml(t),'<span class="os-muted">14 weeks</span>','os-flat');
+  let w='<div class="os-days">';
+  days.forEach(d=>{
+    const p=LD.planFor(d),ty=typeOf(p),logged=done(d,d);
+    w+='<button class="os-day'+(d===t?' today':'')+(d<t?' past':'')+'" data-a="osDay" data-date="'+d+'"><span class="os-dh"><b>'+DAYN[dw(d)]+'</b><small>'+(d===t?'Today':pd(d).getDate()+' '+MON[pd(d).getMonth()])+'</small></span>'
+      +'<span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(p))+'</span>'
+      +(logged.length?'<span class="os-ok">✓ '+logged.map(z=>sessMin(z)+' min').join(' + ')+'</span>':d<t&&p.k!=='r'?'<span class="os-miss">not logged</span>':'<span></span>')+'</button>';
+  });
+  w+='</div>';
+  const nav='<span class="os-wnav"><button class="ib" data-a="osWeekPrev" aria-label="Previous week">‹</button>'+(m!==LD.monday(t)?'<button class="ib t" data-a="osWeekNow">This week</button>':'')+'<button class="ib" data-a="osWeekNext" aria-label="Next week">›</button></span>';
+  h+=sec(m===LD.monday(t)?'This week':'Week '+isoWeek(m),w,'<span class="os-wnav"><button class="os-link" '+goD('week',null,m)+'>Week stats →</button>'+nav.replace('<span class="os-wnav">',''),'os-flat');
+  // tests: date, countdown and the last result
+  let tl='';
+  tests.forEach(q=>{const bid=TEST_BENCH[q.p.id],b=(LD.BM||[]).find(x=>x.id===bid),es=bid?(st.bench[bid]||[]):[],l=es[es.length-1];
+    tl+=row(esc(q.n),esc(LD.fmtS(q.d))+' <em>in '+q.in+' d</em>',l?'last '+(b&&b.time?LD.fmtT(l.v):LD.r1(l.v)+(b&&b.u&&b.u!=='m:ss'?' '+b.u:''))+' · '+LD.fmtS(l.date):'');});
+  h+=sec('Tests',tests.length?'<div class="os-panel"><div class="os-list">'+tl+'</div></div>':empty('No tests in the plan yet.'));
+  return h;
+}
+
+/* ================= TRAINING ================= */
+function trainTop(s){
+  const t=LD.T(),p=LD.planFor(s),ty=typeOf(p);
+  const nav='<span class="os-wnav"><button class="ib" data-a="dprev" aria-label="Previous day">‹</button>'+(s!==t?'<button class="ib t" data-a="osToday">Today</button>':'')+'<button class="ib" data-a="dnext" aria-label="Next day">›</button></span>';
+  return hero('Training · '+(s===t?'today':esc(longDate(s))),esc(LD.planName(p))+'.','',['<span class="os-chip '+ty.c+'">'+ty.t+'</span>',p.d&&p.k!=='r'?esc(String(p.d).split(/[.]/)[0].slice(0,90)):null,LD.planSel?LD.planSel(s):null],nav);
+}
+function trainBottom(){
+  const t=LD.T(),list=done(LD.add(t,-13),t);
+  const recent=list.length?'<div class="os-list">'+list.slice(0,8).map(z=>{const k=kindOf(z);
+    return row(ico(k)+'<span class="os-rt"><b>'+esc(sessTitle(z))+'</b><small>'+esc(DAYN[dw(z.date)]+' '+LD.fmtS(z.date))+'</small></span>',esc(sessMeta(z))+' <span class="os-chev" aria-hidden="true">›</span>','','os-wo os-tap',' '+(z.gid&&acts(z.date).some(q=>String(q.id)===z.gid)?goD('act',z.gid,z.date):'data-a="osDay" data-date="'+esc(z.date)+'"'));}).join('')+'</div>':empty('Nothing logged in the last 14 days.');
+  // load: share by sport (one stacked bar) and hours per week
+  const m28=done(LD.add(t,-27),t),mix={};m28.forEach(z=>{const k=kindOf(z);mix[k]=(mix[k]||0)+sessMin(z);});
+  const parts=['Strength','Run','Ride','Other'].map(k=>({l:k,v:mix[k]||0,col:KIND_COL[k]})).filter(p=>p.v),tot=parts.reduce((a,p)=>a+p.v,0);
+  const w8=[];for(let i=7;i>=0;i--){const mo=LD.add(LD.monday(t),-7*i),v=done(mo,LD.add(mo,6)).reduce((a,z)=>a+sessMin(z),0);w8.push({l:'W'+isoWeek(mo),v:v/60,dim:i===0,tip:'Week '+isoWeek(mo)+' · '+(v/60).toFixed(1)+' h'});}
+  let ld='';
+  if(tot)ld+='<div class="os-mixbar">'+parts.map(p=>'<i style="flex:'+p.v+';background:'+p.col+'" title="'+p.l+'"></i>').join('')+'</div><div class="os-legend">'+parts.map(p=>'<span><i class="os-dot" style="background:'+p.col+'"></i>'+p.l+' '+Math.round(p.v/tot*100)+' %</span>').join('')+'</div>';
+  ld+='<div class="os-subh">Hours per week</div>'+barsSvg(w8,{label:'Training hours per week',min:3,h:150,w:460});
+  return '<div class="os-two">'+sec('Last 14 days','<div class="os-panel">'+recent+'</div>')+sec('Load · 28 days','<div class="os-panel">'+ld+'</div>')+'</div>';
+}
+
+/* ---------- cardio from Garmin (via intervals.icu): nothing to type in ---------- */
+const NOT_CARDIO=/strength|yoga|pilates|breath|meditation|stretch|mobility/;
+function acts(s){const r=rows()[s]||{};return (r.activities||[]).filter(a=>!NOT_CARDIO.test(String(a.type||'')));}
+function actName(a){const t=String(a.type||'');return /virtual_ride|indoor/.test(t)?'Zwift ride':/cycl|ride/.test(t)?'Ride':/run/.test(t)?(a.trainer?'Treadmill run':'Run'):/swim/.test(t)?'Swim':/walk|hik/.test(t)?'Walk':(a.name||'Cardio');}
+function actKind(a){const n=actName(a);return /ride/i.test(n)?'Ride':/run/i.test(n)?'Run':'Other';}
+function pace(min,km){const x=Math.round(min*60/km);return Math.floor(x/60)+':'+String(x%60).padStart(2,'0');}
+const hm=m=>m==null?'–':Math.floor(m/60)+':'+String(Math.round(m%60)).padStart(2,'0');
+function planMin(p){const m=String((p.t||'')+' '+(p.d||'')).match(/(\d+)\s*(?:[–-]\s*\d+\s*)?min/);return m?+m[1]:null;}
+function zoneBar(z,title){
+  const tot=(z||[]).reduce((a,v)=>a+(v||0),0);if(!tot)return '';
+  const col=['#9aa6b8','#8fb8ff','#7fd6c2','#f4cf7a','#f2a37a','#ff8a80','#d39cff'];
+  return '<div class="os-zone"><div class="os-zh"><span>'+title+'</span><span class="os-muted">'+z.map((v,i)=>v?'Z'+(i+1)+' '+Math.round(v/tot*100)+'%':null).filter(Boolean).join(' · ')+'</span></div>'
+    +'<div class="os-zb">'+z.map((v,i)=>v?'<i style="flex:'+v+';background:'+col[i]+'" title="Zone '+(i+1)+': '+Math.round(v)+' min"></i>':'').join('')+'</div></div>';
+}
+/* val may be pre-built HTML only when passed as {h:'...'}; everything else is escaped */
+function stat(lab,val,unit,sub){return '<div class="os-st"><span>'+esc(lab)+'</span><b>'+(val&&val.h!=null?val.h:esc(val))+(unit?'<small>'+esc(unit)+'</small>':'')+'</b>'+(sub?'<em>'+esc(sub)+'</em>':'')+'</div>';}
+function actHtml(a,p,s){
+  const k=actKind(a),run=k==='Run',z=LD.state.sessions.find(q=>q.gid===String(a.id)),pm=planMin(p);
+  const tm=a.start&&a.start.length>15?a.start.slice(11,16):'';
+  let h='<div class="os-act-h">'+ico(k)+'<span class="os-rt"><b>'+esc(actName(a))+'</b><small>'+(tm?esc(tm)+' · ':'')+'from Garmin</small></span>'
+    +(pm&&a.min?'<span class="os-pill">'+(a.min>=pm*.9?'✓ ':'')+Math.round(a.min)+' of '+pm+' min planned</span>':'')+'</div>';
+  const more='<button class="os-link os-more2" '+goD('act',a.id,s)+'>All stats, zones and trend →</button>';
+  h+='<div class="os-stats">'
+    +stat('Time',hm(a.min),'')
+    +(a.km?stat('Distance',LD.r1(a.km),'km'):'')
+    +(run&&a.km&&a.min?stat('Pace',pace(a.min,a.km),'/km'):(a.kmh?stat('Speed',a.kmh,'km/h'):''))
+    +(a.watts?stat('Power',Math.round(a.watts),'W',a.np?'NP '+Math.round(a.np):''):'')
+    +(a.hr?stat('Heart rate',Math.round(a.hr),'bpm',a.hr_max?'max '+a.hr_max:''):'')
+    +(a.load!=null?stat('Load',Math.round(a.load),'',a['if']?'IF '+a['if']:''):'')
+    +(a.cad?stat('Cadence',a.cad,run?'spm':'rpm'):'')
+    +(a.elev?stat('Climb',a.elev,'m'):'')
+    +(a.kcal?stat('Energy',a.kcal,'kcal'):'')
+    +'</div>';
+  h+=zoneBar(a.hrz,'Heart-rate zones')+zoneBar(a.pz,'Power zones');
+  if(a.decoup!=null)h+='<p class="os-note">Aerobic decoupling <b>'+esc(a.decoup)+' %</b>'+(Math.abs(a.decoup)<5?' · heart rate stayed steady, solid base.':' · heart rate drifted, the base still needs work.')+'</p>';
+  // the one thing to add by hand: how it felt
+  const fv=z&&z.feel!=null?z.feel:null;
+  h+=more;
+  h+='<div class="os-feel"><span>How did it feel?</span><div>'+[1,2,3,4,5,6,7,8,9,10].map(v=>'<button class="'+(fv===v?'on':'')+'" data-a="osFeel" data-id="'+esc(String(a.id))+'" data-date="'+s+'" data-v="'+v+'">'+v+'</button>').join('')+'</div></div>';
+  return '<section class="os-panel os-actp">'+h+'</section>';
+}
+function cardioDay(s){
+  const p=LD.planFor(s),list=acts(s),t=LD.T();
+  if(list.length)return list.map(a=>actHtml(a,p,s)).join('');
+  const g=window.LDGarmin,last=g&&g.latest?g.latest():null;
+  let h='<section class="os-panel os-wait"><div class="os-big sm">'+(s>t?'Planned.':'Waiting for Garmin.')+'</div><p class="os-desc">'
+    +(s>t?'After the session, time, heart rate, power and zones show up here by themselves.':'Garmin → intervals.icu → here, every 30 min. Nothing to type in.'+(last?' Latest data: '+esc(LD.fmtS(last))+'.':''))+'</p>'
+    +'<div class="os-cta"><button class="btn ghost" data-a="osRefresh">Check now</button><button class="os-link" data-a="tmode" data-m="cardio">Log by hand instead</button></div></section>';
+  return h;
+}
+function doneToday(t){const a=acts(t)[0];return a?'✓ Done · '+hm(a.min)+(a.km?' · '+LD.r1(a.km)+' km':'')+(a.watts?' · '+Math.round(a.watts)+' W':'')+(a.hr?' · '+Math.round(a.hr)+' bpm':''):null;}
+
+/* ================= PROGRESS ================= */
+function trend(key,lab,unit,pts,o){
+  o=o||{};
+  const vals=pts.filter(p=>p.v!=null);
+  const last=vals.length?vals[vals.length-1].v:null,first=vals.length?vals[0].v:null;
+  const fmt=o.fmt||(v=>Math.round(v*10)/10);
+  const dl=last!=null&&first!=null&&vals.length>1?last-first:null,good=dl==null||dl===0?'':((o.lowGood?dl<0:dl>0)?' up':' down');
+  let h='<button class="os-tr" '+(o.go||goD('m',key))+'><span class="os-tl"><b>'+lab+'</b><small>'+(o.sub||'')+'</small></span>'
+    +'<span class="os-ts">'+(vals.length>1?lineSvg([{pts:pts}],{label:lab,h:36,axis:false,dates:false,connect:1}):'')+'</span>'
+    +'<span class="os-tv"><b>'+(last!=null?fmt(last):'–')+'</b>'+(unit?'<small>'+unit+'</small>':'')+(dl!=null?'<em class="'+good+'">'+(dl>0?'+':dl<0?'−':'±')+fmt(Math.abs(dl))+'</em>':'')+'</span><span class="os-chev" aria-hidden="true">›</span></button>';
+  return h;
+}
+function prog(){
+  const t=LD.T(),m=morning(t),x=m?m.x:{},r=rows();
+  const H28=series('hrv',28,t),R28=series('rhr',28,t);
+  const avg=a=>mean(a.filter(p=>p.v!=null).map(p=>p.v));
+  const hNow=avg(H28.slice(-14)),hOld=avg(H28.slice(0,14)),rNow=avg(R28.slice(-14)),rOld=avg(R28.slice(0,14));
+  let title='Holding steady.',dim='';
+  if(hNow!=null&&hOld!=null&&rNow!=null&&rOld!=null){
+    if(hNow>=hOld&&rNow<=rOld){title='Your body is adapting.';dim='HRV up, resting HR down.';}
+    else if(hNow<hOld-3&&rNow>rOld+1){title='Recovery is lagging.';dim='HRV down, resting HR up.';}
+    else dim='HRV and resting HR in range.';
+  }else{title='Waiting for watch data.';dim='Connect intervals.icu in Settings.';}
+  const RD=[];for(let i=27;i>=0;i--){const d=LD.add(t,-i),rx=r[d];const q=rx&&num(rx.hrv)!=null?readiness({d:d,x:rx},d):null;RD.push({d:d,v:q?q.v:null});}
+  const vo2=(LD.state.bench.vo2||[]).slice(-12).map(e=>({d:e.date,v:e.v}));
+  let h=hero('Progress · last 28 days',title,dim,[],null);
+  let tr='';
+  tr+=trend('rd','Readiness','',RD,{sub:'your 60-day baseline = 50',fmt:v=>Math.round(v),go:goD('rd')});
+  const N=normalRange();
+  tr+=trend('hrv','HRV','ms',H28,{sub:N?'normal '+N.hrv.join('–'):'',band:N&&N.hrv,fmt:v=>Math.round(v)});
+  tr+=trend('rhr','Resting HR','bpm',R28,{sub:N?'normal '+N.rhr.join('–'):'',band:N&&N.rhr,lowGood:1,fmt:v=>Math.round(v)});
+  tr+=trend('sl','Sleep','h',series('sleep_h',28,t),{sub:'goal 8 h',band:[8,9],fmt:v=>Math.round(v*10)/10,go:goD('sleep')});
+  if(series('ctl',42,t).some(p=>p.v!=null))tr+=trend('ctl','Fitness','CTL',series('ctl',42,t),{sub:'42 days, from intervals.icu',fmt:v=>Math.round(v)});
+  if(vo2.length)tr+=trend('vo2','VO₂max','',vo2,{sub:'Garmin estimate',fmt:v=>Math.round(v)});
+  h+=sec('Trends','<div class="os-panel os-trends">'+tr+'</div>');
+  // more from the watch, only what has data
+  let mo='';
+  [['bb_high','Body battery','','peak of the day'],['steps','Steps','','per day'],['stress','Stress','','Garmin, lower is calmer'],['sleep_hr','Sleeping HR','bpm','average during sleep'],
+   ['spo2','SpO₂','%','overnight'],['resp','Respiration','br/min','overnight'],['hrv_sdnn','HRV (SDNN)','ms','second HRV measure'],['atl','Fatigue','ATL','7-day load'],['ramp','Ramp rate','/wk','fitness change per week'],['body_fat','Body fat','%','from the scale'],['weight_kg','Weight (scale)','kg','from intervals.icu']].forEach(q=>{
+    const pts=series(q[0],28,t);if(pts.some(p=>p.v!=null))mo+=trend(q[0],q[1],q[2],pts,{sub:q[3],fmt:(METRIC[q[0]]||{}).f,lowGood:(METRIC[q[0]]||{}).low});});
+  if(mo)h+=sec('More from the watch','<div class="os-panel os-trends">'+mo+'</div>');
+  // strength: estimated max per lift
+  const EXA=LD.EXALL||{};let lf='';
+  Object.keys(EXA).map(id=>EXA[id]).filter(e=>!e.sec&&!e.bw).map(ex=>({ex:ex,es:LD.e1Entries(ex.id)})).filter(q=>q.es.length)
+    .sort((a,b)=>a.es[a.es.length-1].date<b.es[b.es.length-1].date?1:-1).slice(0,8)
+    .forEach(q=>{lf+=trend('lift-'+q.ex.id,esc(q.ex.n),'kg',q.es.map(e=>({d:e.date,v:e.v})),{sub:'estimated 1-rep max',go:goD('lift',q.ex.id)});});
+  if(lf)h+=sec('Strength',P(lf).replace('os-panel os-pad','os-panel os-trends'));
+  return h;
+}
+
+/* ================= DETAILS: more stats, one tap deeper ================= */
+const goD=(t,id,d)=>'data-a="osD" data-t="'+t+'"'+(id!=null?' data-id="'+esc(String(id))+'"':'')+(d?' data-d="'+d+'"':'');
+const back='<button class="os-back" data-a="osBack"><span aria-hidden="true">‹</span> Back</button>';
+function rangeSeg(){const r=LD.ui.osR||28;return '<div class="seg os-range">'+[7,28,90].map(v=>'<button class="'+(r===v?'on':'')+'" data-a="osRange" data-v="'+v+'">'+v+' days</button>').join('')+'</div>';}
+function statsGrid(list){return '<div class="os-stats">'+list.filter(Boolean).join('')+'</div>';}
+function tbl(head,body){return '<table class="os-tbl"><thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+body.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>';}
+const P=b=>'<div class="os-panel os-pad">'+b+'</div>';
+function sumStats(pts){const v=pts.filter(p=>p.v!=null).map(p=>p.v);if(!v.length)return null;
+  const lo=Math.min.apply(null,v),hi=Math.max.apply(null,v),m=mean(v),half=Math.floor(v.length/2);
+  return {n:v.length,avg:m,min:lo,max:hi,last:v[v.length-1],ch:v.length>3?mean(v.slice(half))-mean(v.slice(0,half)):null,
+    minD:pts.find(p=>p.v===lo).d,maxD:pts.find(p=>p.v===hi).d};}
+function weeklyAvg(key,weeks,t){
+  const out=[];for(let i=weeks-1;i>=0;i--){const mo=LD.add(LD.monday(t),-7*i),v=series(key,7,LD.add(mo,6)).filter(p=>p.v!=null&&p.d<=t).map(p=>p.v);out.push({mo:mo,v:v.length?mean(v):null,n:v.length});}
+  return out;
+}
+const METRIC={
+  hrv:{l:'HRV',u:'ms',f:v=>Math.round(v),nband:'hrv',note:'Overnight HRV from the watch. Higher than your own normal usually means you recovered well.'},
+  rhr:{l:'Resting HR',u:'bpm',f:v=>Math.round(v),nband:'rhr',low:1,note:'Lowest steady heart rate overnight. A rise of 3+ bpm over your normal often comes with stress, illness or too much load.'},
+  sleep_h:{l:'Sleep',u:'h',f:v=>Math.round(v*10)/10,band:[8,9],note:'Time asleep. Goal 8 h.'},
+  sleep_score:{l:'Sleep score',u:'',f:v=>Math.round(v)},
+  sleep_hr:{l:'Sleeping HR',u:'bpm',f:v=>Math.round(v),low:1},
+  ctl:{l:'Fitness (CTL)',u:'',f:v=>Math.round(v),note:'Chronic training load: the 42-day average of your daily load. Goes up slowly when you train consistently.'},
+  atl:{l:'Fatigue (ATL)',u:'',f:v=>Math.round(v),low:1,note:'Acute training load: the 7-day average. Fitness minus fatigue is your form.'},
+  ramp:{l:'Ramp rate',u:'/wk',f:v=>Math.round(v*10)/10,note:'How fast fitness changes per week. Above about 5–7 per week is a lot.'},
+  vo2:{l:'VO₂max',u:'',f:v=>Math.round(v)},
+  weight_kg:{l:'Weight',u:'kg',f:v=>Math.round(v*10)/10},
+  body_fat:{l:'Body fat',u:'%',f:v=>Math.round(v*10)/10,low:1},
+  bb_high:{l:'Body battery',u:'',f:v=>Math.round(v)},
+  steps:{l:'Steps',u:'',f:v=>Math.round(v)},
+  stress:{l:'Stress',u:'',f:v=>Math.round(v),low:1},
+  spo2:{l:'SpO₂',u:'%',f:v=>Math.round(v*10)/10},
+  resp:{l:'Respiration',u:'br/min',f:v=>Math.round(v*10)/10,low:1},
+  hrv_sdnn:{l:'HRV (SDNN)',u:'ms',f:v=>Math.round(v)}
+};
+function metricBody(key,pts,o){
+  const M=METRIC[key]||{l:key,u:'',f:v=>v},s=sumStats(pts);
+  if(!s)return empty('No data in this range yet.');
+  let h=P(lineSvg([{pts:pts}],{label:M.l,band:M.band||(M.nband&&normalRange()?normalRange()[M.nband]:null),h:200,w:640,connect:1}));
+  h+=sec('Numbers',P(statsGrid([stat('Latest',M.f(s.last),M.u),stat('Average',M.f(s.avg),M.u),stat('Lowest',M.f(s.min),M.u,LD.fmtS(s.minD)),stat('Highest',M.f(s.max),M.u,LD.fmtS(s.maxD)),
+    s.ch!=null?stat('Change',{h:'<span class="'+(((M.low?s.ch<0:s.ch>0))?'os-up':'os-down')+'">'+(s.ch>0?'+':'')+esc(M.f(s.ch))+'</span>'},M.u,'second half vs first half'):null,stat('Days with data',s.n,'')])));
+  if(!o||!o.noWeeks){const w=weeklyAvg(key,8,LD.T()).filter(x=>x.v!=null);
+    if(w.length>1)h+=sec('Weekly average',P(tbl(['Week','Average','Days'],w.slice().reverse().map(x=>['W'+isoWeek(x.mo)+' · '+LD.fmtS(x.mo),M.f(x.v)+' '+M.u,x.n]))));}
+  if(M.note)h+='<p class="os-note os-foot2">'+M.note+'</p>';
+  return h;
+}
+function metricDetail(key){
+  const t=LD.T(),r=LD.ui.osR||28,M=METRIC[key]||{l:key,u:''};
+  const pts=series(key,r,t);
+  const s=sumStats(pts);
+  return back+hero('Progress · '+M.l,s?M.f(s.last)+(M.u?' '+M.u:'')+'.':'No data yet.',s?'Average '+M.f(s.avg)+' over '+r+' days.':'',[],rangeSeg())+metricBody(key,pts);
+}
+function contrib(lab,val,state,frac,sub){
+  const c=state==='Optimal'?'#8fe3b0':state==='Good'?'#c9e7d4':state==='Fair'?'#f4cf7a':'#ff9a8f';
+  return '<div class="os-con"><div class="os-conh"><span>'+lab+'<small>'+sub+'</small></span><b>'+val+' <em style="color:'+c+'">'+state+'</em></b></div><div class="os-conb"><i style="width:'+Math.round(Math.max(.04,Math.min(1,frac))*100)+'%;background:'+c+'"></i></div></div>';
+}
+function readinessDetail(){
+  const t=LD.T(),m=morning(t),x=m?m.x:{},a=m?ampelFor(x):null,rd=readiness(m,t),r=rows(),R=LD.ui.osR||28;
+  const hb=baseline('hrv',t),rb=baseline('rhr',t),hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score),ctl=num(x.ctl),atl=num(x.atl);
+  const RD=[];for(let i=R-1;i>=0;i--){const d=LD.add(t,-i),rx=r[d];const q=rx&&num(rx.hrv)!=null?readiness({d:d,x:rx},d):null;RD.push({d:d,v:q?q.v:null});}
+  const st=(z,lowGood)=>{z=lowGood?-z:z;return z>=.5?'Optimal':z>=-.5?'Good':z>=-1.5?'Fair':'Pay attention';};
+  let c='';
+  if(hrv!=null&&hb.m!=null)c+=contrib('HRV',hrv+' ms',st(hb.s?(hrv-hb.m)/hb.s:0),.5+(hb.s?(hrv-hb.m)/hb.s/4:0),'baseline '+Math.round(hb.m)+' ms');
+  if(rhr!=null&&rb.m!=null)c+=contrib('Resting HR',rhr+' bpm',st(rb.s?(rhr-rb.m)/rb.s:0,1),.5-(rb.s?(rhr-rb.m)/rb.s/4:0),'baseline '+Math.round(rb.m)+' bpm');
+  if(sl!=null)c+=contrib('Sleep',fmtH(sl),sl>=7.75?'Optimal':sl>=7?'Good':sl>=6?'Fair':'Pay attention',sl/8.5,'goal 8 h');
+  if(ss!=null)c+=contrib('Sleep score',Math.round(ss),ss>=80?'Optimal':ss>=70?'Good':ss>=55?'Fair':'Pay attention',ss/100,'from Garmin');
+  if(ctl!=null&&atl!=null){const f=ctl-atl;c+=contrib('Form',(f>0?'+':'')+Math.round(f),f>=-10?'Good':f>=-25?'Fair':'Pay attention',.5+f/60,'fitness '+Math.round(ctl)+' − fatigue '+Math.round(atl));}
+  let h=back+hero('Today · Readiness',rd?rd.v+' of 100.':'No data yet.',a?ADVICE[a][0]:'',a?[ADVICE[a][1]]:[],rangeSeg());
+  h+=sec('Contributors',c?P(c):empty('Waiting for watch data.'));
+  h+=sec('Readiness · '+R+' days',P(lineSvg([{pts:RD}],{label:'Readiness',band:[45,55],h:180,w:640,connect:1})));
+  h+='<p class="os-note os-foot2">Readiness starts at 50, your normal day. HRV above your 60-day baseline and resting HR below it add points; short sleep, a low sleep score and both of them below normal take points away.'+(normalRange()?' Green from resting HR ≤ '+normalRange().rhr[1]+' and HRV ≥ '+normalRange().hrv[0]+(normalRange().auto?' (from your last 60 days)':'')+'.':'')+'</p>';
+  return h;
+}
+function sleepDetail(){
+  const t=LD.T(),m=morning(t),x=m?m.x:{},R=LD.ui.osR||28;
+  const S=series('sleep_h',R,t),s=sumStats(S),s7=series('sleep_h',7,t).filter(p=>p.v!=null);
+  const debt=s7.reduce((a,p)=>a+Math.max(0,8-p.v),0);
+  let h=back+hero('Today · Sleep',num(x.sleep_h)!=null?fmtH(num(x.sleep_h))+' asleep.':'No sleep data yet.',num(x.sleep_score)!=null?'Score '+Math.round(x.sleep_score)+'.':'',[s?'Average <b>'+fmtH(s.avg)+'</b> over '+R+' days':null],rangeSeg());
+  h+=sec('Last night',P(statsGrid([stat('Asleep',fmtH(num(x.sleep_h)),''),num(x.sleep_score)!=null?stat('Score',Math.round(x.sleep_score),''):null,num(x.sleep_q)!=null?stat('Quality',x.sleep_q,'/ 4'):null,
+    num(x.sleep_hr)!=null?stat('Sleeping HR',Math.round(x.sleep_hr),'bpm'):null,num(x.hrv)!=null?stat('HRV',x.hrv,'ms'):null,num(x.spo2)!=null?stat('SpO₂',x.spo2,'%'):null,num(x.resp)!=null?stat('Respiration',x.resp,'br/min'):null])));
+  h+=sec('Sleep debt · 7 nights',P('<div class="os-num2">'+fmtH(debt)+'</div><p class="os-note">Hours missing to 8 h, added up over the last '+s7.length+' nights. Two early nights pay most of it back.</p>'));
+  h+=sec('Sleep · '+R+' days',metricBody('sleep_h',S,{noWeeks:0}));
+  if(series('sleep_hr',R,t).some(p=>p.v!=null))h+=sec('Sleeping heart rate',P(lineSvg([{pts:series('sleep_hr',R,t)}],{label:'Sleeping HR',h:140,w:640,connect:1})));
+  return h;
+}
+function weekDetail(mon){
+  const t=LD.T(),days=LD.weekDays(mon),r=rows();
+  let list='',tot=0,load=0,plan=0;const mix={};
+  days.forEach(d=>{const p=LD.planFor(d),ty=typeOf(p),ds=done(d,d),mins=ds.reduce((a,z)=>a+sessMin(z),0);tot+=mins;plan+=p.k==='r'?0:p.k==='s'?50:45;
+    ds.forEach(z=>{const k=kindOf(z);mix[k]=(mix[k]||0)+sessMin(z);});
+    ((r[d]||{}).activities||[]).forEach(a=>{if(a.load)load+=a.load;});
+    list+=row('<span class="os-when">'+DAYN[dw(d)]+' '+pd(d).getDate()+'.</span><span class="os-chip '+ty.c+'">'+ty.t+'</span><span>'+esc(LD.planName(p))+'</span>',ds.length?'✓ '+mins+' min':d<t&&p.k!=='r'?'<em>not logged</em>':'<em>–</em>','',ds.length?'':'os-dim');});
+  const prev=[1,2,3,4].map(i=>{const mo=LD.add(mon,-7*i);let L=0;LD.weekDays(mo).forEach(d=>((r[d]||{}).activities||[]).forEach(a=>{if(a.load)L+=a.load;}));return L;});
+  const pavg=mean(prev),strN=done(mon,LD.add(mon,6)).filter(z=>z.type!=='cardio'),sets=strN.reduce((a,z)=>a+Object.keys(z.sets||{}).reduce((b,k)=>b+(z.sets[k]||[]).filter(x=>x&&x.reps!=null).length,0),0);
+  const nav='<span class="os-wnav"><button class="ib" data-a="osD" data-t="week" data-d="'+LD.add(mon,-7)+'" aria-label="Previous week">‹</button><button class="ib" data-a="osD" data-t="week" data-d="'+LD.add(mon,7)+'" aria-label="Next week">›</button></span>';
+  let h=back+hero('Week '+isoWeek(mon)+' · '+LD.fmtS(mon)+' – '+LD.fmtS(LD.add(mon,6)),(tot/60).toFixed(1)+' h trained.','of about '+(plan/60).toFixed(1)+' h planned.',[],nav);
+  h+=sec('Numbers',P(statsGrid([stat('Time',(tot/60).toFixed(1),'h'),stat('Sessions',done(mon,LD.add(mon,6)).length,''),stat('Load',Math.round(load),'TSS',pavg?'4-week avg '+Math.round(pavg):''),
+    stat('Strength sets',sets,'',strN.length+(strN.length===1?' session':' sessions')),...['Run','Ride','Other'].filter(k=>mix[k]).map(k=>stat(k,Math.round(mix[k]),'min'))])));
+  h+=sec('Day by day',P('<div class="os-list">'+list+'</div>'));
+  const C=series('ctl',42,LD.add(mon,6)),A=series('atl',42,LD.add(mon,6));
+  if(C.some(p=>p.v!=null))h+=sec('Fitness and fatigue',P(lineSvg([{pts:C},{pts:A,col:'var(--os-ink2)',dash:1}],{label:'Fitness and fatigue',h:160,w:640})+'<div class="os-legend"><span><i class="os-li1"></i>Fitness</span><span><i class="os-li2"></i>Fatigue</span></div>'));
+  return h;
+}
+function actDetail(id,d){
+  const a=(acts(d)||[]).find(q=>String(q.id)===String(id));
+  if(!a)return back+hero('Activity','Not found.','',[],null);
+  const k=actKind(a),run=k==='Run',p=LD.planFor(d),kg=(()=>{const ws=Object.keys(LD.state.weights).filter(x=>x<=d&&LD.state.weights[x]!=null).sort();return ws.length?LD.state.weights[ws[ws.length-1]]:null;})();
+  const all=[];Object.keys(rows()).sort().forEach(dd=>acts(dd).forEach(q=>all.push(Object.assign({d:dd},q))));
+  const hrMax=Math.max.apply(null,all.map(q=>q.hr_max||0).concat([a.hr_max||0]))||null;
+  const same=all.filter(q=>actKind(q)===k&&q.d<=d).slice(-10);
+  const tm=a.start&&a.start.length>15?a.start.slice(11,16):'';
+  let h=back+hero(longDate(d)+(tm?' · '+esc(tm):''),esc(actName(a))+'.',[a.km?LD.r1(a.km)+' km':null,hm(a.min)].filter(Boolean).join(' · '),[esc(LD.planName(p))+(planMin(p)?' · '+planMin(p)+' min planned':'')],null);
+  h+=sec('Overview',P(statsGrid([stat('Moving time',hm(a.min),''),a.elapsed?stat('Elapsed',hm(a.elapsed),''):null,a.km?stat('Distance',LD.r1(a.km),'km'):null,
+    run&&a.km&&a.min?stat('Pace',pace(a.min,a.km),'/km'):a.kmh?stat('Speed',a.kmh,'km/h',a.kmh_max?'max '+a.kmh_max:''):null,
+    a.load!=null?stat('Load',Math.round(a.load),'TSS'):null,a.trimp?stat('TRIMP',a.trimp,''):null,a.elev?stat('Climb',a.elev,'m'):null,a.kcal?stat('Energy',a.kcal,'kcal'):null,
+    a.cad?stat('Cadence',a.cad,run?'spm':'rpm'):null,a.temp!=null?stat('Temperature',Math.round(a.temp),'°C'):null,stat('Where',a.trainer?'Indoor':'Outdoor','')])));
+  if(a.watts||a.np)h+=sec('Power',P(statsGrid([a.watts?stat('Average',Math.round(a.watts),'W'):null,a.np?stat('Normalized',Math.round(a.np),'W'):null,a.w_max?stat('Max',Math.round(a.w_max),'W'):null,
+    a.watts&&kg?stat('Per kg',(a.watts/kg).toFixed(2),'W/kg','at '+LD.r1(kg)+' kg'):null,a['if']?stat('Intensity',a['if'],'IF'):null,a.vi?stat('Variability',a.vi,'VI','1.00 = perfectly steady'):null,
+    a.ftp?stat('FTP used',a.ftp,'W'):null,a.eftp?stat('Estimated FTP',a.eftp,'W','from this ride'):null])+zoneBar(a.pz,'Power zones')));
+  if(a.hr)h+=sec('Heart rate',P(statsGrid([stat('Average',Math.round(a.hr),'bpm',hrMax?Math.round(a.hr/hrMax*100)+' % of max':''),a.hr_max?stat('Max',a.hr_max,'bpm'):null,a.lthr?stat('Threshold',a.lthr,'bpm','LTHR'):null,
+    a.ef?stat('Efficiency',a.ef,'EF',run?'speed per beat':'watts per beat'):null,a.decoup!=null?stat('Decoupling',a.decoup,'%',Math.abs(a.decoup)<5?'steady':'drifted'):null])+zoneBar(a.hrz,'Heart-rate zones')));
+  const zt=(z,b,lab)=>{if(!z||!z.some(v=>v))return '';const tot=z.reduce((x,y)=>x+(y||0),0);
+    return sec(lab,P(tbl(['Zone','Range','Time','Share'],z.map((v,i)=>['Z'+(i+1),b&&b[i]!=null?esc((i?(+b[i-1]||0)+1:0)+'–'+b[i])+' bpm':'',hm(v),Math.round((v||0)/tot*100)+' %']))));};
+  h+=zt(a.hrz,a.hrz_b,'Time in heart-rate zones')+zt(a.pz,null,'Time in power zones')+(run?zt(a.pacez,null,'Time in pace zones'):'');
+  // compared with the last sessions of the same kind
+  if(same.length>1){
+    const key=run?'pace':(same.some(q=>q.watts)?'watts':'hr');
+    const val=q=>key==='pace'?(q.km&&q.min?q.min/q.km:null):q[key];
+    const pts=same.map(q=>({d:q.d,v:val(q)}));
+    h+=sec('Compared with your last '+same.length+' '+(k==='Other'?'sessions':k.toLowerCase()+'s'),P(lineSvg([{pts:pts}],{label:'Trend',h:150,w:640,connect:1})
+      +'<p class="os-note">'+(key==='pace'?'Pace in min/km (lower is faster).':key==='watts'?'Average power in watts.':'Average heart rate.')+'</p>'
+      +tbl(['Date','Time',run?'Pace':'Power','HR','EF'],same.slice().reverse().map(q=>[(q.d===d&&String(q.id)===String(a.id)?'<b>':'')+LD.fmtS(q.d)+(q.d===d&&String(q.id)===String(a.id)?'</b>':''),hm(q.min),run?(q.km&&q.min?pace(q.min,q.km):'–'):(q.watts?Math.round(q.watts)+' W':'–'),q.hr?Math.round(q.hr):'–',q.ef?(+q.ef).toFixed(2):'–']))));
+  }
+  return h;
+}
+function liftDetail(exId){
+  const ex=(LD.EXALL||{})[exId];if(!ex)return back+hero('Lift','Not found.','',[],null);
+  const es=LD.e1Entries(exId),ss=LD.state.sessions.filter(z=>z.type!=='cardio'&&((z.sets||{})[exId]||[]).some(x=>x&&x.reps!=null)).sort((a,b)=>a.date<b.date?-1:1);
+  const vol=ss.map(z=>({d:z.date,v:z.sets[exId].reduce((a,x)=>a+((x&&x.reps!=null)?(x.kg||0)*x.reps:0),0)}));
+  let best=null;ss.forEach(z=>z.sets[exId].forEach(x=>{if(x&&x.reps!=null&&(!best||x.kg*(1+x.reps/30)>best.e))best={e:x.kg*(1+x.reps/30),kg:x.kg,r:x.reps,d:z.date};}));
+  const last=es[es.length-1],first=es[0];
+  let h=back+hero('Strength · '+esc(ex.n),last?LD.r1(last.v)+' kg.':'No sets yet.',last?'Estimated 1-rep max.':'',[es.length>1?'<b>'+((last.v-first.v)>=0?'+':'')+LD.r1(last.v-first.v)+' kg</b> since '+LD.fmtS(first.date):null,ss.length+' sessions'],null);
+  h+=sec('Numbers',P(statsGrid([best?stat('Best set',best.kg+'×'+best.r,'',LD.fmtS(best.d)):null,last?stat('Est. max',LD.r1(last.v),'kg'):null,vol.length?stat('Last volume',Math.round(vol[vol.length-1].v),'kg','sets × reps × kg'):null,stat('Plan',ex.s+'×'+ex.r[0]+'–'+ex.r[1],'','rest '+ex.rest)])));
+  if(es.length>1)h+=sec('Estimated max',P(lineSvg([{pts:es.map(e=>({d:e.date,v:e.v}))}],{label:'Estimated max',h:170,w:640,connect:1})));
+  if(vol.length>1)h+=sec('Volume per session',P(barsSvg(vol.slice(-12).map(v=>({l:LD.fmtS(v.d).split(' ')[0],v:v.v,tip:LD.fmtS(v.d)+' · '+Math.round(v.v)+' kg'})),{label:'Volume',h:140,w:640})));
+  if(ss.length)h+=sec('Sessions',P(tbl(['Date','Sets','Volume'],ss.slice(-10).reverse().map(z=>[LD.fmtS(z.date),esc(LD.setsTxt(ex,z.sets[exId])),Math.round(z.sets[exId].reduce((a,x)=>a+((x&&x.reps!=null)?(x.kg||0)*x.reps:0),0))+' kg']))));
+  return h;
+}
+function detail(){
+  const D=LD.ui.osD||{};
+  switch(D.t){
+    case 'act':return actDetail(D.id,D.d);
+    case 'rd':return readinessDetail();
+    case 'sleep':return sleepDetail();
+    case 'week':return weekDetail(D.d||LD.monday(LD.T()));
+    case 'lift':return liftDetail(D.id);
+    case 'm':return metricDetail(D.id);
+  }
+  return back;
+}
+
+Object.assign(LD.ACT,{
+  osWeekPrev:()=>{LD.ui.osw=LD.add(LD.ui.osw||LD.monday(LD.T()),-7);LD.render();},
+  osWeekNext:()=>{LD.ui.osw=LD.add(LD.ui.osw||LD.monday(LD.T()),7);LD.render();},
+  osWeekNow:()=>{LD.ui.osw=LD.monday(LD.T());LD.render();},
+  osDay:el=>{LD.ui.tab='train';LD.ui.date=el.dataset.date;LD.ui.tmode='day';LD.render(false);window.scrollTo(0,0);},
+  osToday:()=>{LD.ui.date=LD.T();LD.render();},
+  osAllTests:()=>{LD.ui.bAll=!LD.ui.bAll;LD.render();},
+  osFeel:el=>{
+    const id=el.dataset.id,st=LD.state;let z=st.sessions.find(q=>q.gid===id);
+    if(!z&&window.LDGarmin&&window.LDGarmin.merge){window.LDGarmin.merge();z=st.sessions.find(q=>q.gid===id);}
+    if(!z){const a=acts(el.dataset.date).find(q=>String(q.id)===id);if(!a)return;
+      z={id:'g'+id,gid:id,date:el.dataset.date,type:'cardio',kind:actName(a),min:a.min!=null?Math.round(a.min):null,dist:a.km!=null?LD.r1(a.km):null,w:a.watts!=null?Math.round(a.watts):null,hr:a.hr!=null?Math.round(a.hr):null};st.sessions.push(z);}const v=+el.dataset.v;z.feel=z.feel===v?null:v;LD.save();LD.render();},
+  osRefresh:()=>{if(window.LDGarmin){LD.toast('Checking for new Garmin data…');window.LDGarmin.refresh();}},
+  osD:el=>{const u=LD.ui;if(!u.osD)u.osY=window.scrollY;u.osD={t:el.dataset.t,id:el.dataset.id,d:el.dataset.d};LD.render(false);window.scrollTo(0,0);},
+  osBack:()=>{const u=LD.ui,y=u.osY||0;u.osD=null;LD.render(false);window.scrollTo(0,y);},
+  osRange:el=>{LD.ui.osR=+el.dataset.v;LD.render();}
+});
+window.LDOS={detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor};
+LD.render();
+})();
