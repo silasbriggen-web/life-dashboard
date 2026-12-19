@@ -123,7 +123,18 @@ function kindOf(z){
   return /run|lauf/i.test(k)?'Run':/ride|bike|zwift|rad|cycl/i.test(k)?'Ride':'Other';
 }
 function sessMin(z){return z.type==='cardio'?(num(z.min)||0):(num(z.min)||50);}
-function done(from,to){return LD.state.sessions.filter(z=>z.date>=from&&z.date<=to&&LD.sessHasData(z)).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);}
+/* Strength sessions the watch recorded (Garmin → intervals.icu). They count as done on days without sets logged in the app. */
+function watchLifts(from,to){
+  const r=rows(),out=[];
+  Object.keys(r).forEach(d=>{if(d<from||d>to)return;(r[d].activities||[]).forEach(a=>{
+    if(/strength|weight/i.test(String(a.type||'')))out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
+  return out;
+}
+function done(from,to){
+  const own=LD.state.sessions.filter(z=>z.date>=from&&z.date<=to&&LD.sessHasData(z));
+  const lifted=new Set(own.filter(z=>z.type!=='cardio').map(z=>z.date));
+  return own.concat(watchLifts(from,to).filter(z=>!lifted.has(z.date))).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0);
+}
 function weekMinutes(m){
   return LD.weekDays(m).map((d,i)=>{
     const v=done(d,d).reduce((a,z)=>a+sessMin(z),0);
@@ -136,10 +147,12 @@ function nextTests(t,n){
   return out;
 }
 function sessTitle(z){
+  if(z.watch)return 'Strength (watch)';
   if(z.type==='cardio')return z.kind||'Cardio';
   return (LD.TNAME&&LD.TNAME[z.type])||z.type;
 }
 function sessMeta(z){
+  if(z.watch)return [z.min?z.min+' min':null,z.hr?z.hr+' bpm':null,'sets not logged'].filter(Boolean).join(' · ');
   if(z.type==='cardio')return [z.dist?z.dist+' km':null,z.min?z.min+' min':null,z.hr?z.hr+' bpm':null,z.w?z.w+' W':null].filter(Boolean).join(' · ');
   const ex=LD.EXALL||{},ids=Object.keys(z.sets||{}).filter(k=>(z.sets[k]||[]).some(x=>x&&x.reps!=null));
   return ids.length+' exercises · '+ids.reduce((a,k)=>a+z.sets[k].filter(x=>x&&x.reps!=null).length,0)+' sets';
@@ -266,7 +279,8 @@ function plan(){
 function trainTop(s){
   const t=LD.T(),p=LD.planFor(s),ty=typeOf(p);
   const nav='<span class="os-wnav"><button class="ib" data-a="dprev" aria-label="Previous day">‹</button>'+(s!==t?'<button class="ib t" data-a="osToday">Today</button>':'')+'<button class="ib" data-a="dnext" aria-label="Next day">›</button></span>';
-  return hero('Training · '+(s===t?'today':esc(longDate(s))),esc(LD.planName(p))+'.','',['<span class="os-chip '+ty.c+'">'+ty.t+'</span>',p.d&&p.k!=='r'?esc(String(p.d).split(/[.]/)[0].slice(0,90)):null,LD.planSel?LD.planSel(s):null],nav);
+  const w=watchLifts(s,s)[0];
+  return hero('Training · '+(s===t?'today':esc(longDate(s))),esc(LD.planName(p))+'.','',['<span class="os-chip '+ty.c+'">'+ty.t+'</span>',p.d&&p.k!=='r'?esc(String(p.d).split(/[.]/)[0].slice(0,90)):null,w?'Watch: <b>'+esc(w.min)+' min</b>'+(w.hr?' · '+esc(w.hr)+' bpm':''):null,LD.planSel?LD.planSel(s):null],nav);
 }
 function trainBottom(){
   const t=LD.T(),list=done(LD.add(t,-13),t);
