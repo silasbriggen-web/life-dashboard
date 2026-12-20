@@ -401,3 +401,24 @@
 .os-addx{display:flex;gap:8px}
 .os-addx .sel{flex:1}.os-addx input[type=time]{width:124px;flex:none}.os-addx .btn{flex:none}
 @media (pointer:coarse){.os-scale button{min-height:34px}.os-opt,.os-mv{min-height:44px}}
+
+/* ---------- session steps, fueling, week weather, week focus ---------- */
+.os-steps{list-style:none;counter-reset:st;margin:10px 0 4px;padding:0;display:flex;flex-direction:column;gap:6px}
+.os-steps li{counter-increment:st;position:relative;padding:0 0 0 30px;font-size:14px;line-height:1.45;color:rgba(244,246,250,.88)}
+.os-steps li::before{content:counter(st);position:absolute;left:0;top:0;width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,.1);font-size:11px;font-weight:700;display:grid;place-items:center;color:#fff}
+.os-fuel{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 0;font-size:13px;color:rgba(244,246,250,.8)}
+.os-fuel b{color:var(--os-acc);font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.os-fuelrow .os-rl,.os-fuelrow>span:nth-child(2){text-align:left;white-space:normal;font-size:13.5px;line-height:1.45}
+.os-sheet .os-r{align-items:flex-start;gap:12px}
+.os-sheet .os-when{min-width:58px}
+.os-note{font-size:12.5px;color:var(--muted);margin:14px 0 0}
+.os-plan-c{margin-bottom:16px}
+.os-dwx{display:block;margin-top:6px;font-size:12px;color:#fff}
+.os-dwx i{font-style:normal;opacity:.85}.os-dwx small{color:var(--muted);font-size:11px}
+.os-focus-t{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.os-focus-t p{margin:0;font-size:16px;line-height:1.45;color:#fff}
+.os-focus-t .os-link{align-self:flex-start}
+.os-keys{display:flex;flex-wrap:wrap;gap:6px}
+.os-keys span{font-size:12.5px;padding:6px 10px;border-radius:999px;background:rgba(233,196,106,.12);border:1px solid rgba(233,196,106,.3);color:#f6e3ad}
+@media (max-width:899px){.os-dwx{display:inline;margin:0 0 0 6px}}
+.os-pad .os-list .os-when{white-space:nowrap}

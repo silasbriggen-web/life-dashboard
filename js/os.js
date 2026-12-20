@@ -235,6 +235,74 @@ function today(){
   return h+sheet();
 }
 
+/* ================= SESSION DETAILS: steps, duration, fueling, week frame ================= */
+function ftpNow(){const b=(LD.state.bench||{}).ftp||[],l=b[b.length-1];return l&&num(l.v)?num(l.v):null;}
+/* «88–93 % FTP» → «88–93 % FTP (188–198 W)» when an FTP test exists */
+function withWatts(x){
+  const f=ftpNow();if(!f)return x;
+  return x.replace(/(\d{2,3})(?:\s*[–-]\s*(\d{2,3}))?\s*%\s*FTP/g,(m,a,b)=>m+' ('+Math.round(f*a/100)+(b?'–'+Math.round(f*b/100):'')+' W)');
+}
+/* the parts of a cardio session in order: from "steps" if the plan has them, else the description split at commas */
+function stepsOf(p){
+  if(!p||p.k!=='c')return [];
+  if(Array.isArray(p.steps)&&p.steps.length)return p.steps.map(withWatts);
+  const parts=String(p.d||'').split(/,\s+|;\s+|\.\s+(?=[A-Z0-9])/).map(x=>x.replace(/\.$/,'').trim()).filter(Boolean);
+  const timed=parts.filter(x=>/\d\s*(min|km|m\b|×|x\s)/i.test(x));
+  return timed.length>=2&&/warm|cool|×|\d\s?x\s?\d|interval|jog|easy between|recover/i.test(p.d||'')?parts.map(withWatts):[];
+}
+/* planned minutes: «3 × 10 min … 5 min easy» counts 3 × 15; a single «90 min» or «40–60 min» takes the first value */
+function planMins(p){
+  if(!p||p.k==='r')return 0;
+  const txt=(Array.isArray(p.steps)&&p.steps.length?p.steps.join(', '):String(p.d||''))+' '+(p.t||'');
+  const st=stepsOf(p);
+  if(st.length){let s=0;st.forEach(x=>{const r=x.match(/(\d+)\s*[×x]\s*(\d+)\s*min(?:[^\d]*?(\d+)\s*min)?/i);
+      if(r)s+=(+r[1])*((+r[2])+(r[3]?+r[3]:0));else{const m=x.match(/(\d+)\s*(?:[–-]\s*\d+\s*)?min/);if(m)s+=+m[1];}});
+    if(s>=15&&s<=360)return s;}
+  const m=txt.match(/(\d+)\s*(?:[–-]\s*\d+\s*)?min/);
+  return m?+m[1]:p.k==='s'?50:45;
+}
+/* fueling for one session: 🟢 water only under ~60 min; 30–60 g carbs/h for 1–2.5 h; drink about 500–750 ml/h */
+function fuelFor(p){
+  if(!p||p.k==='r')return null;
+  const min=planMins(p);
+  if(p.k==='s')return {min:min,pre:'Normal meal 2–3 h before.',during:'Water.',after:'20–40 g protein within a few hours.'};
+  if(min<60)return {min:min,pre:'Nothing special. Small snack if you are hungry.',during:'Water if you want.',after:'Normal meal.'};
+  const h=min/60,g=Math.round((min>=150?60:40)*h/5)*5,ml=Math.round(600*h/50)*50,bottles=Math.max(1,Math.round(ml/750));
+  return {min:min,g:g,ml:ml,
+    pre:'Carb-rich meal 2–3 h before (rice, pasta, bread).',
+    during:g+' g carbs over the session (about '+(min>=150?60:40)+' g per hour), '+(ml/1000).toFixed(1).replace('.0','')+' l to drink. Start after 20 min, then every 15–20 min.',
+    mix:'Drink mix: max 45 g carbs per 750 ml bottle (about 6 %), plus a pinch of salt. Stronger feels slimy and dries the mouth. Carry '+bottles+' mix bottle'+(bottles>1?'s':'')+' + 1 water bottle.',
+    after:'Carbs + 20–40 g protein within 1–2 h.'};
+}
+function fuelHtml(p,d,k){
+  const f=fuelFor(p);if(!f||(d&&!f.g))return '';
+  if(d)return '<p class="os-fuel"><b>Fuel</b> '+esc(f.g+' g carbs · '+(f.ml/1000).toFixed(1).replace('.0','')+' l')+' <button class="os-link" data-a="osSheet" data-t="fuel" data-d="'+d+'" data-k="'+(k||'main')+'">Plan →</button></p>';
+  return '<div class="os-list">'+[['Before',f.pre],['During',f.during],f.mix?['Bottles',f.mix]:null,['After',f.after]].filter(Boolean).map(q=>row('<span class="os-when">'+q[0]+'</span>',esc(q[1]),'','os-fuelrow')).join('')+'</div>';
+}
+function stepsHtml(p){
+  const st=stepsOf(p);if(!st.length)return '';
+  return '<ol class="os-steps">'+st.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>';
+}
+const WXI={clear:'☀',cloudy:'☁',fog:'≋',rain:'☂',snow:'❄',storm:'ϟ'};
+function wxTile(d){
+  const B=window.LDBrief,w=B&&B.dayWx?B.dayWx(d):null;
+  return w?'<span class="os-dwx" title="'+esc(w.label)+(w.rain!=null?' · rain '+w.rain+' %':'')+'"><i aria-hidden="true">'+(WXI[w.k]||'')+'</i> '+w.mx+'° <small>'+w.mn+'°</small></span>':'';
+}
+/* week focus and frame: what the week is about, and what is in it */
+function weekKind(m){const ids=LD.weekDays(m).map(d=>(LD.planFor(d)||{}).id||'');return ids.indexOf('DELOAD')>=0?'Deload':ids.some(id=>TESTS[id])?'Tests':ids.filter(id=>id==='REST').length>=4?'Rest':'Build';}
+const FOCUS_DEF={Build:'Build week. Easy days really easy, the key sessions done properly. Sleep before 22:00.',Deload:'Deload. Less volume, keep a little intensity, walk a lot. You come back fresher.',Tests:'Test week. Rested legs before each test, same conditions as last time.',Rest:'Rest week. Move every day, no training pressure.'};
+function weekFrame(m){
+  const t=LD.T(),days=LD.weekDays(m),c=(LD.state.custom||{}).focus||{},kind=weekKind(m);
+  let mins=0,doneN=0,allN=0;const n={Lift:0,Run:0,Bike:0,Rest:0},keys=[];
+  days.forEach(d=>{const sls=slots(d);if(!sls.length||sls.every(sl=>sl.p.k==='r'))n.Rest++;
+    sls.forEach(sl=>{const p=sl.p;if(p.k==='r')return;allN++;if(isDone(d,sl))doneN++;mins+=planMins(p);const ty=typeOf(p).t;if(n[ty]!=null)n[ty]++;
+      if(TESTS[p.id]||/interval|sweet|threshold|vo2|×|long|test/i.test((p.t||'')+' '+(p.id||'')))keys.push(DAYN[dw(d)]+' · '+LD.planName(p));});});
+  const own=c[m];
+  const st=statsGrid([stat('Planned',(mins/60).toFixed(1),'h'),stat('Sessions',doneN+' / '+allN,'done'),stat('Lift · Run · Bike',n.Lift+' · '+n.Run+' · '+n.Bike,''),stat('Rest days',n.Rest,'')]);
+  return '<div class="os-panel os-pad os-focus"><div class="os-focus-t"><span class="os-goal-k">'+kind+'</span><p>'+esc(own||FOCUS_DEF[kind])+'</p><button class="os-link" data-a="osSheet" data-t="focus" data-d="'+m+'">Edit focus</button></div>'
+    +st+(keys.length?'<div class="os-subh">Key sessions</div><div class="os-keys">'+keys.slice(0,5).map(k=>'<span>'+esc(k)+'</span>').join('')+'</div>':'')+'</div>';
+}
+
 /* ================= DAY: sessions, check-in, feedback, adjust (after the VO2Nik reel) ================= */
 const dayOf=d=>LD.state.days[d]||{};
 function setDay(d,patch){
@@ -288,7 +356,7 @@ function slotHtml(d,sl,big){
   return '<div class="os-slot'+(dn?' done':'')+'">'
     +(p.k!=='r'?'<button class="os-chk'+(dn?' on':'')+'" data-a="osDone" data-d="'+d+'" data-k="'+sl.key+'" aria-label="'+(dn?'Done':'Mark as done')+'"'+(auto?' disabled title="Done: logged"':'')+'>'+(dn?'✓':'')+'</button>':'<span class="os-chk rest" aria-hidden="true"></span>')
     +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+'</div>'
-    +'<div class="'+(big?'os-big':'os-mid')+'">'+esc(LD.planName(p))+'</div>'+(desc?'<p class="os-desc">'+esc(desc)+'</p>':'')
+    +'<div class="'+(big?'os-big':'os-mid')+'">'+esc(LD.planName(p))+'</div>'+(!mode&&stepsOf(p).length?stepsHtml(p):desc?'<p class="os-desc">'+esc(desc)+'</p>':'')+(!mode&&!dn?fuelHtml(p,d,sl.key):'')
     +(fb?'<p class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+(fb.note?' · '+esc(fb.note):'')+'</p>':dn&&p.k!=='r'?'<button class="os-link" data-a="osSheet" data-t="after" data-d="'+d+'" data-k="'+sl.key+'">How did it go? →</button>':'')
     +'</div></div>';
 }
@@ -332,6 +400,14 @@ function sheet(){
     }
     h+='<label class="os-fl">Add a second session</label><div class="os-addx"><select class="sel" id="os-x-id">'+Object.keys(PT).filter(k=>k!=='PREP'&&PT[k].k!=='r').map(k=>'<option value="'+k+'">'+esc(PT[k].t)+'</option>').join('')+'</select><input class="in" id="os-x-at" type="time" value="17:00" aria-label="Time"><button class="btn ghost" data-a="osAddExtra">Add</button></div>'
       +'<label class="os-fl">Time of the planned session</label><div class="os-addx"><input class="in" id="os-at" type="time" value="'+esc(x.at||timeOf(p)||'')+'" aria-label="Time"><button class="btn ghost" data-a="osSetAt">Set time</button></div>';
+  }else if(S.t==='fuel'){
+    const sl=slots(S.d).find(q=>q.key===S.k)||{p:LD.planFor(S.d)},f=fuelFor(sl.p);
+    h='<h2>Fueling</h2><p class="os-muted">'+esc(LD.planName(sl.p))+' · about '+(f?f.min:'–')+' min</p>'+(f?fuelHtml(sl.p):'')
+      +'<p class="os-note">🟢 1–2.5 h: 30–60 g carbs per hour (ACSM). Under an hour, water is enough.</p>';
+  }else if(S.t==='focus'){
+    const c=(LD.state.custom||{}).focus||{},kind=weekKind(S.d);
+    h='<h2>Week focus</h2><p class="os-muted">Week '+isoWeek(S.d)+' · '+esc(LD.fmtS(S.d))+'</p><label class="os-fl" for="os-f-t">What is this week about?</label><textarea id="os-f-t" class="in" rows="3" placeholder="'+esc(FOCUS_DEF[kind])+'">'+esc(c[S.d]||'')+'</textarea>'
+      +'<div class="os-sheet-b"><button class="btn os-go" data-a="osSaveFocus">Save</button></div>';
   }else if(S.t==='goal'){
     const g=(LD.state.custom||{}).goal||{};
     h='<h2>Season goal</h2><label class="os-fl" for="os-g-t">Goal</label><input class="in" id="os-g-t" value="'+esc(g.t||'')+'" placeholder="e.g. 5 km under 21:00">'
@@ -373,7 +449,7 @@ function plan(){
   let w='<div class="os-days">';
   days.forEach(d=>{
     const x=dayOf(d),sls=slots(d),logged=done(d,d),any=sls.some(sl=>isDone(d,sl)),work=sls.some(sl=>sl.p.k!=='r');
-    w+='<button class="os-day'+(d===t?' today':'')+(d<t?' past':'')+'" data-a="osDay" data-date="'+d+'"><span class="os-dh"><b>'+DAYN[dw(d)]+'</b><small>'+(d===t?'Today':pd(d).getDate()+' '+MON[pd(d).getMonth()])+'</small></span>'
+    w+='<button class="os-day'+(d===t?' today':'')+(d<t?' past':'')+'" data-a="osDay" data-date="'+d+'"><span class="os-dh"><b>'+DAYN[dw(d)]+'</b><small>'+(d===t?'Today':pd(d).getDate()+' '+MON[pd(d).getMonth()])+'</small>'+(d>=t?wxTile(d):'')+'</span>'
       +'<span class="os-dsl">'+(sls.length?sls.map(sl=>{const ty=typeOf(sl.p);return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">Skipped</span>')
       +(x.mode?'<span class="os-chip mode">'+esc(MODE[x.mode])+'</span>':'')+'</span>'
       +(logged.length?'<span class="os-ok">✓ '+logged.map(z=>sessMin(z)+' min').join(' + ')+'</span>':any?'<span class="os-ok">✓ done</span>':x.skip?'<span class="os-miss">skipped</span>':d<t&&work?'<span class="os-miss">not logged</span>':'<span></span>')+'</button>';
@@ -381,6 +457,7 @@ function plan(){
   w+='</div>';
   const nav='<span class="os-wnav"><button class="ib" data-a="osWeekPrev" aria-label="Previous week">‹</button>'+(m!==LD.monday(t)?'<button class="ib t" data-a="osWeekNow">This week</button>':'')+'<button class="ib" data-a="osWeekNext" aria-label="Next week">›</button></span>';
   h+=sec(m===LD.monday(t)?'This week':'Week '+isoWeek(m),w,'<span class="os-wnav"><button class="os-link" '+goD('week',null,m)+'>Week stats →</button>'+nav.replace('<span class="os-wnav">',''),'os-flat');
+  h+=sec('Week focus',weekFrame(m));
   // tests: date, countdown and the last result
   let tl='';
   tests.forEach(q=>{const bid=TEST_BENCH[q.p.id],b=(LD.BM||[]).find(x=>x.id===bid),es=bid?(st.bench[bid]||[]):[],l=es[es.length-1];
@@ -423,7 +500,7 @@ function actName(a){const t=String(a.type||'');return /virtual_ride|indoor/.test
 function actKind(a){const n=actName(a);return /ride/i.test(n)?'Ride':/run/i.test(n)?'Run':'Other';}
 function pace(min,km){const x=Math.round(min*60/km);return Math.floor(x/60)+':'+String(x%60).padStart(2,'0');}
 const hm=m=>m==null?'–':Math.floor(m/60)+':'+String(Math.round(m%60)).padStart(2,'0');
-function planMin(p){const m=String((p.t||'')+' '+(p.d||'')).match(/(\d+)\s*(?:[–-]\s*\d+\s*)?min/);return m?+m[1]:null;}
+const planMin=p=>{const v=planMins(p);return v||null;};
 function zoneBar(z,title){
   const tot=(z||[]).reduce((a,v)=>a+(v||0),0);if(!tot)return '';
   const col=['#9aa6b8','#8fb8ff','#7fd6c2','#f4cf7a','#f2a37a','#ff8a80','#d39cff'];
@@ -461,7 +538,9 @@ function cardioDay(s){
   const p=LD.planFor(s),list=acts(s),t=LD.T();
   if(list.length)return list.map(a=>actHtml(a,p,s)).join('');
   const g=window.LDGarmin,last=g&&g.latest?g.latest():null;
-  let h='<section class="os-panel os-wait"><div class="os-big sm">'+(s>t?'Planned.':'Waiting for Garmin.')+'</div><p class="os-desc">'
+  const st=stepsHtml(p),fu=fuelFor(p);
+  let h=(st||(fu&&fu.g)?'<section class="os-panel os-pad os-plan-c">'+(st?'<div class="os-subh">The session</div>'+st:'')+(fu&&fu.g?'<div class="os-subh">Fueling · about '+fu.min+' min</div>'+fuelHtml(p):'')+'</section>':'')
+    +'<section class="os-panel os-wait"><div class="os-big sm">'+(s>t?'Planned.':'Waiting for Garmin.')+'</div><p class="os-desc">'
     +(s>t?'After the session, time, heart rate, power and zones show up here by themselves.':'Garmin → intervals.icu → here, every 30 min. Nothing to type in.'+(last?' Latest data: '+esc(LD.fmtS(last))+'.':''))+'</p>'
     +'<div class="os-cta"><button class="btn ghost" data-a="osRefresh">Check now</button><button class="os-link" data-a="tmode" data-m="cardio">Log by hand instead</button></div></section>';
   return h;
@@ -480,6 +559,45 @@ function trend(key,lab,unit,pts,o){
     +'<span class="os-tv"><b>'+(last!=null?fmt(last):'–')+'</b>'+(unit?'<small>'+unit+'</small>':'')+(dl!=null?'<em class="'+good+'">'+(dl>0?'+':dl<0?'−':'±')+fmt(Math.abs(dl))+'</em>':'')+'</span><span class="os-chev" aria-hidden="true">›</span></button>';
   return h;
 }
+/* ================= PERFORMANCE: volume by sport ================= */
+function stackSvg(items,o){
+  o=o||{};const W=o.w||760,H=o.h||190,B=18,Tp=6,n=items.length,gap=n>14?3:8,bw=(W-gap*(n-1))/n;
+  const mx=Math.max(1,Math.max.apply(null,items.map(i=>i.parts.reduce((a,q)=>a+q.v,0))));
+  const sc=v=>(H-Tp-B)*v/mx;
+  let s='<svg class="os-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'')+'">';
+  items.forEach((it,i)=>{
+    const x0=i*(bw+gap);let y=H-B,tot=0;
+    it.parts.forEach(q=>{if(!q.v)return;const hh=sc(q.v);y-=hh;tot+=q.v;
+      s+='<rect x="'+x0.toFixed(1)+'" y="'+(y+1).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+Math.max(1,hh-2).toFixed(1)+'" rx="3" fill="'+q.col+'" opacity="'+(it.dim?.5:.95)+'"><title>'+esc(it.tip+' · '+q.l+' '+q.v.toFixed(1)+' h')+'</title></rect>';});
+    if(!tot)s+='<rect x="'+x0.toFixed(1)+'" y="'+(H-B-4)+'" width="'+bw.toFixed(1)+'" height="4" rx="2" fill="var(--os-ink)" opacity=".18"/>';
+    if(it.l)s+='<text x="'+(x0+bw/2).toFixed(1)+'" y="'+(H-3)+'" text-anchor="middle">'+esc(it.l)+'</text>';
+  });
+  return s+'</svg>';
+}
+function perf(t){
+  const R=LD.ui.osPR||84,from=LD.add(t,-R+1),list=done(from,t),r=rows();
+  const K=['Strength','Run','Ride','Other'],min={},km={Run:0,Ride:0};let load=0,bestRun=null,bestRide=null;
+  list.forEach(z=>{const k=kindOf(z),m=sessMin(z);min[k]=(min[k]||0)+m;const d=num(z.dist);
+    if(d&&km[k]!=null)km[k]+=d;
+    if(k==='Run'&&d&&(!bestRun||d>bestRun.v))bestRun={v:d,d:z.date};
+    if(k==='Ride'&&m&&(!bestRide||m>bestRide.v))bestRide={v:m,d:z.date,km:d};});
+  Object.keys(r).forEach(d=>{if(d>=from&&d<=t)(r[d].activities||[]).forEach(a=>{if(num(a.load))load+=num(a.load);});});
+  const tot=K.reduce((a,k)=>a+(min[k]||0),0);
+  const weeks=Math.ceil(R/7),wk=[];let bestWk=null;
+  for(let i=weeks-1;i>=0;i--){const mo=LD.add(LD.monday(t),-7*i),ds=done(mo,LD.add(mo,6)),mm={};ds.forEach(z=>{const k=kindOf(z);mm[k]=(mm[k]||0)+sessMin(z);});
+    const h=K.reduce((a,k)=>a+(mm[k]||0),0)/60;if(!bestWk||h>bestWk.v)bestWk={v:h,m:mo};
+    wk.push({l:weeks>14?(i%4===0?'W'+isoWeek(mo):''):weeks>6?(i%2===0?'W'+isoWeek(mo):''):'W'+isoWeek(mo),dim:i===0,tip:'Week '+isoWeek(mo)+' · '+h.toFixed(1)+' h',parts:K.map(k=>({l:k,v:(mm[k]||0)/60,col:KIND_COL[k]}))});}
+  const legend='<div class="os-legend">'+K.filter(k=>min[k]).map(k=>'<span><i class="os-dot" style="background:'+KIND_COL[k]+'"></i>'+k+' '+(min[k]/60).toFixed(1)+' h</span>').join('')+'</div>';
+  let h=statsGrid([stat('Time',(tot/60).toFixed(1),'h',(tot/60/weeks).toFixed(1)+' h per week'),stat('Sessions',list.length,'',Math.round(list.length/weeks*10)/10+' per week'),
+    km.Run?stat('Run',LD.r1(km.Run),'km'):null,km.Ride?stat('Ride',LD.r1(km.Ride),'km'):null,load?stat('Load',Math.round(load),'',Math.round(load/weeks)+' per week'):null]);
+  h+='<div class="os-subh">Hours per week, by sport</div>'+stackSvg(wk,{label:'Training hours per week by sport'})+legend;
+  const rec=[bestWk&&bestWk.v?row('<span class="os-when">Biggest week</span>','Week '+isoWeek(bestWk.m)+' · <b>'+bestWk.v.toFixed(1)+' h</b>',''):'',
+    bestRun?row('<span class="os-when">Longest run</span>',esc(LD.fmtS(bestRun.d))+' · <b>'+LD.r1(bestRun.v)+' km</b>',''):'',
+    bestRide?row('<span class="os-when">Longest ride</span>',esc(LD.fmtS(bestRide.d))+' · <b>'+hm(bestRide.v)+'</b>'+(bestRide.km?' · '+LD.r1(bestRide.km)+' km':''),''):''].join('');
+  if(rec)h+='<div class="os-subh">Records in this range</div><div class="os-list">'+rec+'</div>';
+  return '<div class="os-panel os-pad">'+h+'</div>';
+}
+function prRange(){const r=LD.ui.osPR||84;return '<div class="seg os-range">'+[[28,'4 weeks'],[84,'12 weeks'],[182,'6 months']].map(v=>'<button class="'+(r===v[0]?'on':'')+'" data-a="osPRange" data-v="'+v[0]+'">'+v[1]+'</button>').join('')+'</div>';}
 function prog(){
   const t=LD.T(),m=morning(t),x=m?m.x:{},r=rows();
   const H28=series('hrv',28,t),R28=series('rhr',28,t);
@@ -493,7 +611,8 @@ function prog(){
   }else{title='Waiting for watch data.';dim='Connect intervals.icu in Settings.';}
   const RD=[];for(let i=27;i>=0;i--){const d=LD.add(t,-i),rx=r[d];const q=rx&&num(rx.hrv)!=null?readiness({d:d,x:rx},d):null;RD.push({d:d,v:q?q.v:null});}
   const vo2=(LD.state.bench.vo2||[]).slice(-12).map(e=>({d:e.date,v:e.v}));
-  let h=hero('Progress · last 28 days',title,dim,[],null);
+  let h=hero('Progress',title,dim,[],null);
+  h+=sec('Training',perf(t),prRange());
   let tr='';
   tr+=trend('rd','Readiness','',RD,{sub:'your 60-day baseline = 50',fmt:v=>Math.round(v),go:goD('rd')});
   const N=normalRange();
@@ -502,7 +621,7 @@ function prog(){
   tr+=trend('sl','Sleep','h',series('sleep_h',28,t),{sub:'goal 8 h',band:[8,9],fmt:v=>Math.round(v*10)/10,go:goD('sleep')});
   if(series('ctl',42,t).some(p=>p.v!=null))tr+=trend('ctl','Fitness','CTL',series('ctl',42,t),{sub:'42 days, from intervals.icu',fmt:v=>Math.round(v)});
   if(vo2.length)tr+=trend('vo2','VO₂max','',vo2,{sub:'Garmin estimate',fmt:v=>Math.round(v)});
-  h+=sec('Trends','<div class="os-panel os-trends">'+tr+'</div>');
+  h+=sec('Recovery · 28 days','<div class="os-panel os-trends">'+tr+'</div>');
   // more from the watch, only what has data
   let mo='';
   [['bb_high','Body battery','','peak of the day'],['steps','Steps','','per day'],['stress','Stress','','Garmin, lower is calmer'],['sleep_hr','Sleeping HR','bpm','average during sleep'],
@@ -738,8 +857,14 @@ Object.assign(LD.ACT,{
     st.custom.goal={t:t.slice(0,80),date:document.getElementById('os-g-d').value||null,b:document.getElementById('os-g-b').value||null};
     LD.save();closeSheet();
   },
+  osSaveFocus:()=>{
+    const st=LD.state,m=LD.ui.osSheet.d,v=(document.getElementById('os-f-t').value||'').trim();
+    st.custom=st.custom||{};const f=Object.assign({},st.custom.focus||{});if(v)f[m]=v.slice(0,200);else delete f[m];st.custom.focus=f;
+    LD.save();closeSheet();
+  },
   osDelGoal:()=>{const st=LD.state;if(st.custom)delete st.custom.goal;LD.save();closeSheet();},
 
+  osPRange:el=>{LD.ui.osPR=+el.dataset.v;LD.render();},
   osWeekPrev:()=>{LD.ui.osw=LD.add(LD.ui.osw||LD.monday(LD.T()),-7);LD.render();},
   osWeekNext:()=>{LD.ui.osw=LD.add(LD.ui.osw||LD.monday(LD.T()),7);LD.render();},
   osWeekNow:()=>{LD.ui.osw=LD.monday(LD.T());LD.render();},

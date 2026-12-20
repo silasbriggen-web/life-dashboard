@@ -500,7 +500,8 @@ Format (alle Felder optional ausser "lifedash"):
   "note": "Plan-Notiz, z. B. Phase und Fokus der nächsten Wochen",
   "sessions": {
     "A": {"t": "Strength A · squat + push", "d": "Beschreibung für den Tag", "k": "s"},
-    "MOB": {"t": "Mobility + core", "d": "30 min ...", "k": "r"}
+    "MOB": {"t": "Mobility + core", "d": "30 min ...", "k": "r"},
+    "ZW_SS": {"t": "Zwift sweet spot", "d": "Kurz", "k": "c", "steps": ["15 min warm-up Z1–Z2", "3 × 10 min @ 88–93 % FTP, 5 min easy between", "10 min cool-down"]}
   },
   "exercises": {
     "A": [
@@ -513,7 +514,8 @@ Format (alle Felder optional ausser "lifedash"):
   "days": {"2027-01-06": "FTP"},
   "normal": {"rhr": [42, 44], "hrv": [84, 97]},
   "runHint": "Kurzer Hinweis für Lauftage bei Kälte",
-  "goal": {"t": "5 km under 21:00", "date": "2027-01-27", "b": "k5"}
+  "goal": {"t": "5 km under 21:00", "date": "2027-01-27", "b": "k5"},
+  "focus": {"2026-12-21": "Short text: what this week is about"}
 }
 \`\`\`
 
@@ -521,6 +523,8 @@ Regeln für den Block:
 - "sessions": Einheiten-Vorlagen. Schlüssel = kurzer Code (A, B, C, RIDE, RUN_E, RUN_I, ZW_SS, REST oder neue). "k": "s" = Kraft (hat Übungen unter "exercises" mit demselben Schlüssel), "c" = Ausdauer, "r" = Ruhe. "t" Titel, "d" Beschreibung. Nur geänderte oder neue Einheiten schicken.
 - "exercises": pro Kraft-Einheit die KOMPLETTE neue Übungsliste in Reihenfolge. Bestehende Übungen behalten ihre "id" (die App speichert den Verlauf pro id). Neue Übungen bekommen eine neue kurze id. "s" Sätze, "r" [min, max] Wiederholungen.
 - "week": Wochenrhythmus Montag bis Sonntag (7 Codes). "phases": ab einem Datum gilt ein anderer Rhythmus. "days": einzelne Tage auf eine Einheit setzen.
+- "steps": optional pro Ausdauer-Einheit, die Abschnitte in Reihenfolge (je max. 120 Zeichen). "% FTP" rechnet die App selbst in Watt um. Ohne "steps" teilt die App "d" an den Kommas auf.
+- "focus": Wochenfokus pro Woche, Schlüssel = Montag der Woche.
 - "goal": Saisonziel für die Startseite ("b" = Test-ID, deren letzter Wert angezeigt wird, z. B. k5, ftp).
 - "normal": persönliche Normalbereiche für Ruhepuls und HRV (werden privat gespeichert, nicht im Code).
 - Texte im Block (Titel, Beschreibungen) auf Englisch, weil die App englisch ist.
@@ -578,7 +582,8 @@ function clParse(text){
   if(o.sessions&&typeof o.sessions==='object'){
     out.sessions={};
     Object.keys(o.sessions).forEach(k=>{const v=o.sessions[k]||{},key=String(k).toUpperCase().replace(/[^A-Z0-9_]/g,'');if(!key||!v.t){out.warn.push('Session '+k+' skipped (no title)');return;}
-      out.sessions[key]={t:String(v.t),d:String(v.d||''),k:['s','c','r'].indexOf(v.k)>=0?v.k:'c'};});
+      out.sessions[key]={t:String(v.t),d:String(v.d||''),k:['s','c','r'].indexOf(v.k)>=0?v.k:'c'};
+      if(Array.isArray(v.steps))out.sessions[key].steps=v.steps.slice(0,12).map(x=>String(x).slice(0,120)).filter(Boolean);});
   }
   if(o.exercises&&typeof o.exercises==='object'){
     out.exercises={};
@@ -602,6 +607,7 @@ function clParse(text){
   const rng=a=>Array.isArray(a)&&a.length===2&&a.every(v=>isFinite(+v))?[+a[0],+a[1]].sort((x,y)=>x-y):null;
   if(o.normal&&typeof o.normal==='object'){const r=rng(o.normal.rhr),h=rng(o.normal.hrv);if(r&&h)out.normal={rhr:r,hrv:h};else out.warn.push('normal skipped (needs rhr and hrv as [low, high])');}
   if(o.runHint!=null)out.runHint=String(o.runHint).slice(0,120);
+  if(o.focus&&typeof o.focus==='object'){out.focus={};Object.keys(o.focus).forEach(k=>{if(isDate(k)&&o.focus[k])out.focus[k]=String(o.focus[k]).slice(0,200);});}
   if(o.goal&&typeof o.goal==='object'&&o.goal.t)out.goal={t:String(o.goal.t).slice(0,80),date:isDate(o.goal.date)?o.goal.date:null,b:o.goal.b?String(o.goal.b).slice(0,20):null};
   ['todos','events','goals','learn','fuel'].forEach(k=>{if(o[k])out.warn.push(k+' ignored (not part of the app any more)');});
   return out;
@@ -625,6 +631,7 @@ function clDiff(x){
   (x.phases||[]).forEach(p=>L.push('From '+fmtS(p.from)+': '+p.week.join(', ')));
   Object.keys(x.days||{}).forEach(d=>L.push(fmtD(d)+': '+(planFor(d).id||'')+' → '+x.days[d]));
   if(x.normal)L.push('Normal ranges: resting HR '+x.normal.rhr.join('–')+', HRV '+x.normal.hrv.join('–'));
+  Object.keys(x.focus||{}).forEach(k=>L.push('Week focus '+k+': '+x.focus[k]));
   if(x.goal)L.push('Season goal: '+x.goal.t+(x.goal.date?' · '+x.goal.date:''));
   if(x.runHint!=null)L.push('Run hint: “'+x.runHint+'”');
   return L;
@@ -641,6 +648,7 @@ function clApply(x){
   if(x.normal)c.normal=x.normal;
   if(x.runHint!=null)c.runHint=x.runHint;
   if(x.goal)c.goal=x.goal;
+  if(x.focus)c.focus=Object.assign({},c.focus||{},x.focus);
   c.updated=T();if(x.summary)c.summary=x.summary;
   c.log=[{date:T(),summary:x.summary||clDiff(x).slice(0,2).join(' · ')}].concat(c.log||[]).slice(0,8);
   applyCustom();

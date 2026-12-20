@@ -6,7 +6,7 @@
 const LD=window.LD;
 if(!LD)return;
 const esc=LD.esc;
-const WKEY=LD.KEY+'.weather',BKEY=LD.KEY+'.brief';
+const WKEY=LD.KEY+'.weather8',BKEY=LD.KEY+'.brief';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
 let weather=load(WKEY),brief=load(BKEY),wxFail=false;
@@ -14,7 +14,7 @@ let weather=load(WKEY),brief=load(BKEY),wxFail=false;
 const WX='https://api.open-meteo.com/v1/forecast?latitude=46.758&longitude=7.628'
   +'&hourly=temperature_2m,precipitation_probability,weather_code'
   +'&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,sunrise,sunset'
-  +'&timezone=Europe%2FZurich&forecast_days=2';
+  +'&timezone=Europe%2FZurich&forecast_days=8';
 async function refresh(){
   if(!navigator.onLine)return;
   let ch=false;
@@ -72,11 +72,17 @@ function weatherInfo(t){
   return {mx:Math.round(d.daily.temperature_2m_max[i]),mn:Math.round(d.daily.temperature_2m_min[i]),rain:d.daily.precipitation_probability_max[i],label:CODE(d.daily.weather_code[i]),
     run:run&&t17!=null?((t17<3||(r17!=null&&r17>=50))?'Treadmill today: under 3 °C or rain likely.':(((LD.state.custom||{}).runHint)||'Outside is fine. Dress warm.')):''};
 }
+/* one line per day for the week tiles: max/min, rain chance and a kind for the icon */
+function dayWx(t){
+  if(!weather||!weather.d||!weather.d.daily)return null;
+  const d=weather.d.daily,i=(d.time||[]).indexOf(t);if(i<0)return null;
+  return {mx:Math.round(d.temperature_2m_max[i]),mn:Math.round(d.temperature_2m_min[i]),rain:d.precipitation_probability_max[i],k:WXKIND(d.weather_code[i]),label:CODE(d.weather_code[i])};
+}
 function items(t){
   const b=brief&&brief.d||{};
   return {at:b.generated||null,news:b.news||[],sport:b.sport||[],science:(b.science||[]).filter(x=>x.d&&LD.diff(x.d.slice(0,10),t)<=7)};
 }
-window.LDBrief={weatherInfo:weatherInfo,items:items,refresh:refresh};
+window.LDBrief={weatherInfo:weatherInfo,dayWx:dayWx,items:items,refresh:refresh};
 refresh();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();});
 })();
