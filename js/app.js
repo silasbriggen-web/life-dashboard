@@ -374,7 +374,7 @@ function vTrain(){
 }
 function planSel(s){
   const d=state.days[s]||{};
-  return '<select class="sel os-sel" data-chg="planSel" aria-label="Change session"><option value="">Plan: auto</option>'+PLAN_OPTS.map(k=>'<option value="'+k+'"'+(d.plan===k?' selected':'')+'>'+esc(PT[k].t)+'</option>').join('')+'</select>';
+  return '<select class="sel os-sel" data-chg="planSel" aria-label="Change session"><option value="">Plan: auto</option>'+Object.keys(PT).filter(k=>k!=='PREP').map(k=>'<option value="'+k+'"'+(d.plan===k?' selected':'')+'>'+esc(PT[k].t)+'</option>').join('')+'</select>';
 }
 
 /* ================= BODY ================= */
@@ -512,7 +512,8 @@ Format (alle Felder optional ausser "lifedash"):
   "phases": [{"from": "2027-01-04", "week": ["A", "RUN_I", "B", "ZW_SS", "C", "RIDE", "RUN_E"]}],
   "days": {"2027-01-06": "FTP"},
   "normal": {"rhr": [42, 44], "hrv": [84, 97]},
-  "runHint": "Kurzer Hinweis für Lauftage bei Kälte"
+  "runHint": "Kurzer Hinweis für Lauftage bei Kälte",
+  "goal": {"t": "5 km under 21:00", "date": "2027-01-27", "b": "k5"}
 }
 \`\`\`
 
@@ -520,6 +521,7 @@ Regeln für den Block:
 - "sessions": Einheiten-Vorlagen. Schlüssel = kurzer Code (A, B, C, RIDE, RUN_E, RUN_I, ZW_SS, REST oder neue). "k": "s" = Kraft (hat Übungen unter "exercises" mit demselben Schlüssel), "c" = Ausdauer, "r" = Ruhe. "t" Titel, "d" Beschreibung. Nur geänderte oder neue Einheiten schicken.
 - "exercises": pro Kraft-Einheit die KOMPLETTE neue Übungsliste in Reihenfolge. Bestehende Übungen behalten ihre "id" (die App speichert den Verlauf pro id). Neue Übungen bekommen eine neue kurze id. "s" Sätze, "r" [min, max] Wiederholungen.
 - "week": Wochenrhythmus Montag bis Sonntag (7 Codes). "phases": ab einem Datum gilt ein anderer Rhythmus. "days": einzelne Tage auf eine Einheit setzen.
+- "goal": Saisonziel für die Startseite ("b" = Test-ID, deren letzter Wert angezeigt wird, z. B. k5, ftp).
 - "normal": persönliche Normalbereiche für Ruhepuls und HRV (werden privat gespeichert, nicht im Code).
 - Texte im Block (Titel, Beschreibungen) auf Englisch, weil die App englisch ist.
 - Daten immer als YYYY-MM-DD. Keine Kommentare im JSON.
@@ -600,6 +602,7 @@ function clParse(text){
   const rng=a=>Array.isArray(a)&&a.length===2&&a.every(v=>isFinite(+v))?[+a[0],+a[1]].sort((x,y)=>x-y):null;
   if(o.normal&&typeof o.normal==='object'){const r=rng(o.normal.rhr),h=rng(o.normal.hrv);if(r&&h)out.normal={rhr:r,hrv:h};else out.warn.push('normal skipped (needs rhr and hrv as [low, high])');}
   if(o.runHint!=null)out.runHint=String(o.runHint).slice(0,120);
+  if(o.goal&&typeof o.goal==='object'&&o.goal.t)out.goal={t:String(o.goal.t).slice(0,80),date:isDate(o.goal.date)?o.goal.date:null,b:o.goal.b?String(o.goal.b).slice(0,20):null};
   ['todos','events','goals','learn','fuel'].forEach(k=>{if(o[k])out.warn.push(k+' ignored (not part of the app any more)');});
   return out;
 }
@@ -622,6 +625,7 @@ function clDiff(x){
   (x.phases||[]).forEach(p=>L.push('From '+fmtS(p.from)+': '+p.week.join(', ')));
   Object.keys(x.days||{}).forEach(d=>L.push(fmtD(d)+': '+(planFor(d).id||'')+' → '+x.days[d]));
   if(x.normal)L.push('Normal ranges: resting HR '+x.normal.rhr.join('–')+', HRV '+x.normal.hrv.join('–'));
+  if(x.goal)L.push('Season goal: '+x.goal.t+(x.goal.date?' · '+x.goal.date:''));
   if(x.runHint!=null)L.push('Run hint: “'+x.runHint+'”');
   return L;
 }
@@ -636,6 +640,7 @@ function clApply(x){
   Object.keys(x.days||{}).forEach(d=>{state.days[d]=state.days[d]||{};state.days[d].plan=x.days[d];});
   if(x.normal)c.normal=x.normal;
   if(x.runHint!=null)c.runHint=x.runHint;
+  if(x.goal)c.goal=x.goal;
   c.updated=T();if(x.summary)c.summary=x.summary;
   c.log=[{date:T(),summary:x.summary||clDiff(x).slice(0,2).join(' · ')}].concat(c.log||[]).slice(0,8);
   applyCustom();
@@ -901,7 +906,7 @@ window.LD={
   save:save,saveLocal:saveLocal,queueSave:queueSave,hooks:hooks,ACT:ACT,ui:ui,
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,reminderPlan:()=>[],
-  planFor:planFor,weekDays:weekDays,planSel:planSel,e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
+  planFor:planFor,weekDays:weekDays,get PT(){return PT;},planSel:planSel,e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
