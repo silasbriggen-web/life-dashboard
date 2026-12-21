@@ -337,7 +337,7 @@ function rebalanceWeek(week,change,rules){
       used[q]=false;left++;
     };
     if(items.some((it,q)=>!used[q]&&it.o===k)){order.forEach(q=>{if(!used[q]&&items[q].o===k)tryItem(q);});}
-    cur[k]=R;asg[k]=null;rec(fi+1,acc);
+    cur[k]=isRest(work[k])?work[k]:R;asg[k]=null;rec(fi+1,acc); /* an empty day keeps its own rest (e.g. deload) */
     order.forEach(q=>{if(!used[q]&&items[q].o!==k)tryItem(q);});
     cur[k]=work[k];delete asg[k];
   };

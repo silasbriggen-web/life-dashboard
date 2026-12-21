@@ -161,6 +161,17 @@ test('14 is fast enough with a full free week', () => {
   ok(Date.now() - t0 < 1500, 'took ' + (Date.now() - t0) + ' ms');
 });
 
+test('15 an empty day keeps its own rest session (deload stays deload)', () => {
+  const S2 = Object.assign({}, S, { DELOAD: { id: 'DELOAD', t: 'Travel / deload', k: 'r', tags: [] } });
+  const w = { days: days(['A', 'RUN_I', 'B', 'ZW_SS', 'C', 'DELOAD', 'DELOAD']), sessions: S2, today: MON };
+  w.days[5].lock = true; w.days[6].lock = true; // another phase: locked by the app
+  const r = P.rebalanceWeek(w, { type: 'swap', d: D(0), id: 'RUN_E' });
+  ok(r.ok);
+  eq(r.result.slice(5), ['DELOAD', 'DELOAD']);
+  ok(r.result.indexOf('REST') < 0, 'no REST invented: ' + r.result.join(','));
+  eq(r.result[1], 'A');
+});
+
 /* ---------- planFor ---------- */
 test('planFor: default week, test date, phase and day override', () => {
   const plan = {
