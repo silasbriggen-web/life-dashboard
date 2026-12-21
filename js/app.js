@@ -26,34 +26,10 @@ const fmtT=sec=>Math.floor(sec/60)+':'+pad(Math.round(sec%60));
 const parseT=v=>{const m=String(v).trim().match(/^(\d{1,2}):(\d{2})$/);return m?(+m[1])*60+(+m[2]):null;};
 const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 
-const PT={
- A:{t:'Strength A · squat + push',d:'About 60 min. Squat, bench, row, split squat, lateral raise, leg raise.',k:'s',tm:'A'},
- B:{t:'Strength B · pull + upper body',d:'About 60 min. Pull-ups, incline press, row, shoulder press, face pulls, arms.',k:'s',tm:'B'},
- C:{t:'Strength C · hips + full body',d:'About 60 min. RDL, leg press, dips, pulldown, calves, core.',k:'s',tm:'C'},
- FB:{t:'Football training',d:'Eat 1–2 h before, shower and snack after.',k:'c'},
- MATCH:{t:'Match day',d:'Play the match. Next day is rest or a very easy walk.',k:'c'},
- RIDE:{t:'Long easy ride (Zwift / road)',d:'90 min in November, building to 180 min by January. Zone 2. On match weekends: play the match instead.',k:'c'},
- RUN_E:{t:'Easy run',d:'40–60 min, Zone 2: you can speak in full sentences. Then 10 min mobility.',k:'c'},
- RUN_I:{t:'Run intervals',d:'15 min easy, 5 × 3 min hard / 2 min jog, 10 min cool-down. Below 0 °C do it indoors.',k:'c'},
- ZW_SS:{t:'Zwift sweet spot',d:'15 min warm-up, 3 × 10 min at 88–93 % FTP with 5 min easy between, 10 min cool-down.',k:'c'},
- DELOAD:{t:'Travel / deload',d:'Max. 2–3 short bodyweight sessions (25 min: push-ups, split squats, pull-ups if there is a bar). Walk a lot, keep protein and creatine.',k:'r'},
- REST:{t:'Rest day',d:'Walk, mobility, sleep.',k:'r'},
- PREP:{t:'Prep day',d:'Get everything ready for the first week.',k:'r'},
- TRIP:{t:'Before the plan starts',d:'No training pressure. Walk a lot, get ready for the start.',k:'r'}
-};
-Object.keys(PT).forEach(k=>{PT[k].id=k;});
-const TEST={
- '2026-11-07':{t:'Easy ride · Zwift 60 min',d:'Zone 2. Roll out gently.',k:'c'},
- '2026-11-08':{t:'Easy run · 30 min',d:'Zone 2. Gentle start.',k:'c'},
- '2026-11-09':{t:'Test day 1 · body + strength',d:'Fasted at home: weight, circumferences, 3 photos, watch values. Gym: squat 5RM, bench 5RM, push-ups max. Stop a set at RPE 9, never grind.',k:'s',tests:['rhr','vo2','sq5','bp5','pushups']},
- '2026-11-10':{t:'Football',d:'Training as normal. No test.',k:'c'},
- '2026-11-11':{t:'Test day 2 · pull + hinge',d:'Gym: pull-ups max, RDL 8RM, shoulder press 8RM, cable row 10RM, plank.',k:'s',tests:['pullups','rdl8','sp8','row10','plank']},
- '2026-11-12':{t:'Football',d:'Training as normal. No test.',k:'c'},
- '2026-11-13':{t:'Test day 3 · athletics + FTP',d:'Mobility check (table in the Training week doc) and standing jump. Later: Zwift ramp test for your FTP.',k:'s',tests:['sj','ftp']},
- '2026-11-14':{t:'Match, or very easy 30 min',d:'If you play a match, move the 5 km test to Sat 21 Nov.',k:'c'},
- '2026-11-15':{t:'5 km test + check-in',d:'Morning: 5 km on time (flat, 15 min warm-up). Later: weekly check-in with all test results.',k:'c',tests:['k5']}
-};
-Object.keys(TEST).forEach(k=>{TEST[k].id='T'+k;});
+/* Session templates of the plan in use: the neutral default (js/plan.js) overlaid by state.plan.sessions.
+   Filled by applyCustom() on load, after every sync and after every plan change. The plan itself is data (state.plan). */
+const PT={};
+const LP=window.LDPlan;
 const EX={
  A:[
   {id:'sq',wu:'bar',n:'Back squat',s:4,r:[5,8],low:1,rest:'2–3 min'},
@@ -98,38 +74,30 @@ const BM=[
 const BMD={};BM.forEach(b=>{BMD[b.id]=b;});
 const KINDS=['Zwift ride','Road ride','Run','Football training','Match','Swim','Walk / hike','Other'];
 const PLAN_OPTS=['A','B','C','FB','MATCH','RIDE','RUN_E','RUN_I','ZW_SS','REST'];
-/* ---------- plan overrides (from your Claude project, see More → Claude) ----------
-   The built-in plan above is the default. state.custom can replace or add session templates, strength exercises,
-   the weekly rhythm (also in phases from a date on), fuel tips, the learning plan and a plan note.
-   It lives in your private data (synced), not in this public code. Applied on load and after every sync. */
-const DEF={PT:JSON.parse(JSON.stringify(PT)),EX:JSON.parse(JSON.stringify(EX)),TNAME:Object.assign({},TNAME),PLAN_OPTS:PLAN_OPTS.slice()};
-const WEEK_FB=['A','FB','B','FB','C','RIDE','RUN_E'],WEEK_NOFB=['A','RUN_I','B','ZW_SS','C','RIDE','RUN_E'];
+/* ---------- plan + overrides (from your Claude project, see More → Claude) ----------
+   state.plan (sessions, weekly rhythm, phases, test days) and state.custom (strength exercises, notes, goal, focus)
+   live in your private data (synced), not in this public code. Applied on load and after every sync. */
+const DEF={EX:JSON.parse(JSON.stringify(EX)),TNAME:Object.assign({},TNAME),PLAN_OPTS:PLAN_OPTS.slice()};
 function applyCustom(){
-  const c=(typeof state!=='undefined'&&state&&state.custom)||{};
+  const st=(typeof state!=='undefined'&&state)||{},c=st.custom||{},ps=(st.plan&&st.plan.sessions)||{};
   const cp=o=>JSON.parse(JSON.stringify(o));
   Object.keys(PT).forEach(k=>delete PT[k]);
-  Object.keys(DEF.PT).forEach(k=>{PT[k]=cp(DEF.PT[k]);});
-  Object.keys(c.sessions||{}).forEach(k=>{const v=c.sessions[k];if(v&&v.t)PT[k]=Object.assign({},PT[k]||{},cp(v),{id:k});});
+  const all=LP.sessionsOf(st.plan);
+  Object.keys(all).forEach(k=>{PT[k]=all[k];});
   Object.keys(EX).forEach(k=>delete EX[k]);
   Object.keys(DEF.EX).forEach(k=>{EX[k]=cp(DEF.EX[k]);});
   Object.keys(c.exercises||{}).forEach(k=>{if(Array.isArray(c.exercises[k])&&c.exercises[k].length)EX[k]=cp(c.exercises[k]);});
   Object.keys(TNAME).forEach(k=>delete TNAME[k]);Object.assign(TNAME,DEF.TNAME);
   Object.keys(EX).forEach(k=>{
-    if(!TNAME[k]||(c.sessions&&c.sessions[k]))TNAME[k]=(PT[k]&&PT[k].t&&PT[k].t.indexOf(' · ')>0?PT[k].t.split(' · ').slice(1).join(' · '):'')||TNAME[k]||'Strength '+k;
+    if(!TNAME[k]||ps[k])TNAME[k]=(PT[k]&&PT[k].t&&PT[k].t.indexOf(' · ')>0?PT[k].t.split(' · ').slice(1).join(' · '):'')||TNAME[k]||'Strength '+k;
     if(PT[k]&&PT[k].k==='s'&&!PT[k].tm)PT[k].tm=k;
   });
   Object.keys(EXALL).forEach(k=>delete EXALL[k]);
   Object.keys(EX).forEach(k=>EX[k].forEach(e=>{EXALL[e.id]=e;}));
-  PLAN_OPTS.length=0;DEF.PLAN_OPTS.concat(Object.keys(c.sessions||{})).forEach(k=>{if(PT[k]&&PLAN_OPTS.indexOf(k)<0&&['PREP','TRIP','DELOAD'].indexOf(k)<0)PLAN_OPTS.push(k);});
+  PLAN_OPTS.length=0;DEF.PLAN_OPTS.concat(Object.keys(ps)).forEach(k=>{if(PT[k]&&PLAN_OPTS.indexOf(k)<0&&['PREP','TRIP','DELOAD'].indexOf(k)<0)PLAN_OPTS.push(k);});
 }
-/* the weekly rhythm for day s: the latest phase that has started, else the custom week, else the built-in one */
-function weekFor(s){
-  const c=state.custom||{},fb=s<state.settings.footballEnd;
-  let w=c.week?{week:c.week,weekAfterFootball:c.weekAfterFootball}:null;
-  (c.phases||[]).filter(p=>p&&p.from&&p.from<=s).sort((a,b)=>a.from<b.from?-1:1).forEach(p=>{w=p;});
-  const pick=w?(fb?w.week:(w.weekAfterFootball||w.week)):null;
-  return Array.isArray(pick)&&pick.length===7?pick:(fb?WEEK_FB:WEEK_NOFB);
-}
+/* the weekly rhythm for day s: the latest phase of state.plan covering s, else plan.week */
+const weekFor=s=>LP.weekFor(state.plan,s);
 const ICONS={
  today:'<circle cx="10" cy="10" r="8"/><path d="M6 10.2l2.7 2.8L14 7.2"/>',
  cal:'<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8.5h14M7 2.5v3M13 2.5v3"/>',
@@ -167,6 +135,7 @@ function migrate(){
   ['todos','events','hiddenFixed','reviews','supp','learn','money','countdowns','goals'].forEach(k=>{delete state[k];});
   ['revW','revM'].forEach(k=>{delete state.settings[k];});
   Object.keys(state.tomb||{}).forEach(k=>{if(state.tomb[k]<add(T(),-120))delete state.tomb[k];});
+  LP.migrateState(state); // the old built-in plan and custom.week/phases → state.plan (once; other data untouched)
   applyCustom();
 }
 const tombstone=id=>{state.tomb=state.tomb||{};state.tomb[id]=T();};
@@ -204,18 +173,9 @@ function setPath(p,v){
 }
 
 /* ================= plan + scoring ================= */
-function planAuto(s){
-  if(TEST[s])return TEST[s];
-  if(s<'2026-11-01')return PT.PREP;
-  if(s<START)return PT.TRIP;
-  if(s>='2026-12-26'&&s<='2027-01-01')return PT.DELOAD;
-  const fb=s<state.settings.footballEnd;
-  return PT[weekFor(s)[dow(s)]]||PT[(fb?WEEK_FB:WEEK_NOFB)[dow(s)]];
-}
-function planFor(s){
-  const o=(state.days[s]||{}).plan;
-  return (o&&PT[o])?PT[o]:planAuto(s);
-}
+/* test on that date → latest phase → plan.week (js/plan.js); the day's own choice (days[s].plan) wins */
+const planAuto=s=>LP.planAuto(state.plan,s,PT);
+const planFor=s=>LP.planFor(state.plan,s,state.days[s],PT);
 function sessHasData(z){
   if(z.type==='cardio')return true;
   return Object.keys(z.sets||{}).some(k=>(z.sets[k]||[]).some(x=>x&&x.reps!=null));
@@ -487,8 +447,12 @@ Format (alle Felder optional ausser "lifedash"):
       {"id": "hlr", "n": "Hanging leg raise", "s": 3, "r": [10, 15], "rest": "60 s", "bw": true}
     ]
   },
-  "week": ["A", "RUN_I", "B", "ZW_SS", "C", "RIDE", "RUN_E"],
-  "phases": [{"from": "2027-01-04", "week": ["A", "RUN_I", "B", "ZW_SS", "C", "RIDE", "RUN_E"]}],
+  "plan": {
+    "replace": false,
+    "sessions": {"TEMPO": {"t": "Tempo run", "d": "15 min easy, 20 min tempo, 10 min easy", "k": "c", "min": 45, "tags": ["hard"], "easy": "RUN_E"}},
+    "phases": [{"from": "2027-01-04", "to": "2027-01-31", "name": "Build 1", "week": ["A", "RUN_I", "B", "ZW_SS", "C", "RIDE", "REST"]}],
+    "tests": {"2027-01-30": {"t": "5 km test", "d": "15 min warm-up, 5 km on time", "k": "c", "tests": ["k5"]}}
+  },
   "days": {"2027-01-06": "FTP"},
   "normal": {"rhr": [50, 56], "hrv": [60, 90]},
   "runHint": "Kurzer Hinweis für Lauftage bei Kälte",
@@ -500,7 +464,8 @@ Format (alle Felder optional ausser "lifedash"):
 Regeln für den Block:
 - "sessions": Einheiten-Vorlagen. Schlüssel = kurzer Code (A, B, C, RIDE, RUN_E, RUN_I, ZW_SS, REST oder neue). "k": "s" = Kraft (hat Übungen unter "exercises" mit demselben Schlüssel), "c" = Ausdauer, "r" = Ruhe. "t" Titel, "d" Beschreibung. Nur geänderte oder neue Einheiten schicken.
 - "exercises": pro Kraft-Einheit die KOMPLETTE neue Übungsliste in Reihenfolge. Bestehende Übungen behalten ihre "id" (die App speichert den Verlauf pro id). Neue Übungen bekommen eine neue kurze id. "s" Sätze, "r" [min, max] Wiederholungen.
-- "week": Wochenrhythmus Montag bis Sonntag (7 Codes). "phases": ab einem Datum gilt ein anderer Rhythmus. "days": einzelne Tage auf eine Einheit setzen.
+- "plan": der Trainingsplan als Daten. "sessions" wie oben, zusätzlich "min" (Minuten), "tags" (hard, easy, legs, upper, endurance, test) und "easy" (leichtere Ersatz-Einheit). "phases": Blöcke mit "from"/"to" (to leer = offen), "name" und "week" (7 Codes Mo–So); die spätere Phase gewinnt. "tests": Testtage nach Datum (null löscht einen). "week": Grundrhythmus ausserhalb der Phasen. "replace": true ersetzt den ganzen Plan, sonst wird ergänzt. Die App plant beim Tauschen mit diesen Tags neu (keine zwei harten Tage hintereinander, nach Beinen keine harten Laufintervalle, ein Ruhetag pro Woche).
+- "days": einzelne Tage auf eine Einheit setzen. Tage mit "Changed this week in the app" hat Silas selbst umgeplant: nur ändern, wenn er es will.
 - "steps": optional pro Ausdauer-Einheit, die Abschnitte in Reihenfolge (je max. 120 Zeichen). "% FTP" rechnet die App selbst in Watt um. Ohne "steps" teilt die App "d" an den Kommas auf.
 - "focus": Wochenfokus pro Woche, Schlüssel = Montag der Woche.
 - "goal": Saisonziel für die Startseite ("b" = Test-ID, deren letzter Wert angezeigt wird, z. B. k5, ftp).
@@ -518,7 +483,14 @@ function claudeExport(){
   L.push('');
   L.push('## Next 14 days');
   for(let i=0;i<14;i++){const s=add(t,i),p=planFor(s),o=(state.days[s]||{}).plan;L.push(DAY[dow(s)]+' '+s+': '+(/^T\d/.test(p.id||'')?'TEST':(p.id||''))+' – '+p.t+(o?' (set for this day)':''));}
-  L.push('Weekly rhythm now (Mon–Sun): '+weekFor(t).join(', ')+(t<state.settings.footballEnd?' · football training until '+state.settings.footballEnd:''));
+  const ph=LP.phaseAt(state.plan,t);
+  L.push('Weekly rhythm now (Mon–Sun): '+weekFor(t).join(', ')+(ph?' · phase '+(ph.name||'')+' from '+ph.from+(ph.to?' to '+ph.to:''):''));
+  const fut=(state.plan.phases||[]).filter(p=>p.from>t);
+  if(fut.length)L.push('Next phases: '+fut.map(p=>(p.name||'phase')+' '+p.from+(p.to?'–'+p.to:'')+': '+p.week.join(',')).join(' | '));
+  const tdays=Object.keys(state.plan.tests||{}).filter(d=>d>=t).sort();
+  if(tdays.length)L.push('Test days: '+tdays.map(d=>d+' '+state.plan.tests[d].t).join(' | '));
+  const why=weekDays(monday(t)).filter(d=>(state.days[d]||{}).why).map(d=>DAY[dow(d)]+': '+state.days[d].why);
+  if(why.length)L.push('Changed this week in the app: '+why.join(' · '));
   L.push('');
   L.push('## Session templates');
   Object.keys(PT).filter(k=>['PREP','TRIP'].indexOf(k)<0).forEach(k=>{const p=PT[k];L.push(k+' ['+({s:'strength',c:'cardio/sport',r:'rest'}[p.k]||p.k)+']: '+p.t+' – '+p.d);});
@@ -578,9 +550,12 @@ function clParse(text){
   }
   const knownKey=k=>!!(PT[k]||(out.sessions&&out.sessions[k]));
   const wk=(a,name)=>{if(!Array.isArray(a))return undefined;const w=a.map(x=>String(x).toUpperCase());if(w.length!==7||!w.every(knownKey)){out.warn.push(name+' skipped (needs 7 known session codes)');return undefined;}return w;};
-  if(o.week)out.week=wk(o.week,'week');
-  if(o.weekAfterFootball)out.weekAfterFootball=wk(o.weekAfterFootball,'weekAfterFootball');
-  if(Array.isArray(o.phases)){out.phases=o.phases.map(p=>({from:p.from,week:wk(p.week,'phase week'),weekAfterFootball:p.weekAfterFootball?wk(p.weekAfterFootball,'phase weekAfterFootball'):undefined})).filter(p=>isDate(p.from)&&p.week);}
+  if(o.plan&&typeof o.plan==='object'){const r=LP.parsePlan(o.plan,knownKey);out.plan=r.plan;out.warn=out.warn.concat(r.warn);}
+  // older blocks: "week" and "phases" outside "plan" become plan phases from today / from their date
+  const legW=o.week?wk(o.week,'week'):null,legP=Array.isArray(o.phases)?o.phases.map(p=>({from:p&&p.from,to:null,name:'',week:wk(p&&p.week,'phase week')})).filter(p=>isDate(p.from)&&p.week):[];
+  if(legW)legP.push({from:T(),to:null,name:'Week from Claude',week:legW});
+  if(legP.length){out.plan=out.plan||{};out.plan.phases=(out.plan.phases||[]).concat(legP);}
+  if(o.weekAfterFootball)out.warn.push('weekAfterFootball ignored (use plan phases)');
   if(o.days&&typeof o.days==='object'){out.days={};Object.keys(o.days).forEach(d=>{const k=String(o.days[d]).toUpperCase();if(isDate(d)&&knownKey(k))out.days[d]=k;else out.warn.push('Day '+d+' skipped');});}
   const rng=a=>Array.isArray(a)&&a.length===2&&a.every(v=>isFinite(+v))?[+a[0],+a[1]].sort((x,y)=>x-y):null;
   if(o.normal&&typeof o.normal==='object'){const r=rng(o.normal.rhr),h=rng(o.normal.hrv);if(r&&h)out.normal={rhr:r,hrv:h};else out.warn.push('normal skipped (needs rhr and hrv as [low, high])');}
@@ -603,10 +578,15 @@ function clDiff(x){
     if(!ch.length&&old.map(e=>e.id).join()!==nw.map(e=>e.id).join())ch.push('new order');
     L.push((old.length?'Strength '+k+': ':'New strength '+k+': ')+(ch.length?ch.join(' · '):'no change'));
   });
-  const wkLine=(name,nw,old)=>{const d=[];nw.forEach((k,i)=>{if(k!==old[i])d.push(DAY[i]+' '+old[i]+' → '+k);});L.push(name+': '+(d.length?d.join(', '):'no change'));};
-  if(x.week)wkLine('Week (football season)',x.week,(state.custom&&state.custom.week)||WEEK_FB);
-  if(x.weekAfterFootball)wkLine('Week (after football)',x.weekAfterFootball,(state.custom&&state.custom.weekAfterFootball)||WEEK_NOFB);
-  (x.phases||[]).forEach(p=>L.push('From '+fmtS(p.from)+': '+p.week.join(', ')));
+  const P=x.plan;
+  if(P){
+    const cur=state.plan||{};
+    if(P.replace)L.push('Replaces the whole plan (rhythm, phases, test days). Your logged sessions stay.');
+    Object.keys(P.sessions||{}).forEach(k=>{const n=P.sessions[k],o=PT[k];L.push((o?'Session '+k+' changed: ':'New session '+k+': ')+n.t+(o&&o.d!==n.d&&n.d?' – '+n.d:'')+(n.tags?' ['+n.tags.join(', ')+']':''));});
+    if(P.week){const old=LP.weekFor({week:cur.week},'2000-01-03'),d=[];P.week.forEach((k,i)=>{if(k!==old[i])d.push(DAY[i]+' '+old[i]+' → '+k);});L.push('Base week: '+(d.length?d.join(', '):'no change'));}
+    (P.phases||[]).forEach(p=>{const was=(cur.phases||[]).some(q=>q.from===p.from);L.push((was?'Phase changed ':'New phase ')+(p.name?'«'+p.name+'» ':'')+fmtS(p.from)+(p.to?' – '+fmtS(p.to):' on')+': '+p.week.join(', '));});
+    Object.keys(P.tests||{}).sort().forEach(d=>L.push(P.tests[d]?'Test day '+fmtD(d)+': '+P.tests[d].t:'Test day '+fmtD(d)+' removed'));
+  }
   Object.keys(x.days||{}).forEach(d=>L.push(fmtD(d)+': '+(planFor(d).id||'')+' → '+x.days[d]));
   if(x.normal)L.push('Normal ranges: resting HR '+x.normal.rhr.join('–')+', HRV '+x.normal.hrv.join('–'));
   Object.keys(x.focus||{}).forEach(k=>L.push('Week focus '+k+': '+x.focus[k]));
@@ -617,11 +597,13 @@ function clDiff(x){
 function clApply(x){
   const c=state.custom=state.custom||{};
   if(x.note!=null)c.note=x.note;
-  if(x.sessions)c.sessions=Object.assign({},c.sessions||{},x.sessions);
+  // sessions (top level or inside "plan"), rhythm, phases and test days all go into state.plan
+  if(x.sessions||x.plan){
+    const P=Object.assign({},x.plan||{});
+    if(x.sessions)P.sessions=Object.assign({},x.sessions,P.sessions||{});
+    state.plan=LP.mergePlan(state.plan,P);
+  }
   if(x.exercises)c.exercises=Object.assign({},c.exercises||{},x.exercises);
-  if(x.week)c.week=x.week;
-  if(x.weekAfterFootball)c.weekAfterFootball=x.weekAfterFootball;
-  if(x.phases&&x.phases.length){const ph=(c.phases||[]).filter(p=>!x.phases.some(q=>q.from===p.from));c.phases=ph.concat(x.phases);}
   Object.keys(x.days||{}).forEach(d=>{state.days[d]=state.days[d]||{};state.days[d].plan=x.days[d];});
   if(x.normal)c.normal=x.normal;
   if(x.runHint!=null)c.runHint=x.runHint;
@@ -650,7 +632,7 @@ function claudeHtml(){
   h+='<section class="card"><div class="lab">Plan changes</div>';
   if(c.updated){
     h+=(c.note?'<p class="sm"><b>Plan note:</b> '+esc(c.note)+'</p>':'')+'<ul class="cl-list">'+(c.log||[]).map(l=>'<li><b>'+esc(fmtS(l.date))+'</b> · '+esc(l.summary||'')+'</li>').join('')+'</ul>';
-    h+='<div class="btns"><button class="btn warn" data-a="clReset">'+(ui.armed==='clReset'?'Tap again: back to the built-in plan':'Back to the built-in plan')+'</button></div><p class="muted sm">Sessions, exercises and rhythm go back to the built-in plan. Your logged sessions are kept.</p>';
+    h+='<div class="btns"><button class="btn warn" data-a="clReset">'+(ui.armed==='clReset'?'Tap again: back to the built-in plan':'Back to the built-in plan')+'</button></div><p class="muted sm">Sessions, exercises, rhythm and phases go back to the built-in plan. Your logged sessions are kept, the old plan is kept as a backup.</p>';
   }else h+='<p class="muted sm">No changes from Claude yet – the app uses the built-in plan.</p>';
   h+='</section>';
   h+='<section class="card"><div class="lab">Set up the project once</div><p class="muted sm">claude.ai → Projects → <b>silas</b> → <b>Instructions</b> (“Set project instructions”) → paste this text → Save. From then on Claude knows the app and answers with lifedash blocks.</p><div class="btns"><button class="btn ghost" data-a="clInstr">Copy project instructions</button></div></section>';
@@ -777,7 +759,7 @@ const ACT={
  clCheck:()=>{const v=($('#cl-imp')||{}).value||'';const r=clParse(v);if(r.err){ui.clErr=r.err;ui.clPrev=null;}else{ui.clErr='';ui.clPrev=r;}render();},
  clCancel:()=>{ui.clPrev=null;ui.clErr='';render();},
  clApply:()=>{if(!ui.clPrev)return;clApply(ui.clPrev);ui.clPrev=null;save();render();toast('Plan updated from Claude');},
- clReset:()=>{if(!arm('clReset'))return;const c=state.custom||{};state.custom={log:[{date:T(),summary:'Back to the built-in plan'}].concat(c.log||[]).slice(0,8)};applyCustom();save();render();toast('Built-in plan restored');},
+ clReset:()=>{if(!arm('clReset'))return;const c=state.custom||{};state.custom={log:[{date:T(),summary:'Back to the built-in plan'}].concat(c.log||[]).slice(0,8)};state.planPrev=state.plan;state.plan=LP.defaultPlan();delete state.plan.auto;applyCustom();save();render();toast('Built-in plan restored');},
  doUpdate:()=>{const f=ui.upd;ui.upd=null;if(f)f();},
  copy:t=>copyText(t.dataset.target),
  bopen:t=>{ui.bopen=ui.bopen===t.dataset.id?null:t.dataset.id;render();},
@@ -892,7 +874,7 @@ window.LD={
   save:save,saveLocal:saveLocal,queueSave:queueSave,hooks:hooks,ACT:ACT,ui:ui,
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,reminderPlan:()=>[],
-  planFor:planFor,weekDays:weekDays,get PT(){return PT;},planSel:planSel,e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
+  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},planSel:planSel,e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}

@@ -145,9 +145,11 @@ function weekMinutes(m){
     return {l:DAYN[i].slice(0,1),v:v,d:d,tip:DAYN[i]+' · '+v+' min'};
   });
 }
+/* a test: a known test session (TESTS) or a test day of state.plan.tests (tag test) */
+function testName(p){return p?(TESTS[p.id]||((p.tags||[]).indexOf('test')>=0?p.t:null)):null;}
 function nextTests(t,n){
   const out=[];
-  for(let i=0;i<=150&&out.length<(n||2);i++){const d=LD.add(t,i),p=LD.planFor(d);if(p&&TESTS[p.id])out.push({d:d,n:TESTS[p.id],p:p,in:i});}
+  for(let i=0;i<=150&&out.length<(n||2);i++){const d=LD.add(t,i),p=LD.planFor(d),nm=testName(p);if(nm)out.push({d:d,n:nm,p:p,in:i});}
   return out;
 }
 function sessTitle(z){
@@ -254,6 +256,7 @@ function stepsOf(p){
 /* planned minutes: «3 × 10 min … 5 min easy» counts 3 × 15; a single «90 min» or «40–60 min» takes the first value */
 function planMins(p){
   if(!p||p.k==='r')return 0;
+  if(p.min>0)return +p.min;
   const txt=(Array.isArray(p.steps)&&p.steps.length?p.steps.join(', '):String(p.d||''))+' '+(p.t||'');
   const st=stepsOf(p);
   if(st.length){let s=0;st.forEach(x=>{const r=x.match(/(\d+)\s*[×x]\s*(\d+)\s*min(?:[^\d]*?(\d+)\s*min)?/i);
@@ -290,14 +293,17 @@ function wxTile(d){
   return w?'<span class="os-dwx" title="'+esc(w.label)+(w.rain!=null?' · rain '+w.rain+' %':'')+'"><i aria-hidden="true">'+(WXI[w.k]||'')+'</i> '+w.mx+'° <small>'+w.mn+'°</small></span>':'';
 }
 /* week focus and frame: what the week is about, and what is in it */
-function weekKind(m){const ids=LD.weekDays(m).map(d=>(LD.planFor(d)||{}).id||'');return ids.indexOf('DELOAD')>=0?'Deload':ids.some(id=>TESTS[id])?'Tests':ids.filter(id=>id==='REST').length>=4?'Rest':'Build';}
+function weekKind(m){
+  const ps=LD.weekDays(m).map(d=>LD.planFor(d)||{}),ph=window.LDPlan.phaseAt(LD.state.plan,m)||{};
+  return ps.some(p=>p.id==='DELOAD')||/deload/i.test(ph.name||'')?'Deload':ps.some(p=>testName(p))?'Tests':ps.filter(p=>p.k==='r').length>=4?'Rest':'Build';
+}
 const FOCUS_DEF={Build:'Build week. Easy days really easy, the key sessions done properly. Sleep before 22:00.',Deload:'Deload. Less volume, keep a little intensity, walk a lot. You come back fresher.',Tests:'Test week. Rested legs before each test, same conditions as last time.',Rest:'Rest week. Move every day, no training pressure.'};
 function weekFrame(m){
   const t=LD.T(),days=LD.weekDays(m),c=(LD.state.custom||{}).focus||{},kind=weekKind(m);
   let mins=0,doneN=0,allN=0;const n={Lift:0,Run:0,Bike:0,Rest:0},keys=[];
   days.forEach(d=>{const sls=slots(d);if(!sls.length||sls.every(sl=>sl.p.k==='r'))n.Rest++;
     sls.forEach(sl=>{const p=sl.p;if(p.k==='r')return;allN++;if(isDone(d,sl))doneN++;mins+=planMins(p);const ty=typeOf(p).t;if(n[ty]!=null)n[ty]++;
-      if(TESTS[p.id]||/interval|sweet|threshold|vo2|×|long|test/i.test((p.t||'')+' '+(p.id||'')))keys.push(DAYN[dw(d)]+' · '+LD.planName(p));});});
+      if(testName(p)||/interval|sweet|threshold|vo2|×|long|test/i.test((p.t||'')+' '+(p.id||'')))keys.push(DAYN[dw(d)]+' · '+LD.planName(p));});});
   const own=c[m];
   const st=statsGrid([stat('Planned',(mins/60).toFixed(1),'h'),stat('Sessions',doneN+' / '+allN,'done'),stat('Lift · Run · Bike',n.Lift+' · '+n.Run+' · '+n.Bike,''),stat('Rest days',n.Rest,'')]);
   return '<div class="os-panel os-pad os-focus"><div class="os-focus-t"><span class="os-goal-k">'+kind+'</span><p>'+esc(own||FOCUS_DEF[kind])+'</p><button class="os-link" data-a="osSheet" data-t="focus" data-d="'+m+'">Edit focus</button></div>'
@@ -420,20 +426,30 @@ function sheet(){
 }
 
 /* ================= PLAN ================= */
+/* the block timeline comes from state.plan.phases: from the start of the current phase (max. 12 weeks back)
+   to the end of the phases ahead (at least 6 weeks ahead, at most 26 weeks in all) */
+function blockSpan(t){
+  const plan=LD.state.plan||{},cur=window.LDPlan.phaseAt(plan,t);
+  const from=cur&&cur.from&&cur.from>LD.add(t,-84)?LD.monday(cur.from):LD.add(LD.monday(t),-14);
+  let end=LD.add(t,41);
+  (plan.phases||[]).forEach(p=>{if(!p||!p.from)return;const e=p.to||LD.add(p.from,27);if(e>=t&&p.from<=LD.add(from,181)&&e>end)end=e;});
+  if(end>LD.add(from,181))end=LD.add(from,181);
+  end=LD.add(LD.monday(end),6);
+  return {from:from,to:end,span:LD.diff(from,end)+1};
+}
+const segCls=n=>/deload|travel|trip/i.test(n)?'deload':/test/i.test(n)?'tests':/rest|off|before|prep|break/i.test(n)?'rest':'build';
 function blockHtml(t){
-  const from=LD.add(LD.monday(t),-14),weeks=14,to=LD.add(from,weeks*7-1),span=weeks*7;
-  const wk=[];
-  for(let i=0;i<weeks;i++){
-    const m=LD.add(from,i*7),ids=LD.weekDays(m).map(d=>(LD.planFor(d)||{}).id||'');
-    const c=ids.indexOf('DELOAD')>=0?'Deload':ids.some(id=>TESTS[id])?'Tests':ids.filter(id=>id==='REST').length>=4?'Rest':'Build';
-    wk.push({m:m,c:c});
+  const B=blockSpan(t),from=B.from,to=B.to,span=B.span,plan=LD.state.plan||{};
+  const seg=[];
+  for(let i=0;i<span;i++){
+    const d=LD.add(from,i),ph=window.LDPlan.phaseAt(plan,d),key=ph?ph.from+'|'+ph.name:'-',l=seg[seg.length-1];
+    if(l&&l.key===key)l.n++;else seg.push({key:key,name:ph?(ph.name||'Phase'):'Base',m:d,n:1});
   }
-  const seg=[];wk.forEach(w=>{const l=seg[seg.length-1];if(l&&l.c===w.c)l.n++;else seg.push({c:w.c,m:w.m,n:1});});
   const pos=d=>Math.max(0,Math.min(100,LD.diff(from,d)/span*100));
   let h='<div class="os-block"><div class="os-track">';
-  seg.forEach(s=>{h+='<div class="os-seg '+s.c.toLowerCase()+'" style="left:'+pos(s.m).toFixed(2)+'%;width:'+(s.n*7/span*100).toFixed(2)+'%"><span>'+s.c+'</span></div>';});
+  seg.forEach(s=>{h+='<div class="os-seg '+segCls(s.name)+'" style="left:'+pos(s.m).toFixed(2)+'%;width:'+(s.n/span*100).toFixed(2)+'%" title="'+esc(s.name+' · '+LD.fmtS(s.m))+'"><span>'+esc(s.name)+'</span></div>';});
   h+='<div class="os-now" style="left:'+pos(t).toFixed(2)+'%"><b>Now</b></div></div><div class="os-marks">';
-  for(let i=0;i<span;i++){const d=LD.add(from,i),p=LD.planFor(d);if(p&&TESTS[p.id])h+='<div class="os-mark" style="left:'+pos(d).toFixed(2)+'%"><i></i><b>'+esc(TESTS[p.id])+'</b><small>'+esc(LD.fmtS(d))+'</small></div>';}
+  for(let i=0;i<span;i++){const d=LD.add(from,i),nm=testName(LD.planFor(d));if(nm)h+='<div class="os-mark" style="left:'+pos(d).toFixed(2)+'%"><i></i><b>'+esc(nm)+'</b><small>'+esc(LD.fmtS(d))+'</small></div>';}
   h+='</div><div class="os-ends"><span>'+esc(LD.fmtS(from))+'</span><span>'+esc(LD.fmtS(to))+'</span></div></div>';
   return h;
 }
@@ -446,7 +462,7 @@ function plan(){
     tests[0]?esc(tests[0].n)+' in '+tests[0].in+' days.':'Train, recover, repeat.',
     tests[1]?'Then '+tests.slice(1).map(q=>esc(q.n)).join(', ')+'.':'',
     ['Rewritten after every test'],null);
-  h+=sec('Block',blockHtml(t),'<span class="os-muted">14 weeks</span>','os-flat');
+  h+=sec('Block',blockHtml(t),'<span class="os-muted">'+Math.round(blockSpan(t).span/7)+' weeks</span>','os-flat');
   let w='<div class="os-days">';
   days.forEach(d=>{
     const x=dayOf(d),sls=slots(d),logged=done(d,d),any=sls.some(sl=>isDone(d,sl)),work=sls.some(sl=>sl.p.k!=='r');
