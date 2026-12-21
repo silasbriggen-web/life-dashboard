@@ -389,10 +389,6 @@ function vTrain(){
   else if(m==='cardio')h+=cardioHtml(s);else if(m==='hist')h+=histHtml();else h+=strengthHtml(m,s);
   return h+(O?O.trainBottom(s):'');
 }
-function planSel(s){
-  const d=state.days[s]||{};
-  return '<select class="sel os-sel" data-chg="planSel" aria-label="Change session"><option value="">Plan: auto</option>'+Object.keys(PT).filter(k=>k!=='PREP').map(k=>'<option value="'+k+'"'+(d.plan===k?' selected':'')+'>'+esc(PT[k].t)+'</option>').join('')+'</select>';
-}
 
 /* ================= BODY ================= */
 function wChartInner(){
@@ -1023,7 +1019,7 @@ window.LD={
   save:save,saveLocal:saveLocal,queueSave:queueSave,hooks:hooks,ACT:ACT,ui:ui,
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
-  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},planSel:planSel,e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
+  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}

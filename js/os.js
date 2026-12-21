@@ -404,13 +404,19 @@ function currentIds(){
   if(!ph.length||pl.weekSet||pl.from==='legacy'){addAll(pl.week);addAll(pl.weekB);addAll(pl.pm);addAll(pl.pmB);}
   Object.keys(pl.sessions||{}).forEach(k=>{if(PT[k]&&!/^(PREP|TRIP)$/.test(k)&&(pl.sessions[k].tm||pl.sessions[k].opt))ids.add(k);}); /* own strength templates and optional blocks */
   if(!ids.size)Object.keys(PT).forEach(k=>ids.add(k));
-  return Array.from(ids).filter(k=>!/^(PREP|TRIP|NOPLAN)$/.test(k));
+  ids.add(window.LDPlan.restId(PT)); /* a rest day can always be chosen */
+  return Array.from(ids).filter(k=>PT[k]&&!/^(PREP|TRIP|NOPLAN)$/.test(k));
 }
-function sessionOptions(keep,ph){
+/* sel undefined: a placeholder without preselection (swap); sel '' or an id: the first option is a real choice (Plan: auto) */
+function sessionOptions(keep,ph,sel){
   const PT=LD.PT||{},G=[['Strength',p=>p.k==='s'],['Run',p=>p.k==='c'&&typeOf(p).c==='run'],['Bike',p=>p.k==='c'&&typeOf(p).c==='bike'],['Other',p=>p.k==='c'&&['run','bike'].indexOf(typeOf(p).c)<0],['Rest',p=>p.k==='r']];
   const ids=currentIds().filter(k=>PT[k]&&keep(k));
-  return '<option value="" selected disabled>'+esc(ph)+'</option>'+G.map(g=>{const xs=ids.filter(k=>g[1](PT[k]));return xs.length?'<optgroup label="'+g[0]+'">'+xs.map(k=>'<option value="'+k+'">'+esc(LD.planName(PT[k]))+'</option>').join('')+'</optgroup>':'';}).join('');
+  if(sel&&PT[sel]&&ids.indexOf(sel)<0)ids.push(sel); /* the day's own choice stays visible, even an old session */
+  const first=sel===undefined?'<option value="" selected disabled>'+esc(ph)+'</option>':'<option value=""'+(sel?'':' selected')+'>'+esc(ph)+'</option>';
+  return first+G.map(g=>{const xs=ids.filter(k=>g[1](PT[k]));return xs.length?'<optgroup label="'+g[0]+'">'+xs.map(k=>'<option value="'+k+'"'+(k===sel?' selected':'')+'>'+esc(LD.planName(PT[k]))+'</option>').join('')+'</optgroup>':'';}).join('');
 }
+/* Training: the day's session, the same grouped list of current sessions as Swap */
+const planSelect=s=>'<select class="sel os-sel" data-chg="planSel" aria-label="Change session">'+sessionOptions(()=>true,'Plan: auto',dayOf(s).plan||'')+'</select>';
 /* change.slot 'pm': an evening session (no rebalance of the week, only the heads-up); else the main session with the rebalance */
 function rebal(change){
   const w=weekInput(change.d),P=window.LDPlan,o={dayName:d=>DAYN[dw(d)]},r=change.slot==='pm'?P.changePm(w,change,o):P.rebalanceWeek(w,change,o);
@@ -658,7 +664,7 @@ function trainTop(s){
   if(x.why)h+='<p class="os-intro">'+whyHtml(x)+' '+undoBtn(LD.monday(s))+'</p>';
   const others=sls.filter(q=>q.key!=='main');
   if(others.length)h+='<p class="os-intro">Also today: '+others.map(q=>'<b>'+esc(LD.planName(q.p))+'</b>'+(q.at?' at '+esc(q.at):'')).join(', ')+'.</p>';
-  h+='<div class="os-trainbar"><button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+s+'">Adjust day</button>'+(LD.planSel?LD.planSel(s):'')
+  h+='<div class="os-trainbar"><button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+s+'">Adjust day</button>'+planSelect(s)
     +(main&&p.k!=='r'?(fb?'<span class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+'</span><button class="os-link" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">Edit</button>':'<button class="btn ghost" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">How did it go?</button>'):'')+'</div>';
   return h+sheet();
 }

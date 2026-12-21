@@ -39,6 +39,7 @@ try{
   go('osSheet',{t:'adjust',d:t});
   ok(view().includes('os-sw-id')&&view().includes('<optgroup'),'adjust sheet with grouped swap list');
   ok(/value="" selected disabled/.test(view()),'swap list has no preselected session');
+  if(LD.planFor(t).k!=='r')ok(/<optgroup label="Rest">/.test(view()),'swap always offers a rest day');
   el('#os-sw-id').value='RUN_E';go('osSwap');
   ok(LD.ui.osSheet&&LD.ui.osSheet.t==='rebal','swap opens the rebalance preview');
   ok(/Rest of the week/.test(sheet()),'preview text');
@@ -75,6 +76,8 @@ try{
   // gym log: log a set → rest bar with "Next", finish stops it, a running workout survives a tab change
   LD.ui.tab='train';LD.ui.date=t;LD.ui.tmode='B';LD.render();
   ok(view().includes('data-a="setOk"'),'gym log renders sets');
+  ok(/data-chg="planSel"[^>]*><option value="" selected>Plan: auto<\/option><optgroup/.test(view()),'Training session list is grouped like Swap');
+  ok(!/>PREP</.test(view())&&!/Prep day/.test(view()),'no old helper sessions in the Training list');
   go('setOk',{ex:'pu',i:'0'});
   ok(/rest show/.test(el('#rest').className),'rest bar shows after a set');
   ok(/Next: /.test(el('#rest').innerHTML),'rest bar says what comes next');
