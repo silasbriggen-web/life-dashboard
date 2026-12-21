@@ -63,6 +63,17 @@ const ADVICE={
   yellow:['Take it a bit easier.','Keep the plan, drop one set per exercise or do 4 instead of 5 intervals.'],
   red:['Recovery first today.','Easy 30 min or a rest day. No intervals, no heavy sets.']
 };
+/* on a rest day the second line must not talk about sets and intervals */
+const ADVICE_REST={sick:ADVICE.sick[1],green:'Rest day. Walk, stretch, sleep well.',yellow:'Rest day. Good timing: walk, eat well, sleep early.',red:'Rest day. Exactly right today: sleep, walk, no extra training.'};
+/* one verdict for every page (Today, Progress, the dial): the traffic light plus where HRV and resting HR are against the normal range */
+function assess(t){
+  const m=morning(t),x=m?m.x:{},ci=checkin(t);
+  let a=m?ampelFor(x,t):null;if(ci&&ci.sick)a='sick';
+  const N=normalRange(),hrv=num(x.hrv),rhr=num(x.rhr),parts=[];let out=0;
+  const cmp=(v,r,lab,unit)=>{if(v==null||!r)return;if(v<r[0]){parts.push(lab+' '+v+' below normal');out++;}else if(v>r[1]){parts.push(lab+' '+v+' above normal');out++;}else parts.push(lab+' '+v+' '+unit+' in range');};
+  if(N){cmp(hrv,N.hrv,'HRV','ms');cmp(rhr,N.rhr,'Resting HR','bpm');}
+  return {a:a,m:m,x:x,ci:ci,N:N,range:parts.join(' · '),out:out};
+}
 function fmtH(h){if(h==null)return '–';const m=Math.round(h*60);return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0');}
 
 /* ---------- charts: thin white marks on glass ---------- */
@@ -181,20 +192,22 @@ function row(left,right,sub,cls,attrs){
 
 /* ================= TODAY ================= */
 function today(){
-  const t=LD.T(),m=morning(t),x=m?m.x:{},ci=checkin(t),rd=readiness(m,t);
-  let a=m?ampelFor(x):null;if(ci&&ci.sick)a='sick';
+  const t=LD.T(),A=assess(t),m=A.m,x=A.x,ci=A.ci,rd=readiness(m,t),a=A.a;
   const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
   const B=window.LDBrief,p=LD.planFor(t),ty=typeOf(p),tests=nextTests(t,1);
   const mon=LD.monday(t),wk=weekMinutes(mon),tot=wk.reduce((s,i)=>s+i.v,0);
-  const planned=LD.weekDays(mon).reduce((s,d)=>{const q=LD.planFor(d);return s+planMins(q);},0);
+  const WS=weekStats(mon),planned=WS.mins;
+  const sl0=slots(t),restDay=!sl0.some(sl=>sl.p.k!=='r');
   let h=hero(longDate(t)+' · Week '+isoWeek(t),
     a?ADVICE[a][0]:rd?'Readiness is '+rd.v+'.':'Good morning.',
     a?'':rd?'Your normal ranges show up after 14 days of data.':'No recovery data yet.',
-    [a?ADVICE[a][1]:'Wear the watch tonight, then readiness shows up here.',ci?'Feeling <b>'+ci.feel+'/10</b>':null],null);
-  // Now: the next open session with its one main action, and how fresh the watch data is
-  const sl0=slots(t),nxt=sl0.find(sl=>sl.p.k!=='r'&&!isDone(t,sl)),dn0=p.k==='c'?doneToday(t):null;
+    [a?(restDay?ADVICE_REST[a]:ADVICE[a][1]):'Wear the watch tonight, then readiness shows up here.',A.out?esc(A.range):null,ci?'Feeling <b>'+ci.feel+'/10</b>':null],null);
+  // Now: a running workout first, else the next open session with its one main action, and how fresh the watch data is
+  const nxt=sl0.find(sl=>sl.p.k!=='r'&&!isDone(t,sl)),dn0=p.k==='c'?doneToday(t):null,run=LD.activeWorkout&&LD.activeWorkout();
   h+='<section class="os-nowb" aria-label="Now"><div class="os-nowl"><span class="os-nowt">Now</span><span class="os-muted">'+(m?'Watch data from '+(m.d===t?'today':esc(LD.fmtD(m.d))):'No watch data yet')+'</span></div>';
-  if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p);h+='<div class="os-nowr"><div><b>'+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Start <span aria-hidden="true">→</span></button></div>';}
+  if(run){const ns=Object.keys(run.sets||{}).reduce((s,k)=>s+(run.sets[k]||[]).filter(q=>q&&q.reps!=null).length,0),rl=LD.restLeft?LD.restLeft():0;
+    h+='<div class="os-nowr"><div><b>Workout running · '+esc(LD.PT[run.type]?LD.planName(LD.PT[run.type]):(LD.TNAME[run.type]||'Strength'))+'</b><small>'+ns+' set'+(ns===1?'':'s')+' logged'+(rl?' · rest '+LD.fmtT(rl):'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Back to log <span aria-hidden="true">→</span></button></div>';}
+  else if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p);h+='<div class="os-nowr"><div><b>'+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Start <span aria-hidden="true">→</span></button></div>';}
   else h+='<div class="os-nowr"><div><b>'+(sl0.length&&sl0.some(sl=>sl.p.k!=='r')?'Done for today':'Rest day')+'</b><small>'+(dn0?esc(dn0):sl0.length?'Nothing else planned.':'Skipped. Nothing to catch up.')+'</small></div></div>';
   h+='</section>';
   if(!ci)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
@@ -202,7 +215,7 @@ function today(){
   h+='<div class="os-dials">'
     +dial(rd?rd.v/100:null,rd?rd.v:'–','','Readiness',m?'HRV '+hrv+' · RHR '+rhr:'no data',a?(COLS[a]||COLS.red):'var(--os-ink)',goD('rd'))
     +dial(sl!=null?sl/8:null,sl!=null?fmtH(sl).replace(' ',''):'–','','Sleep',ss!=null?'score '+Math.round(ss)+(sl!=null&&sl<7?' · short':''):'goal 8 h','#a9c1ff',goD('sleep'))
-    +dial(planned?tot/planned:null,(tot/60).toFixed(1),'h','This week','of '+(planned/60).toFixed(1)+' h planned','var(--os-acc)',goD('week',null,mon))
+    +dial(planned?tot/planned:null,(tot/60).toFixed(1),'h','This week','of '+(planned/60).toFixed(1)+' h planned'+(WS.optMins?' + '+(WS.optMins/60).toFixed(1)+' optional':''),'var(--os-acc)',goD('week',null,mon))
     +'</div>';
   // today's sessions + weather
   const w=B?B.weatherInfo(t):null,sls=slots(t);
@@ -289,19 +302,28 @@ function wxTile(d){
 /* week focus and frame: what the week is about, and what is in it */
 function weekKind(m){
   const ps=LD.weekDays(m).map(d=>LD.planFor(d)||{}),ph=window.LDPlan.phaseAt(LD.state.plan,m)||{};
-  return ps.some(p=>p.id==='DELOAD')||/deload/i.test(ph.name||'')?'Deload':ps.some(p=>testName(p))?'Tests':ps.filter(p=>p.k==='r').length>=4?'Rest':'Build';
+  const real=ps.filter(p=>p.k!=='r'&&!p.opt).length;
+  return ps.some(p=>p.id==='DELOAD')||/deload/i.test(ph.name||'')?'Deload':ps.some(p=>testName(p))?'Tests':real===0?'Rest':real<=3&&ps.filter(p=>p.k==='r').length>=4?'Light':'Build';
 }
-const FOCUS_DEF={Build:'Build week. Easy days really easy, the key sessions done properly. Sleep before 22:00.',Deload:'Deload. Less volume, keep a little intensity, walk a lot. You come back fresher.',Tests:'Test week. Rested legs before each test, same conditions as last time.',Rest:'Rest week. Move every day, no training pressure.'};
+const KIND_LAB={Build:'Build week',Deload:'Deload',Tests:'Test week',Rest:'Rest week',Light:'Light week'};
+const FOCUS_DEF={Build:'Build week. Easy days really easy, the key sessions done properly. Sleep before 22:00.',Deload:'Deload. Less volume, keep a little intensity, walk a lot. You come back fresher.',Tests:'Test week. Rested legs before each test, same conditions as last time.',Rest:'Rest week. Move every day, no training pressure.',Light:'Light week. Do the few planned sessions well, move easy on the other days.'};
+/* the one count of a week, used by Today (dial) and Plan (week stats): all slots incl. evening sessions;
+   optional sessions are counted apart (an optional one that was done counts as done) */
+function weekStats(m){
+  const o={mins:0,optMins:0,doneN:0,allN:0,optN:0,n:{Lift:0,Run:0,Bike:0,Rest:0},keys:[]};
+  LD.weekDays(m).forEach(d=>{const sls=slots(d);if(!sls.length||sls.every(sl=>sl.p.k==='r'||sl.p.opt))o.n.Rest++;
+    sls.forEach(sl=>{const p=sl.p,dn=isDone(d,sl);if(p.k==='r')return;
+      if(p.opt&&!dn){o.optN++;o.optMins+=planMins(p);return;}
+      o.allN++;if(dn)o.doneN++;o.mins+=planMins(p);const ty=typeOf(p).t;if(o.n[ty]!=null)o.n[ty]++;
+      if(testName(p)||/interval|sweet|threshold|vo2|×|test/i.test((p.t||'')+' '+(p.id||'')))o.keys.push(DAYN[dw(d)]+' · '+LD.planName(p));});});
+  return o;
+}
 function weekFrame(m){
-  const t=LD.T(),days=LD.weekDays(m),c=(LD.state.custom||{}).focus||{},kind=weekKind(m);
-  let mins=0,doneN=0,allN=0;const n={Lift:0,Run:0,Bike:0,Rest:0},keys=[];
-  days.forEach(d=>{const sls=slots(d);if(!sls.length||sls.every(sl=>sl.p.k==='r'))n.Rest++;
-    sls.forEach(sl=>{const p=sl.p;if(p.k==='r')return;if(p.opt&&!isDone(d,sl))return;allN++;if(isDone(d,sl))doneN++;mins+=planMins(p);const ty=typeOf(p).t;if(n[ty]!=null)n[ty]++;
-      if(testName(p)||/interval|sweet|threshold|vo2|×|long|test/i.test((p.t||'')+' '+(p.id||'')))keys.push(DAYN[dw(d)]+' · '+LD.planName(p));});});
+  const c=(LD.state.custom||{}).focus||{},kind=weekKind(m),W=weekStats(m),n=W.n,ph=window.LDPlan.phaseAt(LD.state.plan,m);
   const own=c[m];
-  const st=statsGrid([stat('Planned',(mins/60).toFixed(1),'h'),stat('Sessions',doneN+' / '+allN,'done'),stat('Lift · Run · Bike',n.Lift+' · '+n.Run+' · '+n.Bike,''),stat('Rest days',n.Rest,'')]);
-  return '<div class="os-panel os-pad os-focus"><div class="os-focus-t"><span class="os-goal-k">'+kind+'</span><p>'+esc(own||FOCUS_DEF[kind])+'</p><button class="os-link" data-a="osSheet" data-t="focus" data-d="'+m+'">Edit focus</button></div>'
-    +st+(keys.length?'<div class="os-subh">Key sessions</div><div class="os-keys">'+keys.slice(0,5).map(k=>'<span>'+esc(k)+'</span>').join('')+'</div>':'')+'</div>';
+  const st=statsGrid([stat('Planned',(W.mins/60).toFixed(1),'h'+(W.optMins?' + '+(W.optMins/60).toFixed(1)+' optional':'')),stat('Sessions',W.doneN+' / '+W.allN,'done'+(W.optN?' · +'+W.optN+' optional':'')),stat('Lift · Run · Bike',n.Lift+' · '+n.Run+' · '+n.Bike,''),stat('Rest days',n.Rest,'')]);
+  return '<div class="os-panel os-pad os-focus"><div class="os-focus-t"><span class="os-goal-k">'+esc(KIND_LAB[kind]+(ph&&ph.name&&!/^REST$/i.test(ph.name)?' · '+ph.name:''))+'</span><p>'+esc(own||FOCUS_DEF[kind])+'</p><button class="os-link" data-a="osSheet" data-t="focus" data-d="'+m+'">Edit focus</button></div>'
+    +st+(W.keys.length?'<div class="os-subh">Key sessions</div><div class="os-keys">'+W.keys.slice(0,5).map(k=>'<span>'+esc(k)+'</span>').join('')+'</div>':'')+'</div>';
 }
 
 /* ================= DAY: sessions, check-in, feedback, adjust (after the VO2Nik reel) ================= */
@@ -398,7 +420,7 @@ function goalCard(t){
 }
 function slotHtml(d,sl,big){
   const p=sl.p,ty=typeOf(p),x=dayOf(d),dn=isDone(d,sl),auto=autoDone(d,sl),fb=fbOf(d,sl.key),mode=sl.key==='main'?x.mode:null;
-  const desc=mode?modeText(p,mode):(p.d&&p.k!=='r'?String(p.d).slice(0,160):p.k==='r'?'Rest day. Sleep, walk, stretch.':'');
+  const desc=mode?modeText(p,mode):(p.d&&p.k!=='r'?String(p.d).slice(0,160):p.k==='r'?'Sleep, walk, stretch.':'');
   return '<div class="os-slot'+(dn?' done':'')+'">'
     +(p.k!=='r'?'<button class="os-chk'+(dn?' on':'')+'" data-a="osDone" data-d="'+d+'" data-k="'+sl.key+'" aria-label="'+(dn?'Done':'Mark as done')+'"'+(auto?' disabled title="Done: logged"':'')+'>'+(dn?'✓':'')+'</button>':'<span class="os-chk rest" aria-hidden="true"></span>')
     +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+'</div>'
@@ -734,15 +756,19 @@ function prog(){
   const H28=series('hrv',28,t),R28=series('rhr',28,t);
   const avg=a=>mean(a.filter(p=>p.v!=null).map(p=>p.v));
   const hNow=avg(H28.slice(-14)),hOld=avg(H28.slice(0,14)),rNow=avg(R28.slice(-14)),rOld=avg(R28.slice(0,14));
-  let title='Holding steady.',dim='';
+  /* same verdict as Today (assess); the 14-day trend is the second line, never a contradicting "in range" */
+  const A=assess(t);
+  let title='Holding steady.',dim='',trendTxt='';
   if(hNow!=null&&hOld!=null&&rNow!=null&&rOld!=null){
-    if(hNow>=hOld&&rNow<=rOld){title='Your body is adapting.';dim='HRV up, resting HR down.';}
-    else if(hNow<hOld-3&&rNow>rOld+1){title='Recovery is lagging.';dim='HRV down, resting HR up.';}
-    else dim='HRV and resting HR in range.';
-  }else{title='Waiting for watch data.';dim='No watch data yet. It arrives automatically via intervals.icu.';}
+    if(hNow>=hOld&&rNow<=rOld){title='Your body is adapting.';trendTxt='14 days: HRV up, resting HR down.';}
+    else if(hNow<hOld-3&&rNow>rOld+1){title='Recovery is lagging.';trendTxt='14 days: HRV down, resting HR up.';}
+    else trendTxt='14 days: HRV and resting HR about level.';
+  }else if(!A.m){title='Waiting for watch data.';dim='No watch data yet. It arrives automatically via intervals.icu.';}
+  if(A.a){title=ADVICE[A.a][0];dim=A.range||'';}
+  else if(A.out)dim=A.range;
   const RD=[];for(let i=27;i>=0;i--){const d=LD.add(t,-i),rx=r[d];const q=rx&&num(rx.hrv)!=null?readiness({d:d,x:rx},d):null;RD.push({d:d,v:q?q.v:null});}
   const vo2=(LD.state.bench.vo2||[]).slice(-12).map(e=>({d:e.date,v:e.v}));
-  let h=hero('Progress',title,dim,[],null);
+  let h=hero('Progress',title,dim,trendTxt?[esc(trendTxt)]:[],null);
   h+=sec('Training',perf(t),prRange());
   h+=recordsHtml()+formHtml(t)+curvesHtml();
   let tr='';
