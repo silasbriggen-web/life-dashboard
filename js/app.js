@@ -165,7 +165,7 @@ function freshStart(){
 migrate();
 let qt=null;
 const queueSave=()=>{clearTimeout(qt);qt=setTimeout(save,250);};
-const ui={tab:'today',date:T(),modal:null,tmode:'A',armed:null,at:null,bopen:null,boxToday:T()};
+const ui={tab:'today',date:T(),modal:null,tmode:'day',armed:null,at:null,bopen:null,boxToday:T()};
 
 function setPath(p,v){
   const ks=p.split('|');let o=state;
@@ -268,28 +268,86 @@ function ensureSession(s,tm){
   if(!z){z={id:'s'+Date.now(),date:s,type:tm,sets:{},note:''};state.sessions.push(z);}
   return z;
 }
+/* ---------- gym log ----------
+   A set is logged by ✓ (kg, reps, optional RIR, rest timer). Until then its values are a suggestion (last time) and
+   edits live in ui.draft, so opening the page or tapping + / − never logs anything by itself. */
+const dkey=(tm,id,i)=>ui.date+'|'+tm+'|'+id+'|'+i;
+const draftOf=(tm,id,i)=>(ui.draft=ui.draft||{})[dkey(tm,id,i)]||null;
+function draftSet(tm,id,i,f,v){const d=ui.draft=ui.draft||{},k=dkey(tm,id,i);d[k]=d[k]||{};d[k][f]=v;}
+const lastSetsFor=(id,tm,s)=>LL.lastSetsOf(state.sessions,id,tm,s);
+/* the template with today's swaps, and exercises the day has data for that the template does not list */
+function liveList(tm,sess){
+  const L=LL.effectiveList(EX[tm]||[],sess&&sess.swap,EXALL);
+  if(sess)Object.keys(sess.sets||{}).forEach(id=>{if(!L.some(e=>e.id===id)&&EXALL[id]&&(sess.sets[id]||[]).some(x=>x&&x.reps!=null))L.push(EXALL[id]);});
+  return L;
+}
+function budgetHtml(tm,s){
+  const sess=state.sessions.find(z=>z.date===s&&z.type===tm),max=(state.plan.templates&&state.plan.templates[tm]&&state.plan.templates[tm].max)||(PT[tm]&&PT[tm].min)||0;
+  if(!max||s!==T())return '';
+  const b=LL.budget(sess,liveList(tm,sess),max,Date.now());
+  if(!b.started)return '<b>'+max+' min</b> budget · main sets ≈ '+b.main+' min'+(b.opt?', optional ≈ '+b.opt+' min':'');
+  const over=b.left<0,tight=b.main>b.left;
+  return '<b class="'+(over||tight?'bad':'')+'">'+(over?(-b.left)+' min over':b.left+' min left')+'</b> of '+max+' · main sets ≈ '+b.main+' min'+(b.opt?', optional ≈ '+b.opt+' min':'')+(tight&&b.opt?' · skip the optional ones':'');
+}
+function updBudget(){const el=$('#tb');if(el&&ui.stm)el.innerHTML=budgetHtml(ui.stm,ui.date);}
+function setRow(tm,ex,i,v,sg){
+  const id=esc(ex.id),done=v.reps!=null,dr=done?null:draftOf(tm,ex.id,i)||{};
+  const kg=done?v.kg:(dr.kg!=null?dr.kg:(v.kg!=null?v.kg:sg.kg)),reps=done?v.reps:(dr.reps!=null?dr.reps:sg.reps),rir=done?v.rir:dr.rir;
+  const stp=(f,val,ph,inm)=>{
+    const d=LL.stepOf(ex,f),a=' data-ex="'+id+'" data-i="'+i+'" data-f="'+f+'"';
+    return '<div class="stp"><button class="ib" data-a="stp"'+a+' data-d="'+(-d)+'" aria-label="'+(f==='kg'?'Less weight':'Fewer reps')+'">−</button>'
+      +'<input class="in sin'+(done?'':' sug')+'" inputmode="'+inm+'" placeholder="'+ph+'"'+a+' value="'+esc(val!=null?val:'')+'" aria-label="'+(f==='kg'?'kg':ex.sec?'seconds':'reps')+'">'
+      +'<button class="ib" data-a="stp"'+a+' data-d="'+d+'" aria-label="'+(f==='kg'?'More weight':'More reps')+'">+</button></div>';
+  };
+  let h='<div class="setb'+(done?' done':'')+'"><div class="r1">';
+  h+=ex.sec?stp('reps',reps,'seconds','numeric')+'<span></span>':stp('kg',kg,ex.bw?'+kg':'kg','decimal')+stp('reps',reps,ex.r[0]+'–'+ex.r[1],'numeric');
+  h+='</div><div class="r2"><span class="sn">'+(i+1)+'</span><div class="rir" role="group" aria-label="Reps in reserve">';
+  [0,1,2,3].forEach(n=>{h+='<button class="'+(rir===n?'on':'')+'" data-a="rir" data-ex="'+id+'" data-i="'+i+'" data-v="'+n+'" aria-label="'+n+(n===3?' or more':'')+' reps in reserve">'+(n===3?'3+':n)+'</button>';});
+  h+='</div><button class="ib ok'+(done?' on':'')+'" data-a="setOk" data-ex="'+id+'" data-i="'+i+'" aria-label="'+(done?'Set logged':'Log this set')+'">✓</button></div></div>';
+  return h;
+}
+function sumHtml(tm,s,z){
+  const vol=LL.volume(z),ids=Object.keys(z.sets||{}).filter(id=>(z.sets[id]||[]).some(x=>x&&x.reps!=null));
+  const prs=ids.map(id=>{const ex=EXALL[id];if(!ex)return null;const es=e1Entries(id),cur=es.find(e=>e.date===s),prev=es.filter(e=>e.date<s).reduce((a,e)=>Math.max(a,e.v),0);return cur&&prev>0&&cur.v>prev?ex.n+' · e1RM '+r1(cur.v)+' kg':null;}).filter(Boolean);
+  const mins=z.min||(z.start?Math.max(1,Math.round(((z.end||Date.now())-z.start)/60000)):null);
+  let h='<section class="card sumc"><div class="lab">Workout done · '+esc(TNAME[tm]||tm)+'</div><div class="sumg">'
+    +'<div><b>'+(mins!=null?mins+' min':'–')+'</b><small>Duration</small></div><div><b>'+vol.volume.toLocaleString('en-US')+' kg</b><small>Volume</small></div>'
+    +'<div><b>'+vol.sets+'</b><small>Sets</small></div><div><b>'+prs.length+'</b><small>New bests</small></div></div>';
+  if(prs.length)h+='<ul class="cl-list">'+prs.map(p=>'<li><span class="prb" style="margin:0 8px 0 0">New best</span>'+esc(p)+'</li>').join('')+'</ul>';
+  h+='<div class="lab" style="margin-top:12px">Exercises</div><ul class="cl-list">'+ids.map(id=>'<li>'+esc((EXALL[id]||{n:id}).n)+' · '+esc(setsTxt(EXALL[id]||{},z.sets[id]))+'</li>').join('')+'</ul>'
+    +'<div class="btns"><button class="btn" data-a="sumDone">Done</button><button class="btn ghost" data-a="sumBack">Back to the log</button></div></section>';
+  return h;
+}
 function strengthHtml(tm,s){
   if(!EX[tm])return '<p class="muted">This session is not in the plan any more.</p>';
+  ui.stm=tm;
   const sess=state.sessions.find(z=>z.date===s&&z.type===tm),last=lastSession(tm,s);
+  if(sess&&ui.sum===s+'|'+tm)return sumHtml(tm,s,sess);
+  const list=liveList(tm,sess),tpl=(state.plan.templates||{})[tm]||{};
   let h='<p class="os-intro"><b>'+esc(TNAME[tm])+'</b> · warm up 8 min, leave 1–2 reps in reserve on the main lifts.'+(last?' Last time: '+fmtS(last.date)+'.':' First time: start light.')+'</p>';
-  EX[tm].forEach(ex=>{
-    const cur=(sess&&sess.sets[ex.id])||[],hn=hintFor(ex,last),lt=last?setsTxt(ex,last.sets[ex.id]):'';
-    h+='<div class="ex"><div class="exh"><span><b>'+esc(ex.n)+'</b><span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></span><span class="muted sm">'+esc(ex.s+' × '+ex.r[0]+'–'+ex.r[1]+(ex.sec?' s':'')+' · rest '+ex.rest)+'</span></div>';
-    const canFill=!ex.sec&&lt&&!cur.some(x=>x&&x.kg!=null);
-    h+='<div class="exm"><span>'+(lt?'Last: '+esc(lt):'No previous session')+'</span>'+(ex.sec?'':'<label>Target <input class="in" inputmode="decimal" placeholder="kg" data-bind="targets|'+esc(ex.id)+'" data-t="n" value="'+esc(state.targets[ex.id]!=null?state.targets[ex.id]:'')+'"></label>')+'</div>';
-    if(hn||canFill)h+='<div class="exm" style="margin-top:4px">'+(hn?'<span class="sm '+(hn.up?'hint':'hint hold')+'">'+esc(hn.text)+'</span>':'<span></span>')+(canFill?'<button class="ib t" data-a="useLast" data-ex="'+esc(ex.id)+'">Fill in weights</button>':'')+'</div>';
+  const tb=budgetHtml(tm,s);
+  h+='<div class="tbar sm" id="tb"'+(tb?'':' hidden')+'>'+tb+'</div>';
+  if(tpl.note)h+='<p class="sm muted">'+esc(tpl.note)+'</p>';
+  list.forEach((ex,k)=>{
+    const cur=(sess&&sess.sets[ex.id])||[],lastS=lastSetsFor(ex.id,tm,s),lastTxt=setsTxt(ex,lastS),hn=last&&last.sets[ex.id]?hintFor(ex,last):null;
+    h+='<div class="ex'+(ex.opt?' opt':'')+'"><div class="exh"><span><b>'+esc(ex.n)+'</b>'+(ex.opt?'<span class="optb">Optional</span>':'')+(ex.g?'<span class="optb ss">Superset</span>':'')+'<span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></span>'
+      +'<span class="muted sm">'+esc(ex.s+' × '+ex.r[0]+'–'+ex.r[1]+(ex.sec?' s':'')+' · rest '+ex.rest)+'</span></div>';
+    if(ex.note)h+='<div class="sm muted" style="margin-top:4px">'+esc(ex.note)+'</div>';
+    h+='<div class="exm"><span>'+(lastTxt?'Last: '+esc(lastTxt):'No previous session')+'</span>'+(ex.sec?'':'<label>Target <input class="in" inputmode="decimal" placeholder="kg" data-bind="targets|'+esc(ex.id)+'" data-t="n" value="'+esc(state.targets[ex.id]!=null?state.targets[ex.id]:'')+'"></label>')+'</div>';
+    if(hn)h+='<div class="exm" style="margin-top:4px"><span class="sm '+(hn.up?'hint':'hint hold')+'">'+esc(hn.text)+'</span></div>';
     h+=warmHtml(ex);
-    const ls=(last&&last.sets[ex.id])||[];
-    for(let i=0;i<ex.s;i++){
-      const v=cur[i]||{},pv=ls[i]||{};
-      h+='<div class="set"><span>'+(i+1)+'</span>';
-      if(ex.sec)h+='<input class="in sin" style="grid-column:span 2" inputmode="numeric" placeholder="'+(pv.reps!=null?pv.reps+' s last time':'seconds')+'" data-ex="'+esc(ex.id)+'" data-i="'+i+'" data-f="reps" value="'+esc(v.reps!=null?v.reps:'')+'">';
-      else h+='<input class="in sin" inputmode="decimal" placeholder="'+(pv.kg!=null?pv.kg+' kg':(ex.bw?'+kg':'kg'))+'" data-ex="'+esc(ex.id)+'" data-i="'+i+'" data-f="kg" value="'+esc(v.kg!=null?v.kg:'')+'"><input class="in sin" inputmode="numeric" placeholder="'+ex.r[0]+'–'+ex.r[1]+' reps" data-ex="'+esc(ex.id)+'" data-i="'+i+'" data-f="reps" value="'+esc(v.reps!=null?v.reps:'')+'">';
-      h+='</div>';
+    for(let i=0;i<ex.s;i++)h+=setRow(tm,ex,i,cur[i]||{},LL.suggest(ex,lastS,i));
+    h+='<input class="in xnote" data-xn="'+esc(ex.id)+'" placeholder="Note for this exercise" value="'+esc(((sess&&sess.xn)||{})[ex.id]||'')+'">';
+    const orig=ex.swapOf||ex.id,cands=LL.candidates(ex,EX[tm],EXALL);
+    if(ex.swapOf)h+='<div class="sm muted" style="margin-top:6px">Swapped for today · <button class="os-link" data-a="swapPick" data-orig="'+esc(orig)+'" data-to="">Back to '+esc((EX[tm].find(e=>e.id===orig)||{n:orig}).n)+'</button></div>';
+    if(cands.length||ex.swapOf){
+      h+='<div class="exm"><button class="ib t" data-a="swapOpen" data-ex="'+esc(ex.id)+'">Swap exercise</button></div>';
+      if(ui.swapFor===ex.id)h+='<div class="swaps">'+(cands.length?cands.map(c=>'<button class="btn ghost" data-a="swapPick" data-orig="'+esc(orig)+'" data-to="'+esc(c.id)+'">'+esc(c.n)+'</button>').join(''):'<span class="sm muted">No alternatives known for this exercise.</span>')+'</div>';
     }
     h+='</div>';
   });
   h+='<section class="card"><div class="lab">Session note</div><input class="in" data-sn="1" placeholder="How did it feel?" value="'+esc(sess?sess.note:'')+'"></section>';
+  h+='<div class="btns"><button class="btn" data-a="finish">Finish workout</button></div>';
   return h;
 }
 function cardioHtml(s){
@@ -312,7 +370,7 @@ function vTrain(){
   const s=ui.date,p=planFor(s),O=window.LDOS;
   let m=ui.tmode||'day';
   let h=(O?O.trainTop(s):'')+storageBanner();
-  h+='<div class="seg os-modes">'+['day'].concat(Object.keys(EX),['cardio','hist']).map(k=>'<button class="'+(m===k?'on':'')+'" data-a="tmode" data-m="'+k+'">'+(k==='day'?'Today\u2019s session':k==='cardio'?'Cardio':k==='hist'?'History':esc(TNAME[k]||k))+'</button>').join('')+'</div>';
+  h+='<div class="seg os-modes">'+['day'].concat(Object.keys(EX).filter(k=>!(((state.plan.templates||{})[k]||{}).old)),['cardio','hist']).map(k=>'<button class="'+(m===k?'on':'')+'" data-a="tmode" data-m="'+k+'">'+(k==='day'?'Today\u2019s session':k==='cardio'?'Cardio':k==='hist'?'History':esc(TNAME[k]||k))+'</button>').join('')+'</div>';
   if(m==='day'){
     if(p.tests)h+='<section class="card"><div class="lab">Test results</div>'+testsHtml(p,s)+'</section>';
     if(p.k==='s'&&p.tm&&EX[p.tm])h+=strengthHtml(p.tm,s);else if(p.k==='c')h+=(O?O.cardioDay(s):cardioHtml(s));
@@ -750,14 +808,53 @@ function beep(){
 const ACT={
  restAdd:t=>{if(!rest.iv)return;rest.end=Math.max(Date.now()+1000,rest.end+(+t.dataset.d)*1000);restTick();},
  restStop:()=>{clearInterval(rest.iv);clearTimeout(rest.hide);rest.iv=null;rest.end=0;restEl().className='rest';},
- useLast:t=>{
-   const exId=t.dataset.ex,ex=EXALL[exId],last=lastSession(ui.tmode,ui.date);if(!ex||!last)return;
-   const ls=(last.sets[exId]||[]).filter(x=>x&&x.reps!=null);if(!ls.length)return;
-   const hn=hintFor(ex,last),up=!!(hn&&hn.up),inc=ex.low?5:2.5,top=Math.max.apply(null,ls.map(x=>x.kg||0));
-   const z=ensureSession(ui.date,ui.tmode);z.sets[exId]=z.sets[exId]||[];
-   for(let i=0;i<ex.s;i++){const cur=z.sets[exId][i]||{kg:null,reps:null};if(cur.kg==null){const src=ls[Math.min(i,ls.length-1)];cur.kg=up?r1(top+inc):(src.kg!=null?src.kg:null);}z.sets[exId][i]=cur;}
-   save();render();toast(up?'Weights filled in · +'+inc+' kg':'Weights from last time filled in');
+ /* gym log: + / − on a value (2.5 kg, 1 rep), kept as a draft until ✓ */
+ stp:t=>{
+   const id=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f,tm=ui.stm,ex=EXALL[id];if(!ex||!tm)return;
+   const sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm),v=(sess&&sess.sets[id]&&sess.sets[id][i])||{};
+   const sg=LL.suggest(ex,lastSetsFor(id,tm,ui.date),i),dr=draftOf(tm,id,i)||{};
+   const logged=v.reps!=null,base=logged?v[f]:(dr[f]!=null?dr[f]:(v[f]!=null?v[f]:sg[f])),nv=LL.stepVal(base,+t.dataset.d);
+   if(logged){ensureSession(ui.date,tm).sets[id][i][f]=nv;queueSave();updPR(id);}else draftSet(tm,id,i,f,nv);
+   render();
  },
+ rir:t=>{
+   const id=t.dataset.ex,i=+t.dataset.i,n=+t.dataset.v,tm=ui.stm;if(!tm)return;
+   const sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm),v=sess&&sess.sets[id]&&sess.sets[id][i];
+   if(v&&v.reps!=null){if(v.rir===n)delete v.rir;else v.rir=n;queueSave();}
+   else{const d=draftOf(tm,id,i)||{};draftSet(tm,id,i,'rir',d.rir===n?null:n);}
+   render();
+ },
+ /* ✓ logs the set (what is shown: your edits, else the suggestion) and starts the rest timer; in a superset only after the group's last exercise */
+ setOk:t=>{
+   const id=t.dataset.ex,i=+t.dataset.i,tm=ui.stm,ex=EXALL[id];if(!ex||!tm)return;
+   const z=ensureSession(ui.date,tm);z.sets[id]=z.sets[id]||[];
+   const v=z.sets[id][i]||{kg:null,reps:null};
+   if(v.reps!=null){toast('Set '+(i+1)+' is logged. Change a value above, or clear the reps to undo.');return;}
+   const sg=LL.suggest(ex,lastSetsFor(id,tm,ui.date),i),dr=draftOf(tm,id,i)||{};
+   const o={kg:ex.sec?null:(dr.kg!=null?dr.kg:(v.kg!=null?v.kg:sg.kg)),reps:dr.reps!=null?dr.reps:sg.reps};
+   if(dr.rir!=null)o.rir=dr.rir;
+   z.sets[id][i]=o;if(ui.draft)delete ui.draft[dkey(tm,id,i)];
+   if(!z.start)z.start=Date.now();
+   save();
+   const list=liveList(tm,z),k=list.findIndex(e=>e.id===id);
+   if(k<0||LL.isGroupLast(list,k))restStart(restSec(ex));
+   else{const nx=list.slice(k+1).find(e=>e.g===list[k].g);toast('Superset · next: '+(nx?nx.n:''));}
+   render();
+ },
+ swapOpen:t=>{ui.swapFor=ui.swapFor===t.dataset.ex?null:t.dataset.ex;render();},
+ swapPick:t=>{
+   const z=ensureSession(ui.date,ui.stm),o=t.dataset.orig;z.swap=z.swap||{};
+   if(t.dataset.to)z.swap[o]=t.dataset.to;else delete z.swap[o];
+   ui.swapFor=null;save();render();toast(t.dataset.to?'Swapped for today':'Back to the plan');
+ },
+ finish:()=>{
+   const z=state.sessions.find(q=>q.date===ui.date&&q.type===ui.stm);
+   if(!z||!sessHasData(z)){toast('Log at least one set first');return;}
+   z.end=Date.now();if(z.start)z.min=Math.max(1,Math.round((z.end-z.start)/60000));
+   ui.sum=ui.date+'|'+ui.stm;save();render();window.scrollTo(0,0);
+ },
+ sumDone:()=>{ui.sum=null;ui.tab='today';ui.date=T();ui.armed=null;render(false);window.scrollTo(0,0);},
+ sumBack:()=>{ui.sum=null;render();},
  nav:t=>{
    const n=NAV_PHONE.find(x=>x.id===t.dataset.id);if(!n)return;
    ui.tab=n.tab;ui.osD=null;if(n.tab==='train'){ui.date=T();ui.tmode='day';}
@@ -765,7 +862,7 @@ const ACT={
  },
  dprev:()=>{ui.date=add(ui.date,-1);render();},
  dnext:()=>{ui.date=add(ui.date,1);render();},
- tmode:t=>{ui.tmode=t.dataset.m;ui.armed=null;render(false);window.scrollTo(0,0);},
+ tmode:t=>{ui.tmode=t.dataset.m;ui.armed=null;ui.swapFor=null;ui.sum=null;render(false);window.scrollTo(0,0);},
  addCardio:()=>{
    const z={id:'s'+Date.now(),date:ui.date,type:'cardio',kind:$('#cd-k').value,min:pnum($('#cd-m').value),dist:pnum($('#cd-d').value),w:pnum($('#cd-w').value),hr:pnum($('#cd-h').value),feel:pnum($('#cd-f').value),note:$('#cd-n').value.trim()};
    state.sessions.push(z);save();render();toast('Cardio saved');
@@ -829,21 +926,22 @@ document.addEventListener('input',e=>{
     else setPath(p,v);
     queueSave();after(p);
   }else if(t.classList&&t.classList.contains('sin')){
-    const z=ensureSession(ui.date,ui.tmode),ex=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f;
-    if(!z.sets[ex])z.sets[ex]=[];
-    const cur=z.sets[ex][i]||{kg:null,reps:null};
-    cur[f]=pnum(t.value);
-    z.sets[ex][i]=cur;queueSave();updPR(ex);
+    const ex=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f,tm=ui.stm,sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm);
+    const logged=sess&&sess.sets[ex]&&sess.sets[ex][i]&&sess.sets[ex][i].reps!=null;
+    if(!logged){draftSet(tm,ex,i,f,pnum(t.value));t.classList.remove('sug');return;} // not logged yet: a draft until ✓
+    const z=ensureSession(ui.date,tm);
+    z.sets[ex][i][f]=pnum(t.value);
+    queueSave();updPR(ex);
   }else if(t.dataset&&t.dataset.sn){
-    ensureSession(ui.date,ui.tmode).note=t.value;queueSave();
+    ensureSession(ui.date,ui.stm).note=t.value;queueSave();
+  }else if(t.dataset&&t.dataset.xn){
+    const z=ensureSession(ui.date,ui.stm);z.xn=z.xn||{};z.xn[t.dataset.xn]=t.value;queueSave();
   }else if(t.dataset&&t.dataset.chg==='testin'){CHG.testin(t);}
 });
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset&&t.dataset.chg&&CHG[t.dataset.chg])CHG[t.dataset.chg](t);
   // a value typed into "To do now" or the day's plan: redraw once you leave the field, so the item moves to "done"
-  // reps of a set entered: start the rest timer
-  if(t.classList&&t.classList.contains('sin')&&t.dataset.f==='reps'&&t.value.trim()&&EXALL[t.dataset.ex])restStart(restSec(EXALL[t.dataset.ex]));
 });
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='hidden'){clearTimeout(qt);save();}
@@ -852,6 +950,7 @@ document.addEventListener('visibilitychange',()=>{
 // While the app stays open: once a minute check whether something new became due (or the day changed).
 setInterval(()=>{
   if(document.visibilityState!=='visible')return;
+  if(ui.tab==='train')updBudget();
   const n=T();
   if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;if(!ui.modal)safeRender();return;}
 },60000);

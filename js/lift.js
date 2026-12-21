@@ -175,7 +175,62 @@ function diffLines(state,x,fmtD){
   return L;
 }
 
-const api={normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
+/* ---------- the gym log: pure helpers ---------- */
+const r2=n=>Math.round(n*100)/100;
+function restSec(ex){const m=String((ex&&ex.rest)||'').match(/(\d+)(?:\s*[–-]\s*(\d+))?\s*(min|s)/);if(!m)return 90;const a=+m[1],b=m[2]?+m[2]:a;return Math.round((a+b)/2*(m[3]==='min'?60:1));}
+/* last logged sets of an exercise before a date: of the same template first, else of any template */
+function lastSetsOf(sessions,exId,tm,before){
+  const has=z=>z&&z.type!=='cardio'&&z.date<before&&((z.sets||{})[exId]||[]).some(x=>x&&x.reps!=null);
+  const pick=a=>a.sort((a1,b1)=>a1.date<b1.date?1:-1)[0];
+  const L=(sessions||[]).filter(has),z=pick(L.filter(q=>q.type===tm))||pick(L.slice());
+  return z?z.sets[exId].filter(x=>x&&x.reps!=null):[];
+}
+/* what a set is filled with before you log it: last time's set (same number, else the last one); the template weight when it is higher */
+function suggest(ex,last,i){
+  const l=last&&last.length?last[Math.min(i,last.length-1)]:null;
+  let kg=l&&l.kg!=null?l.kg:null;
+  if(ex.kg!=null&&(kg==null||ex.kg>kg))kg=ex.kg;
+  return {kg:kg,reps:l&&l.reps!=null?l.reps:(ex.r?ex.r[0]:8)};
+}
+/* + / − buttons: 2.5 kg or 1 rep (5 s for timed sets); never below 0 */
+function stepVal(v,d){return Math.max(0,r2((v==null?0:v)+d));}
+const stepOf=(ex,field)=>field==='kg'?2.5:(ex&&ex.sec?5:1);
+/* the template's exercises with today's swaps applied: swap = {originalId: otherId} */
+function effectiveList(list,swap,all){
+  return (list||[]).map(ex=>{
+    const o=swap&&swap[ex.id],a=o&&all&&all[o];
+    return a?Object.assign({},a,{g:ex.g,opt:ex.opt,swapOf:ex.id}):ex;
+  });
+}
+/* who can replace an exercise today (machine taken): its own alternatives, then every known exercise of the same swap group */
+function candidates(ex,list,all){
+  const out=[],seen={};(list||[]).forEach(q=>{seen[q.id]=1;});seen[ex.id]=1;
+  const add=a=>{if(a&&a.id&&!seen[a.id]){seen[a.id]=1;out.push(a);}};
+  (ex.alt||[]).forEach(add);
+  if(ex.sg)Object.keys(all||{}).sort().forEach(k=>{if(all[k].sg===ex.sg)add(all[k]);});
+  return out;
+}
+/* is this exercise the last one of its superset group (or not in one)? Only then the rest timer starts */
+function isGroupLast(list,i){
+  const g=list[i]&&list[i].g;if(!g)return true;
+  for(let j=i+1;j<list.length;j++)if(list[j].g===g)return false;
+  return true;
+}
+const doneSets=(z,id)=>((z&&z.sets&&z.sets[id])||[]).filter(x=>x&&x.reps!=null).length;
+function volume(z){
+  let kgs=0,sets=0;
+  Object.keys((z&&z.sets)||{}).forEach(id=>(z.sets[id]||[]).forEach(x=>{if(x&&x.reps!=null){sets++;if(x.kg>0&&!x.sec)kgs+=x.kg*x.reps;}}));
+  return {sets:sets,volume:Math.round(kgs)};
+}
+/* time budget: minutes used since the first set, left until the template's max, and the estimate for the sets still open */
+function budget(z,list,max,now){
+  const used=z&&z.start?Math.max(0,Math.round((now-z.start)/60000)):0;
+  let main=0,opt=0;
+  (list||[]).forEach(ex=>{const open=Math.max(0,ex.s-doneSets(z,ex.id)),m=open*(restSec(ex)+45)/60;if(ex.opt)opt+=m;else main+=m;});
+  return {used:used,left:max?max-used:null,main:Math.round(main),opt:Math.round(opt),started:!!(z&&z.start)};
+}
+
+const api={restSec:restSec,lastSetsOf:lastSetsOf,suggest:suggest,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.LDLift=Object.assign(root.LDLift||{},api);
 })(typeof window!=='undefined'?window:globalThis);
