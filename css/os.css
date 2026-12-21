@@ -575,6 +575,11 @@
 .os-phl{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
 .os-phl li{flex-wrap:wrap;row-gap:2px}
 .os-phl li b{white-space:normal;overflow:visible;max-width:none}
+/* legend: dot and name on one line, the dates below the name, the same in every item (QA3 N-L11) */
+.os-phl li{display:grid;grid-template-columns:10px 1fr;column-gap:8px;row-gap:1px;align-items:center}
+.os-phl li .os-seg-dot{grid-row:1;align-self:center}
+.os-phl li span{grid-column:2}
+.os-endh{visibility:hidden}
 :root[data-theme="os"] .in:not(textarea){min-height:44px}
 .bmh{min-height:44px}
 :root[data-theme="os"] .card p.muted:not(.sm){font-size:12.5px}

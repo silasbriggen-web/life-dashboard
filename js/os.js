@@ -347,7 +347,7 @@ function weekFrame(m){
   const c=(LD.state.custom||{}).focus||{},kind=weekKind(m),W=weekStats(m),n=W.n,ph=window.LDPlan.phaseAt(LD.state.plan,m);
   const own=c[m];
   const st=statsGrid([stat(W.log?'Trained':'Planned',(W.mins/60).toFixed(1),'h'+(W.optMins?' + '+(W.optMins/60).toFixed(1)+' optional':'')),stat('Sessions',W.doneN+' / '+W.allN,'done'+(W.optN?' · +'+W.optN+' optional':'')),stat('Lift · Run · Bike',n.Lift+' · '+n.Run+' · '+n.Bike,''),stat('Rest days',n.Rest,'')]);
-  return '<div class="os-panel os-pad os-focus"><div class="os-focus-t"><span class="os-goal-k">'+esc(KIND_LAB[kind]+(ph&&ph.name&&!/^REST$/i.test(ph.name)?' · '+ph.name:''))+'</span><p>'+esc(own||FOCUS_DEF[kind])+'</p><button class="os-link" data-a="osSheet" data-t="focus" data-d="'+m+'">Edit focus</button></div>'
+  return '<div class="os-panel os-pad os-focus"><div class="os-focus-t"><span class="os-goal-k">'+esc(KIND_LAB[kind]+(ph&&ph.name&&!/^REST$/i.test(ph.name)?' · '+ph.name:''))+'</span><p>'+esc(own||FOCUS_DEF[kind])+'</p>'+(m>=LD.monday(LD.T())?'<button class="os-link" data-a="osSheet" data-t="focus" data-d="'+m+'">Edit focus</button>':'')+'</div>' /* a past week is a record, its focus is not edited */
     +st+(W.keys.length?'<div class="os-subh">Key sessions</div><div class="os-keys">'+W.keys.slice(0,5).map(k=>'<span>'+esc(k)+'</span>').join('')+'</div>':'')+'</div>';
 }
 
@@ -361,12 +361,12 @@ function setDay(d,patch){
 function timeOf(p){const m=String((p&&p.d)||'').match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);return m?m[0].padStart(5,'0'):null;}
 /* every session of a day: the planned one (unless skipped) plus added ones, by time */
 function slots(d){
-  const x=dayOf(d),PT=LD.PT||{},out=[],P=window.LDPlan,pm=P.pmOf(LD.state.plan,d,x,PT),two=pm||P.pmFor(LD.state.plan,d,PT);
+  const x=dayOf(d),PT=LD.PT||{},out=[],P=window.LDPlan,pm=P.pmOf(LD.state.plan,d,x,PT),two=P.pmFor(LD.state.plan,d,PT); /* 06:00 only on the plan's own two-session days, not where an evening was moved to */
   /* a swapped or moved-in session keeps the slot's time (the planned one's), unless it has its own */
   if(!x.skip)out.push({key:'main',p:LD.planFor(d),at:x.at||timeOf(LD.planFor(d))||timeOf(LD.planAuto(d))||(two?'06:00':null)});
   if(pm)out.push({key:'pm',p:pm,at:x.atPm||timeOf(pm)||'18:00'}); /* evening session from the plan (pm), or the day's own (planPm) */
   (x.extra||[]).forEach((e,i)=>{const q=PT[e.id];if(q)out.push({key:'x'+i,p:q,at:e.at||timeOf(q),extra:i});});
-  return out.sort((a,b)=>(a.at||'99')<(b.at||'99')?-1:1);
+  const k=s=>s.at||(s.key==='main'?'00':'99');return out.sort((a,b)=>k(a)<k(b)?-1:1);
 }
 /* which sessions of a day are done by data: each logged session or watch activity ticks off one slot, matching run/ride where possible */
 function autoMap(d){
@@ -637,8 +637,10 @@ function blockHtml(t){
   let h='<div class="os-block"><div class="os-track">';
   seg.forEach(s=>{const wide=s.n>=14&&s.n/span>=Math.min(.3,Math.max(.12,(s.name.length*7+24)/340));h+='<div class="os-seg '+segCls(s.name)+(wide?'':' narrow')+'" style="left:'+pos(s.m).toFixed(2)+'%;width:'+(s.n/span*100).toFixed(2)+'%" title="'+esc(s.name+' · '+LD.fmtS(s.m))+'">'+(wide?'<span>'+esc(s.name)+'</span>':'')+'</div>';});
   h+='<div class="os-now" style="left:'+pos(t).toFixed(2)+'%"><b>Now</b></div></div><div class="os-marks">';
-  for(let i=0;i<span;i++){const d=LD.add(from,i),nm=testName(LD.planFor(d));if(nm)h+='<div class="os-mark" style="left:'+pos(d).toFixed(2)+'%"><i></i><b>'+esc(nm)+'</b><small>'+esc(LD.fmtS(d))+'</small></div>';}
-  h+='</div><div class="os-ends"><span>'+esc(LD.fmtS(from))+'</span><span>'+esc(LD.fmtS(to))+'</span></div>';
+  let mL=false,mR=false;
+  for(let i=0;i<span;i++){const d=LD.add(from,i),nm=testName(LD.planFor(d));if(nm){const x=pos(d);if(x<12)mL=true;if(x>88)mR=true;h+='<div class="os-mark" style="left:'+x.toFixed(2)+'%"><i></i><b>'+esc(nm)+'</b><small>'+esc(LD.fmtS(d))+'</small></div>';}}
+  /* a test mark close to an end already says its date: the end label would sit right under it */
+  h+='</div><div class="os-ends"><span'+(mL?' class="os-endh"':'')+'>'+esc(LD.fmtS(from))+'</span><span'+(mR?' class="os-endh"':'')+'>'+esc(LD.fmtS(to))+'</span></div>';
   h+='<ul class="os-phl">'+seg.map(s=>{const e=LD.add(s.m,s.n-1),cur=s.m<=t&&t<=e;return '<li'+(cur?' class="cur"':'')+'><i class="os-seg-dot '+segCls(s.name)+'" aria-hidden="true"></i><b>'+esc(s.name)+'</b><span>'+esc(LD.fmtS(s.m))+' – '+esc(LD.fmtS(e))+' · '+(s.n>=14?Math.round(s.n/7)+' wk':s.n+' d')+'</span></li>';}).join('')+'</ul></div>';
   return h;
 }
@@ -657,10 +659,10 @@ function plan(){
     const x=dayOf(d),logged=done(d,d),any=slots(d).some(sl=>isDone(d,sl)),work=slots(d).some(sl=>sl.p.k!=='r'&&!sl.p.opt); /* skipping an optional session is never "not logged" */
     /* before the plan: the day shows what was logged, by name, instead of "No plan yet" */
     const KC={Strength:['lift','Lift'],Run:['run','Run'],Ride:['bike','Bike'],Other:['endu','Cardio']};
-    const sls=slots(d).every(sl=>sl.p.id==='NOPLAN')&&logged.length?logged.map(z=>({key:'log',p:{k:'x',t:logName(z)},log:KC[kindOf(z)]||KC.Other,min:sessMin(z)})):slots(d);
+    const noPlan=slots(d).every(sl=>sl.p.id==='NOPLAN'),sls=noPlan&&logged.length?logged.map(z=>({key:'log',p:{k:'x',t:logName(z)},log:KC[kindOf(z)]||KC.Other,min:sessMin(z)})):noPlan&&d<t?[]:slots(d); /* a past day before the plan without a log: «No training logged», not «No plan yet» */
     w+='<div class="os-day'+(d===t?' today':'')+(d<t?' past':'')+(x.why||x.whyPm?' chg':'')+'" role="button" tabindex="0" data-a="osDay" data-date="'+d+'"><span class="os-dh"><b>'+DAYN[dw(d)]+'</b><small>'+(d===t?'Today':pd(d).getDate()+' '+MON[pd(d).getMonth()])+'</small>'+(d>=t?wxTile(d):'')+'</span>'
       +'<span class="os-dsl">'+(sls.length?sls.map(sl=>{if(sl.log)return '<span class="os-dsi ok"><span class="os-chip '+sl.log[0]+'">'+sl.log[1]+'</span><span class="os-dt">'+esc(sl.p.t)+'</span><small>'+sl.min+' min</small></span>';
-        const ty=typeOf(sl.p),op=sl.p.opt&&sl.p.k!=='r',md=sl.key==='main'?x.mode:sl.key==='pm'?x.modePm:null;return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+(op?' opt':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(op?'<span class="os-optb">optional</span>':'')+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+(md?'<span class="os-chip mode">'+esc(MODE[md])+'</span>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">Skipped</span>')
+        const ty=typeOf(sl.p),op=sl.p.opt&&sl.p.k!=='r',md=sl.key==='main'?x.mode:sl.key==='pm'?x.modePm:null;return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+(op?' opt':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(op?'<span class="os-optb">optional</span>':'')+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+(md?'<span class="os-chip mode">'+esc(MODE[md])+'</span>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">'+(noPlan?'No training logged':'Skipped')+'</span>')
       +whyHtml(x)+whyPmHtml(x)
       +(d>=t?'<button class="os-link os-dedit" data-a="osSheet" data-t="adjust" data-d="'+d+'" aria-label="Change '+DAYN[dw(d)]+'">Change</button>':'')+'</span>'
       +(logged.length?'<span class="os-ok">✓'+(sls[0]&&sls[0].log?'':' '+logged.map(z=>sessMin(z)+' min').join(' + '))+'</span>':any?'<span class="os-ok">✓ done</span>':x.skip?'<span class="os-miss">skipped</span>':d<t&&work?'<span class="os-miss">not logged</span>':'<span></span>')+'</div>';

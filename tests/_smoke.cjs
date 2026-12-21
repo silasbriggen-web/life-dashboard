@@ -85,7 +85,11 @@ try{
     ok(pmId()==='ZW_SS','evening swapped');go('osUndo');
     const nx=LD.add(t,1);
     if(LD.monday(nx)===LD.monday(t)){go('osSheet',{t:'adjust',d:t,k:'pm'});go('osMove',{to:nx});go('osRebApply');
-      ok(pmId()===''&&(P.pmOf(st.plan,nx,st.days[nx]||{},LD.PT)||{}).id==='RUN_E','evening moved to tomorrow');go('osUndo');}
+      ok(pmId()===''&&(P.pmOf(st.plan,nx,st.days[nx]||{},LD.PT)||{}).id==='RUN_E','evening moved to tomorrow');
+      // QA3 N-L3: the morning of the day it moved to gets no made-up 06:00
+      LD.ui.tab='cal';LD.render();{const v=view(),i=v.indexOf('data-date="'+nx+'"'),cell=v.slice(i,v.indexOf('class="os-day',i+10));
+        if(!LD.planFor(nx).d||!/06:00/.test(LD.planFor(nx).d))ok(!/>06:00</.test(cell),'no 06:00 on the day an evening moved to: '+strip(cell).slice(0,90));}
+      LD.ui.tab='today';go('osUndo');}
     ok(pmId()==='RUN_E','week back to the plan');
     if(keep)ph.pm=keep;else delete ph.pm;LD.ui.tab='cal';}
   // QA3 N-L5/N-L6: by the clock (a fake Date at 08:00 and 21:30 today): check-in only in the morning, late today is no move target
@@ -128,6 +132,9 @@ try{
     ok(LD.planFor(t).id==='NOPLAN','test setup: no plan this week');
     ok(/Before the plan/.test(v)&&/Strength B/.test(v),'past week shows what was trained: '+(v.match(/This week.{0,200}/)||[''])[0]);
     ok(/Trained/.test(v)&&/Sessions 1 \/ 1/.test(v),'week stats count the logged session');
+    ok(/Edit focus/.test(v),'this week: focus can be edited');
+    go('osWeekPrev');ok(!/Edit focus/.test(view()),'a past week: no Edit focus');
+    ok(/No training logged/.test(view())&&!/No plan yet/.test(strip(view()).split('Week focus')[0]),'a past day without a log says so, not «No plan yet»');go('osWeekNow');
     go('osD',{t:'week',d:LD.monday(t)});ok(/No plan this week/.test(strip(view()))&&!/0\.0 h planned/.test(strip(view())),'week detail without "0.0 h planned"');
     go('osBack');st.plan=keep;LD.ui.osw=null;}
   // Claude import keeps the user's data
