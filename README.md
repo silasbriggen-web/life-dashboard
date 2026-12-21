@@ -150,32 +150,20 @@ Die App und dein Claude-Projekt tauschen Daten per Kopieren aus:
 Geänderte Pläne liegen in deinen Daten (`state.custom`, synchronisiert), nicht im öffentlichen Code.
 *Back to the built-in plan* setzt Einheiten, Übungen, Rhythmus, Fuel und Lernplan zurück.
 
-## 8. Push-Erinnerungen (auch bei geschlossener App)
+## 8. Push (Erinnerungen, auch bei geschlossener App)
 
-Die App berechnet laufend, was wann fällig wird (dieselbe Logik wie die Karte „To do now“), und legt
-diesen Plan in Supabase ab. Eine Supabase Edge Function schaut alle 5 Minuten nach und schickt fällige
-Erinnerungen an alle Geräte, auf denen du sie eingeschaltet hast. Gebündelt auf höchstens ca. 7 Zeitpunkte
-pro Tag (Aufstehen, 07:45, 12:00, 16:00, 19:00, 21:00 Abend-Check, 22:00). Abgehaktes wird nicht erinnert.
+Drei Erinnerungen, in **Settings → Reminders** ein-/ausschaltbar, Zeiten änderbar (Zeitzone Europe/Zurich):
 
-1. **Schlüssel erzeugen** – in PowerShell im Projektordner:
-   ```bash
-   powershell -ExecutionPolicy Bypass -File push\make-vapid-keys.ps1
-   ```
-   Den `VAPID_PUBLIC_KEY` in `js/config.js` bei `vapidPublicKey` eintragen. Den `VAPID_PRIVATE_KEY` nur in Supabase (Punkt 3) verwenden.
-2. **Edge Function anlegen** – Supabase → **Edge Functions → Deploy a new function → Via Editor**,
-   Name `push-reminders`, Inhalt von `supabase/functions/push-reminders/index.ts` einfügen → **Deploy**.
-3. **Secrets** – Supabase → **Edge Functions → Secrets** → drei Einträge:
-   `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (= `mailto:` + deine E-Mail).
-4. **Tabellen und 5-Minuten-Takt** – `supabase/push.sql` öffnen, unten `YOUR-PROJECT-REF` (der Teil vor
-   `.supabase.co` in deiner Project URL) und `YOUR-ANON-KEY` ersetzen → im **SQL Editor** ausführen.
-5. `js/config.js` und `sw.js` (VERSION hochzählen) hochladen.
-6. **Pro Gerät einschalten**: App öffnen (iPhone: über das Home-Bildschirm-Icon!) → **More → Setup → Reminders →
-   Turn on reminders** → Benachrichtigungen erlauben → **Send a test**. Nach 1–6 Minuten kommt die Test-Nachricht.
+- **Morgen-Ampel** (Standard AN): eine Nachricht pro Tag, sobald die Uhrdaten der letzten Nacht da sind (Zeile von heute in `garmin_daily` mit HRV oder Schlaf), frühestens 05:00, spätestens 11:00. Text z. B. «🟢 Recovered – train as planned: Strength A». Keine Rohwerte. Die Ampel wird mit derselben Funktion wie in der App berechnet (`js/ampel.js`, identische Kopie in `supabase/functions/push-reminders/ampel.js`; `node tests/push.test.mjs` schlägt Alarm, wenn sie auseinanderlaufen).
+- **Abend 20:00** (Standard AN): «Tomorrow: Einheit · Dauer», an Ruhetagen nichts.
+- **Sonntag 18:00** (Standard AUS): «Plan your week».
+- **Send test notification** schickt sofort eine Testnachricht an alle Geräte.
 
-Gut zu wissen: Der Plan reicht drei Tage voraus und wird bei jedem Öffnen und jeder Änderung erneuert.
-Wenn du die App länger als drei Tage nicht öffnest, kommen keine Erinnerungen mehr. Unter Windows kommen
-Nachrichten nur, solange Edge im Hintergrund läuft (Standard). Läuft die Funktion nicht, findest du die
-Logs unter Supabase → Edge Functions → push-reminders → Logs.
+Weg der Daten: Knopf in der App (nötig wegen iOS) → Abo in `push_subs` → die App legt Einstellungen und die nächsten 5 Tage Plan in `push_prefs` ab → `pg_cron` ruft alle 5 Minuten die Edge Function `push-reminders` → sie entscheidet (Logik in `logic.js`), merkt sich in `push_sent`, was heute schon raus ist, und sendet per Web Push (VAPID). Ein Tipp auf die Nachricht öffnet die App auf Today.
+
+**Einrichten:** ein Skript, `LifeDashboard-setup\5-push-einrichten.ps1` (Rechtsklick → Mit PowerShell ausführen). Es erzeugt die Schlüssel, trägt den öffentlichen in `js/config.js` ein, setzt die Secrets, veröffentlicht die Function und bereitet das SQL vor (du fügst es im SQL Editor ein). Den Access Token tippst du selbst ein. Danach `js/config.js` und `sw.js` veröffentlichen und pro Gerät in der App einschalten (iPhone: über das Home-Bildschirm-Icon, iOS ab 16.4).
+
+Gut zu wissen: Der Plan für «Tomorrow» reicht fünf Tage voraus und wird bei jedem Öffnen erneuert; ohne Öffnen der App gibt es nach fünf Tagen nur noch die Ampel ohne Einheit. Unter Windows kommen Nachrichten nur, solange der Browser im Hintergrund laufen darf. Logs: Supabase → Edge Functions → push-reminders → Logs; Takt: Integrations → Cron.
 
 ## Updates einspielen
 
