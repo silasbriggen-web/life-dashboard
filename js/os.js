@@ -35,10 +35,7 @@ function series(key,days,end){
 }
 const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 function sd(a){const m=mean(a);return a.length>1?Math.sqrt(a.reduce((x,y)=>x+(y-m)*(y-m),0)/(a.length-1)):null;}
-function baseline(key,t){
-  const vals=series(key,60,LD.add(t,-1)).map(x=>x.v).filter(v=>v!=null);
-  return {m:mean(vals),s:sd(vals),n:vals.length};
-}
+const baseline=(key,t)=>window.LDAmpel.baseline(rows(),key,t); // js/ampel.js, shared with the push function
 /* the newest morning: today, else yesterday (the watch may not have synced yet) */
 function morning(t){
   const r=rows();
@@ -46,16 +43,7 @@ function morning(t){
   return null;
 }
 /* same base as the readiness: the 60-day baseline and its spread (SD); no verdict under 14 days of data */
-function ampelCalc(rhr,hrv,sc,hb,rb){
-  if(rhr==null||hrv==null||hb.m==null||rb.m==null||!hb.s||!rb.s||hb.n<14||rb.n<14)return null;
-  if(hrv<hb.m-1.5*hb.s||rhr>rb.m+1.5*rb.s||(sc!=null&&sc<50))return 'red';
-  if(hrv>=hb.m&&rhr<=rb.m+.5*rb.s&&(sc==null||sc>=70))return 'green';
-  return 'yellow';
-}
-function ampelFor(x,t){
-  t=t||LD.T();
-  return ampelCalc(num(x.rhr),num(x.hrv),num(x.sleep_score),baseline('hrv',t),baseline('rhr',t));
-}
+function ampelFor(x,t){return window.LDAmpel.ampelFor(rows(),x,t||LD.T());}
 function readiness(m,t){
   if(!m)return null;
   const x=m.x,hb=baseline('hrv',t),rb=baseline('rhr',t);

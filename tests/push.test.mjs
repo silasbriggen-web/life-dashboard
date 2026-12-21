@@ -1,0 +1,130 @@
+/* Push logic tests. Run: node tests/push.test.mjs (no framework, no dependencies). */
+import { readFileSync } from 'fs';
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const A = require('../js/ampel.js');
+const L = await import('../supabase/functions/push-reminders/logic.js');
+
+let pass = 0, fail = 0;
+function test(name, fn) {
+  try { fn(); pass++; console.log('ok   ' + name); }
+  catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.message)); }
+}
+function eq(a, b, msg) {
+  const x = JSON.stringify(a), y = JSON.stringify(b);
+  if (x !== y) throw new Error((msg ? msg + ': ' : '') + 'expected ' + y + ', got ' + x);
+}
+
+/* 60 days of history before 2026-12-22: HRV 60..68 (mean 64), resting HR 50..54 (mean 52) */
+const T = '2026-12-22';
+function history() {
+  const rows = {};
+  for (let i = 1; i <= 60; i++) rows[A.add(T, -i)] = { hrv: 60 + (i % 9), rhr: 50 + (i % 5), sleep_score: 80, sleep_h: 7.5 };
+  return rows;
+}
+const ms = (date, hm) => { // Zurich wall time → UTC ms (winter: UTC+1)
+  const [h, m] = hm.split(':'); return Date.parse(`${date}T${h}:${m}:00+01:00`);
+};
+const days = [
+  { d: '2026-12-22', t: 'Strength A · squat + push', desc: 'About 60 min. Squat, bench.', k: 's' },
+  { d: '2026-12-23', t: 'Easy run', desc: '40–60 min, Zone 2.', k: 'c' },
+  { d: '2026-12-24', t: 'Rest day', desc: 'Walk, mobility, sleep.', k: 'r' },
+];
+const P = L.mergePrefs(null);
+const run = (hm, rows, extra = {}) => L.decide({ now: ms(T, hm), prefs: P, days, rows, sent: new Set(), ...extra });
+
+/* ---- the shared traffic light ---- */
+test('js/ampel.js and the server copy are identical', () => {
+  const a = readFileSync(new URL('../js/ampel.js', import.meta.url), 'utf8');
+  const b = readFileSync(new URL('../supabase/functions/push-reminders/ampel.js', import.meta.url), 'utf8');
+  if (a !== b) throw new Error('copy js/ampel.js to supabase/functions/push-reminders/ampel.js');
+});
+test('ampel: green / yellow / red from the baseline', () => {
+  const rows = history();
+  eq(A.ampelFor(rows, { hrv: 70, rhr: 50, sleep_score: 85 }, T), 'green');
+  eq(A.ampelFor(rows, { hrv: 62, rhr: 53, sleep_score: 85 }, T), 'yellow');
+  eq(A.ampelFor(rows, { hrv: 30, rhr: 52, sleep_score: 85 }, T), 'red');
+  eq(A.ampelFor(rows, { hrv: 70, rhr: 50, sleep_score: 40 }, T), 'red');
+});
+test('ampel: no verdict without 14 days of baseline', () => {
+  eq(A.ampelFor({}, { hrv: 70, rhr: 50 }, T), null);
+});
+test('the server uses the same function as the app (same input → same result)', () => {
+  eq(L.morningText('green', days[0]), '🟢 Recovered – train as planned: Strength A');
+});
+
+/* ---- morning message ---- */
+test('morning: nothing before the watch data is there', () => {
+  eq(run('07:00', history()), []);
+});
+test('morning: sent once data (hrv) is in, with the session', () => {
+  const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_score: 85, sleep_h: 7.8 };
+  const r = run('07:05', rows);
+  eq(r.length, 1); eq(r[0].key, 'morning|' + T);
+  eq(r[0].title, '🟢 Recovered – train as planned: Strength A');
+});
+test('morning: red and yellow texts, no raw values', () => {
+  const rows = history(); rows[T] = { hrv: 30, rhr: 52, sleep_score: 80, sleep_h: 6 };
+  eq(run('07:00', rows)[0].title, '🔴 Recovery first – easy 30 min or rest');
+  rows[T] = { hrv: 62, rhr: 53, sleep_score: 80, sleep_h: 6 };
+  const t = run('07:00', rows)[0].title;
+  eq(t, '🟡 Take it a bit easier today');
+  if (/\d/.test(t)) throw new Error('digits in text');
+});
+test('morning: not before 05:00 and not after 11:00', () => {
+  const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_h: 7 };
+  eq(run('04:55', rows), []); eq(run('11:00', rows), []); eq(run('10:55', rows).length, 1);
+});
+test('morning: only once a day', () => {
+  const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_h: 7 };
+  eq(run('07:00', rows, { sent: new Set(['morning|' + T]) }), []);
+});
+test('morning: sleep only, no HRV yet → wait; after 10:00 neutral message', () => {
+  const rows = history(); rows[T] = { sleep_h: 7 };
+  eq(run('08:00', rows), []);
+  eq(run('10:05', rows)[0].title, 'Good morning – today: Strength A');
+});
+test('morning: switched off', () => {
+  const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_h: 7 };
+  const p = L.mergePrefs({ morning: { on: false } });
+  eq(L.decide({ now: ms(T, '07:00'), prefs: p, days, rows, sent: new Set() }), []);
+});
+test('morning: DST – Zurich time in summer (UTC+2)', () => {
+  const z = L.zurich(Date.parse('2026-07-01T05:10:00Z'));
+  eq([z.date, z.min], ['2026-07-01', 7 * 60 + 10]);
+});
+
+/* ---- evening / Sunday ---- */
+test('evening 20:00: Tomorrow: session · duration', () => {
+  eq(run('20:00', {})[0].title, 'Tomorrow: Easy run · 40–60 min');
+  eq(run('19:55', {}), []);
+});
+test('evening: nothing on a rest day or when tomorrow is unknown', () => {
+  const r = L.decide({ now: ms('2026-12-23', '20:00'), prefs: P, days, rows: {}, sent: new Set() });
+  eq(r, []);
+  eq(L.decide({ now: ms('2026-12-24', '20:00'), prefs: P, days, rows: {}, sent: new Set() }), []);
+});
+test('evening: catch-up within 90 min, once only', () => {
+  eq(run('21:20', {}).length, 1); eq(run('21:35', {}), []);
+  eq(run('20:10', {}, { sent: new Set(['evening|' + T]) }), []);
+});
+test('Sunday 18:00: off by default, on when switched on', () => {
+  const sun = '2026-12-27';
+  eq(L.decide({ now: ms(sun, '18:00'), prefs: P, days, rows: {}, sent: new Set() }), []);
+  const p = L.mergePrefs({ week: { on: true } });
+  eq(L.decide({ now: ms(sun, '18:05'), prefs: p, days, rows: {}, sent: new Set() })[0].title, 'Plan your week');
+  eq(L.decide({ now: ms(T, '18:05'), prefs: p, days, rows: {}, sent: new Set() }), []); // Tuesday
+});
+test('mergePrefs: bad values fall back to defaults', () => {
+  const p = L.mergePrefs({ morning: { from: '25:00', to: '06:00' }, evening: { at: 'x' } });
+  eq(p.morning.to, '06:00'); eq(p.morning.from, '05:00'); eq(p.evening.at, '20:00');
+  const q = L.mergePrefs({ morning: { from: '09:00', to: '08:00' } });
+  eq([q.morning.from, q.morning.to], ['05:00', '11:00']);
+});
+test('durationOf / shortTitle', () => {
+  eq(L.durationOf('About 60 min. Squat'), '60 min'); eq(L.durationOf('Eat 1–2 h before'), null);
+  eq(L.shortTitle('Strength B · pull + upper body'), 'Strength B');
+});
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
