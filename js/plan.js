@@ -1,0 +1,387 @@
+/* Plan logic as pure functions: no DOM, no app state. Loaded before app.js (window.LDPlan) and by the node tests (require).
+   The plan lives in the private app data as state.plan:
+     {sessions:{id:{t,d,k,tm,min,tags}}, week:[7 ids], phases:[{from,to,name,week:[7 ids]}], tests:{'YYYY-MM-DD':{t,d,k,tests,tags}}}
+   k: s = strength, c = cardio/sport, r = rest. tags: hard | easy | legs | upper | endurance | test.
+   A day resolves as: the day's own override (state.days[d].plan) → a test on that date → the latest phase covering the date → plan.week. */
+(function(root){
+'use strict';
+const pad=n=>String(n).padStart(2,'0');
+const pd=s=>{const a=String(s).split('-').map(Number);return new Date(a[0],a[1]-1,a[2]);};
+const ds=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const add=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ds(d);};
+const dow=s=>(pd(s).getDay()+6)%7;
+const monday=s=>add(s,-dow(s));
+const cp=o=>o==null?o:JSON.parse(JSON.stringify(o));
+const isDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''));
+const DAY=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const TAGS=['hard','easy','legs','upper','endurance','test'];
+
+/* ---------- the neutral default plan (no calendar dates) ---------- */
+const DEFAULT={
+  sessions:{
+    A:{t:'Strength A · squat + push',d:'About 60 min. Squat, bench, row, split squat, lateral raise, leg raise.',k:'s',tm:'A',min:60,tags:['legs','upper']},
+    B:{t:'Strength B · pull + upper body',d:'About 60 min. Pull-ups, incline press, row, shoulder press, face pulls, arms.',k:'s',tm:'B',min:60,tags:['upper']},
+    C:{t:'Strength C · hips + full body',d:'About 60 min. RDL, leg press, dips, pulldown, calves, core.',k:'s',tm:'C',min:60,tags:['legs']},
+    RUN_E:{t:'Easy run',d:'40–60 min, Zone 2: you can speak in full sentences. Then 10 min mobility.',k:'c',min:45,tags:['easy','endurance']},
+    RUN_I:{t:'Run intervals',d:'15 min easy, 5 × 3 min hard / 2 min jog, 10 min cool-down.',k:'c',min:50,tags:['hard'],easy:'RUN_E'},
+    RIDE:{t:'Long easy ride',d:'90–180 min in Zone 2, Zwift or road.',k:'c',min:120,tags:['easy','endurance']},
+    REST:{t:'Rest day',d:'Walk, mobility, sleep.',k:'r',tags:[]}
+  },
+  week:['A','RUN_E','B','RUN_I','C','RIDE','REST']
+};
+function defaultPlan(){return {v:1,auto:true,sessions:{},week:DEFAULT.week.slice(),phases:[],tests:{}};}
+
+/* ---------- tags ---------- */
+function inferTags(id,s){
+  s=s||{};
+  if(s.k==='r')return [];
+  const txt=(String(id||'')+' '+(s.t||'')).toLowerCase(),tg=[];
+  const push=t=>{if(tg.indexOf(t)<0)tg.push(t);};
+  if(Array.isArray(s.tests)&&s.tests.length||/\btest\b|^t\d{4}-/.test(txt))push('test');
+  if(s.k==='s'){
+    if(s.tm==='A'||s.tm==='C'||/squat|hip|leg|rdl|deadlift|lower|full body|lunge/.test(txt))push('legs');
+    if(s.tm==='B'||/pull|upper|push|bench|press|arm/.test(txt))push('upper');
+    if(tg.indexOf('test')>=0)push('hard');
+    return tg;
+  }
+  if(tg.indexOf('test')>=0||/interval|sweet|threshold|tempo|vo2|vo₂|ftp|match|football|race|r800|vo4|k5|×/.test(txt))push('hard');
+  if(/football|match/.test(txt))push('legs');
+  if(tg.indexOf('hard')<0)push('easy');
+  if(/run|ride|bike|zwift|swim|row|ski|endurance|long|zw_/.test(txt))push('endurance');
+  return tg;
+}
+function tagsOf(id,s){
+  const t=s&&Array.isArray(s.tags)?s.tags.filter(x=>TAGS.indexOf(x)>=0):null;
+  return t&&(t.length||(s&&s.k==='r'))?t:inferTags(id,s);
+}
+function sport(id,s){
+  const txt=(String(id||'')+' '+((s&&s.t)||'')).toLowerCase();
+  if(/run|lauf|k5|r800|jog/.test(txt))return 'run';
+  if(/ride|zwift|bike|ftp|zw_|vo4|cycl/.test(txt))return 'bike';
+  return 'other';
+}
+
+/* all session templates: the default ones, overlaid by the plan's own */
+function sessionsOf(plan){
+  const out={},own=(plan&&plan.sessions)||{};
+  Object.keys(DEFAULT.sessions).forEach(k=>{out[k]=cp(DEFAULT.sessions[k]);});
+  Object.keys(own).forEach(k=>{const v=own[k];if(v&&v.t)out[k]=Object.assign({},out[k]||{},cp(v));});
+  Object.keys(out).forEach(k=>{out[k].id=k;out[k].tags=tagsOf(k,out[k]);});
+  return out;
+}
+
+/* ---------- which session a date has ---------- */
+const valid7=w=>Array.isArray(w)&&w.length===7&&w.every(x=>typeof x==='string'&&x);
+const byFrom=(a,b)=>(a.from||'')<(b.from||'')?-1:(a.from||'')>(b.from||'')?1:0;
+function phaseAt(plan,s){
+  let w=null;
+  ((plan&&plan.phases)||[]).filter(p=>p&&valid7(p.week)&&(!p.from||p.from<=s)&&(!p.to||s<=p.to)).slice().sort(byFrom).forEach(p=>{w=p;});
+  return w;
+}
+function weekFor(plan,s){const ph=phaseAt(plan,s);return ph?ph.week.slice():valid7(plan&&plan.week)?plan.week.slice():DEFAULT.week.slice();}
+function testOn(plan,s){
+  const t=plan&&plan.tests&&plan.tests[s];
+  if(!t||!t.t)return null;
+  const o=Object.assign({k:'c'},cp(t),{id:'T'+s});o.tags=tagsOf(o.id,o);if(o.tags.indexOf('test')<0)o.tags.push('test');
+  return o;
+}
+function restId(S){if(S&&S.REST)return 'REST';const k=Object.keys(S||{}).find(x=>S[x]&&S[x].k==='r');return k||'REST';}
+/* the planned session without the day's own override */
+function planAuto(plan,s,S){
+  S=S||sessionsOf(plan);
+  const t=testOn(plan,s);if(t)return t;
+  const id=weekFor(plan,s)[dow(s)];
+  return S[id]||S[DEFAULT.week[dow(s)]]||S[restId(S)];
+}
+/* day = state.days[s] (optional): its plan override wins, like before */
+function planFor(plan,s,day,S){
+  S=S||sessionsOf(plan);
+  const o=day&&day.plan;
+  return (o&&S[o])?S[o]:planAuto(plan,s,S);
+}
+
+/* ---------- migration of states from before state.plan ----------
+   Until Dec 2026 the plan was code (sessions, test days, a football and a later rhythm, a deload).
+   These values are only used to turn an old saved state into state.plan, so past days keep their sessions. */
+const LEGACY={
+  prepEnd:'2026-11-01',start:'2026-11-07',deload:['2026-12-26','2027-01-01'],footballEnd:'2026-12-07',
+  weekFB:['A','FB','B','FB','C','RIDE','RUN_E'],weekNoFB:['A','RUN_I','B','ZW_SS','C','RIDE','RUN_E'],
+  sessions:{
+    A:{t:'Strength A · squat + push',d:'About 60 min. Squat, bench, row, split squat, lateral raise, leg raise.',k:'s',tm:'A'},
+    B:{t:'Strength B · pull + upper body',d:'About 60 min. Pull-ups, incline press, row, shoulder press, face pulls, arms.',k:'s',tm:'B'},
+    C:{t:'Strength C · hips + full body',d:'About 60 min. RDL, leg press, dips, pulldown, calves, core.',k:'s',tm:'C'},
+    FB:{t:'Football training',d:'Eat 1–2 h before, shower and snack after.',k:'c'},
+    MATCH:{t:'Match day',d:'Play the match. Next day is rest or a very easy walk.',k:'c'},
+    RIDE:{t:'Long easy ride (Zwift / road)',d:'90 min in November, building to 180 min by January. Zone 2. On match weekends: play the match instead.',k:'c'},
+    RUN_E:{t:'Easy run',d:'40–60 min, Zone 2: you can speak in full sentences. Then 10 min mobility.',k:'c'},
+    RUN_I:{t:'Run intervals',d:'15 min easy, 5 × 3 min hard / 2 min jog, 10 min cool-down. Below 0 °C do it indoors.',k:'c',easy:'RUN_E'},
+    ZW_SS:{t:'Zwift sweet spot',d:'15 min warm-up, 3 × 10 min at 88–93 % FTP with 5 min easy between, 10 min cool-down.',k:'c',easy:'RIDE'},
+    DELOAD:{t:'Travel / deload',d:'Max. 2–3 short bodyweight sessions (25 min: push-ups, split squats, pull-ups if there is a bar). Walk a lot, keep protein and creatine.',k:'r'},
+    REST:{t:'Rest day',d:'Walk, mobility, sleep.',k:'r'},
+    PREP:{t:'Prep day',d:'Get everything ready for the first week.',k:'r'},
+    TRIP:{t:'Before the plan starts',d:'No training pressure. Walk a lot, get ready for the start.',k:'r'}
+  },
+  tests:{
+    '2026-11-07':{t:'Easy ride · Zwift 60 min',d:'Zone 2. Roll out gently.',k:'c'},
+    '2026-11-08':{t:'Easy run · 30 min',d:'Zone 2. Gentle start.',k:'c'},
+    '2026-11-09':{t:'Test day 1 · body + strength',d:'Fasted at home: weight, circumferences, 3 photos, watch values. Gym: squat 5RM, bench 5RM, push-ups max. Stop a set at RPE 9, never grind.',k:'s',tests:['rhr','vo2','sq5','bp5','pushups']},
+    '2026-11-10':{t:'Football',d:'Training as normal. No test.',k:'c'},
+    '2026-11-11':{t:'Test day 2 · pull + hinge',d:'Gym: pull-ups max, RDL 8RM, shoulder press 8RM, cable row 10RM, plank.',k:'s',tests:['pullups','rdl8','sp8','row10','plank']},
+    '2026-11-12':{t:'Football',d:'Training as normal. No test.',k:'c'},
+    '2026-11-13':{t:'Test day 3 · athletics + FTP',d:'Mobility check (table in the Training week doc) and standing jump. Later: Zwift ramp test for your FTP.',k:'s',tests:['sj','ftp']},
+    '2026-11-14':{t:'Match, or very easy 30 min',d:'If you play a match, move the 5 km test to Sat 21 Nov.',k:'c'},
+    '2026-11-15':{t:'5 km test + check-in',d:'Morning: 5 km on time (flat, 15 min warm-up). Later: weekly check-in with all test results.',k:'c',tests:['k5']}
+  }
+};
+function hasHistory(st){
+  if(!st)return false;
+  const n=o=>o&&typeof o==='object'?Object.keys(o).length:0;
+  return n(st.days)>0||(st.sessions||[]).length>0||n(st.custom)>0||Object.keys(st.bench||{}).some(k=>(st.bench[k]||[]).length);
+}
+/* the old plan of a saved state, as state.plan (same session on every date as the old code) */
+function legacyPlan(st){
+  const L=LEGACY,c=(st&&st.custom)||{},fe=(st&&st.settings&&isDate(st.settings.footballEnd))?st.settings.footballEnd:L.footballEnd;
+  const S=cp(L.sessions);
+  Object.keys(c.sessions||{}).forEach(k=>{const v=c.sessions[k];if(v&&v.t)S[k]=Object.assign({},S[k]||{},cp(v));});
+  const oldWeek=s=>{
+    const fb=s<fe;
+    let w=c.week?{week:c.week,weekAfterFootball:c.weekAfterFootball}:null;
+    (c.phases||[]).filter(p=>p&&p.from&&p.from<=s).sort(byFrom).forEach(p=>{w=p;});
+    const pick=w?(fb?w.week:(w.weekAfterFootball||w.week)):null,def=fb?L.weekFB:L.weekNoFB;
+    const wk=Array.isArray(pick)&&pick.length===7?pick:def;
+    return wk.map((id,i)=>S[id]?id:def[i]);
+  };
+  const all=id=>[id,id,id,id,id,id,id];
+  const phases=[{from:'2000-01-01',to:add(L.prepEnd,-1),name:'Before the plan',week:all('PREP')},{from:L.prepEnd,to:add(L.start,-1),name:'Before the plan',week:all('TRIP')}];
+  const pts=[L.start,fe,L.deload[0],add(L.deload[1],1)].concat((c.phases||[]).map(p=>p&&p.from).filter(isDate))
+    .filter(d=>d>=L.start).sort().filter((d,i,a)=>a.indexOf(d)===i);
+  pts.forEach((from,i)=>{
+    const to=i+1<pts.length?add(pts[i+1],-1):null;
+    const dl=from>=L.deload[0]&&from<=L.deload[1];
+    const ph={from:from,to:to,name:dl?'Deload':from<fe?'Football season':'Base',week:dl?all('DELOAD'):oldWeek(from)};
+    const last=phases[phases.length-1];
+    if(last&&last.name===ph.name&&last.week.join()===ph.week.join()&&last.to&&add(last.to,1)===from)last.to=to;else phases.push(ph);
+  });
+  return {v:1,from:'legacy',sessions:S,week:oldWeek('2999-01-01'),phases:phases,tests:cp(L.tests)};
+}
+/* give a saved state its state.plan; never touches days, sessions, bench, weights or custom */
+function migrateState(st){
+  if(!st||typeof st!=='object')return st;
+  const p=st.plan;
+  if(!p||typeof p!=='object'||(p.auto&&hasHistory(st)))st.plan=hasHistory(st)?legacyPlan(st):defaultPlan();
+  const q=st.plan;
+  if(!q.sessions||typeof q.sessions!=='object')q.sessions={};
+  if(!Array.isArray(q.phases))q.phases=[];
+  if(!q.tests||typeof q.tests!=='object')q.tests={};
+  if(!valid7(q.week))q.week=DEFAULT.week.slice();
+  return st;
+}
+
+/* ---------- plan blocks from Claude: {"plan":{...}} ---------- */
+function parsePlan(o,known){
+  const warn=[],out={replace:!!o.replace};
+  const key=k=>String(k).toUpperCase().replace(/[^A-Z0-9_]/g,'');
+  if(o.sessions&&typeof o.sessions==='object'){
+    out.sessions={};
+    Object.keys(o.sessions).forEach(k=>{
+      const v=o.sessions[k]||{},id=key(k);
+      if(!id||!v.t){warn.push('Session '+k+' skipped (no title)');return;}
+      const s={t:String(v.t).slice(0,80),d:String(v.d||'').slice(0,400),k:['s','c','r'].indexOf(v.k)>=0?v.k:'c'};
+      if(v.tm)s.tm=key(v.tm);
+      if(isFinite(+v.min)&&+v.min>0)s.min=Math.round(+v.min);
+      if(Array.isArray(v.tags))s.tags=v.tags.map(String).filter(t=>TAGS.indexOf(t)>=0);
+      if(v.easy)s.easy=key(v.easy);
+      if(Array.isArray(v.steps))s.steps=v.steps.slice(0,12).map(x=>String(x).slice(0,120)).filter(Boolean);
+      out.sessions[id]=s;
+    });
+  }
+  const ok=id=>!!((known&&known(id))||(out.sessions&&out.sessions[id]));
+  const wk=(a,name)=>{if(!Array.isArray(a))return null;const w=a.map(key);if(w.length!==7||!w.every(ok)){warn.push(name+' skipped (needs 7 known session codes)');return null;}return w;};
+  if(o.week){const w=wk(o.week,'week');if(w)out.week=w;}
+  if(Array.isArray(o.phases)){
+    out.phases=[];
+    o.phases.forEach((p,i)=>{
+      if(!p||!isDate(p.from)){warn.push('Phase '+(i+1)+' skipped (needs "from")');return;}
+      if(p.to!=null&&(!isDate(p.to)||p.to<p.from)){warn.push('Phase '+(i+1)+' skipped (bad "to")');return;}
+      const w=wk(p.week,'Phase '+(p.name||i+1));if(!w)return;
+      out.phases.push({from:p.from,to:p.to||null,name:String(p.name||'').slice(0,40),week:w});
+    });
+  }
+  if(o.tests&&typeof o.tests==='object'){
+    out.tests={};
+    Object.keys(o.tests).forEach(d=>{
+      const v=o.tests[d];
+      if(v===null&&isDate(d)){out.tests[d]=null;return;}
+      if(!isDate(d)||!v||!v.t){warn.push('Test '+d+' skipped');return;}
+      const t={t:String(v.t).slice(0,80),d:String(v.d||'').slice(0,400),k:['s','c'].indexOf(v.k)>=0?v.k:'c'};
+      if(Array.isArray(v.tests))t.tests=v.tests.map(String).slice(0,12);
+      if(Array.isArray(v.tags))t.tags=v.tags.map(String).filter(x=>TAGS.indexOf(x)>=0);
+      out.tests[d]=t;
+    });
+  }
+  return {plan:out,warn:warn};
+}
+/* new state.plan from the current one and a parsed block (replace or add) */
+function mergePlan(cur,x){
+  cur=cp(cur)||defaultPlan();
+  const base=x.replace?{v:1,sessions:{},week:DEFAULT.week.slice(),phases:[],tests:{}}:cur;
+  delete base.auto;
+  if(x.replace&&cur.sessions){ /* sessions that days still point to stay available */
+    Object.keys(cur.sessions).forEach(k=>{if(!(x.sessions&&x.sessions[k]))base.sessions[k]=cur.sessions[k];});
+  }
+  base.sessions=Object.assign({},base.sessions||{},cp(x.sessions||{}));
+  if(x.week)base.week=x.week.slice();
+  if(x.phases&&x.phases.length){
+    const keep=(base.phases||[]).filter(p=>!x.phases.some(q=>q.from===p.from));
+    base.phases=keep.concat(cp(x.phases)).sort(byFrom);
+  }
+  if(x.tests){base.tests=Object.assign({},base.tests||{});Object.keys(x.tests).forEach(d=>{if(x.tests[d]===null)delete base.tests[d];else base.tests[d]=cp(x.tests[d]);});}
+  return base;
+}
+
+/* ---------- flexible week: rebalance after a change ----------
+   week: {days:[{d,id,lock}] (Mon..Sun), sessions:{id:{k,t,tags,easy}}, today:'YYYY-MM-DD'}
+   change: {type:'swap',d,id} | {type:'move',d,to} | {type:'skip',d}
+   rules: {minRest:1, dayName:d=>'Mon'}
+   Returns {ok, err, base, result, direct, changes, dropped}: base = the week with only the change,
+   result = the suggested week; direct/changes = [{d,from,to,kind,why}] for the day(s) that differ.
+   Past, done (lock) and test days never change. Search: every placement of the sessions on the free days, scored. */
+const COST={dispDay:5,moveBase:3,moveDay:1,easy:6,dropS:40,dropC:30,hardHard:30,legsRun:30,noRest:60};
+function easyOf(id,S){
+  const s=S[id];if(!s)return null;
+  const tg=tagsOf(id,s);if(tg.indexOf('hard')<0||tg.indexOf('test')>=0||s.k!=='c')return null;
+  if(s.easy&&S[s.easy]&&S[s.easy].k!=='r')return s.easy;
+  const sp=sport(id,s);
+  return Object.keys(S).find(k=>k!==id&&S[k].k==='c'&&tagsOf(k,S[k]).indexOf('easy')>=0&&tagsOf(k,S[k]).indexOf('test')<0&&sport(k,S[k])===sp)||null;
+}
+function rebalanceWeek(week,change,rules){
+  rules=Object.assign({minRest:1,dayName:null,budget:400000},rules||{});
+  const S=(week&&week.sessions)||{},days=(week&&week.days)||[],n=days.length;
+  const today=(week&&week.today)||(days[0]&&days[0].d);
+  const name=rules.dayName||(d=>DAY[dow(d)]);
+  const fail=e=>({ok:false,err:e});
+  const R=restId(S);
+  const isRest=id=>!id||!S[id]||S[id].k==='r';
+  const has=(id,t)=>!isRest(id)&&tagsOf(id,S[id]).indexOf(t)>=0;
+  const title=id=>(S[id]&&S[id].t)||id;
+  const ch=change||{};
+  const ids=days.map(x=>x.id||R);
+  const idx=d=>days.findIndex(x=>x.d===d);
+  const i=idx(ch.d);
+  if(i<0)return fail('That day is not in this week.');
+  const locked=days.map((x,k)=>x.d<today||!!x.lock||has(ids[k],'test'));
+  if(locked[i])return fail('This day is past, done or a test day.');
+  const base=ids.slice(),fixed=locked.slice(),direct=[];
+  let disp=null,dfrom=i,pulled=-1;
+  if(ch.type==='swap'){
+    if(!S[ch.id])return fail('Unknown session.');
+    if(ch.id===ids[i])return fail('That is already the plan.');
+    base[i]=ch.id;fixed[i]=true;
+    direct.push({d:days[i].d,from:ids[i],to:ch.id,kind:'swap',why:isRest(ids[i])?'added':'swapped for '+title(ids[i])});
+    if(!isRest(ids[i]))disp=ids[i];
+    if(!isRest(ch.id))for(let j=i+1;j<n;j++){if(!fixed[j]&&days[j].d>=today&&base[j]===ch.id){pulled=j;break;}}
+  }else if(ch.type==='skip'){
+    if(isRest(ids[i]))return fail('Nothing to skip on this day.');
+    base[i]=R;fixed[i]=true;disp=ids[i];
+    direct.push({d:days[i].d,from:ids[i],to:R,kind:'skip',why:'skipped'});
+  }else if(ch.type==='move'){
+    const j=idx(ch.to);
+    if(j<0||j===i)return fail('Pick another day of this week.');
+    if(locked[j]||days[j].d<today)return fail('That day is past, done or a test day.');
+    if(isRest(ids[i]))return fail('Nothing to move on this day.');
+    base[j]=ids[i];base[i]=R;fixed[j]=true;fixed[i]=days[i].d<=today;
+    if(!isRest(ids[j])){disp=ids[j];dfrom=j;}
+    direct.push({d:days[i].d,from:ids[i],to:R,kind:'moveOut',why:'moved to '+name(days[j].d)});
+    direct.push({d:days[j].d,from:ids[j],to:ids[i],kind:'moveIn',why:'moved from '+name(days[i].d)});
+  }else return fail('Unknown change.');
+
+  const work=base.slice();if(pulled>=0)work[pulled]=R;
+  const free=[];for(let k=0;k<n;k++)if(!fixed[k]&&days[k].d>=today)free.push(k);
+  const isFree=new Array(n).fill(false);free.forEach(k=>{isFree[k]=true;});
+  const items=[];free.forEach(k=>{if(!isRest(work[k]))items.push({id:work[k],o:k});});
+  if(disp)items.push({id:disp,o:dfrom,disp:true});
+  const need=Math.min(rules.minRest,ids.filter(isRest).length);
+  const place=(it,k)=>it.disp?COST.dispDay*Math.abs(k-it.o):(k===it.o?0:COST.moveBase+COST.moveDay*Math.abs(k-it.o));
+  const drop=it=>S[it.id]&&S[it.id].k==='s'?COST.dropS:COST.dropC;
+  /* rule breaks count only where the pair of days is new (a deliberate plan stays as it is) and touches a free day */
+  const weekCost=a=>{
+    let c=0;
+    for(let k=0;k+1<n;k++){
+      if(!isFree[k]&&!isFree[k+1]&&k!==i&&k+1!==i)continue;
+      if(a[k]===ids[k]&&a[k+1]===ids[k+1])continue;
+      if(has(a[k],'hard')&&has(a[k+1],'hard'))c+=COST.hardHard;
+      if(has(a[k],'legs')&&has(a[k+1],'hard')&&sport(a[k+1],S[a[k+1]])==='run')c+=COST.legsRun;
+    }
+    const r=a.filter(isRest).length;if(r<need)c+=COST.noRest*(need-r);
+    return c;
+  };
+  const variants=items.map(it=>{const v=[{id:it.id,easy:false}],e=easyOf(it.id,S);if(e)v.push({id:e,easy:true});return v;});
+  const cur=work.slice(),used=new Array(items.length).fill(false),asg={};
+  let best=null,bestC=Infinity,nodes=0;
+  const minDrop=Math.min(COST.dropS,COST.dropC);
+  let left=items.length;
+  const rec=(fi,acc)=>{
+    /* lower bound: sessions that no longer fit into the days left are dropped */
+    if(acc+Math.max(0,left-(free.length-fi))*minDrop>=bestC||++nodes>rules.budget)return;
+    if(fi===free.length){
+      let c=acc;items.forEach((it,q)=>{if(!used[q])c+=drop(it);});
+      c+=weekCost(cur);
+      if(c<bestC){bestC=c;best={ids:cur.slice(),asg:Object.assign({},asg)};}
+      return;
+    }
+    const k=free[fi];
+    const order=items.map((it,q)=>q).sort((a,b)=>(items[a].o===k?0:1)-(items[b].o===k?0:1)||place(items[a],k)-place(items[b],k));
+    const tryItem=q=>{
+      used[q]=true;left--;
+      variants[q].forEach(v=>{cur[k]=v.id;asg[k]={q:q,easy:v.easy};rec(fi+1,acc+place(items[q],k)+(v.easy?COST.easy:0));});
+      used[q]=false;left++;
+    };
+    if(items.some((it,q)=>!used[q]&&it.o===k)){order.forEach(q=>{if(!used[q]&&items[q].o===k)tryItem(q);});}
+    cur[k]=R;asg[k]=null;rec(fi+1,acc);
+    order.forEach(q=>{if(!used[q]&&items[q].o!==k)tryItem(q);});
+    cur[k]=work[k];delete asg[k];
+  };
+  rec(0,0);
+  if(!best)best={ids:work.slice(),asg:{}};
+  const res=best.ids,placed={};
+  Object.keys(best.asg).forEach(k=>{const a=best.asg[k];if(a)placed[a.q]=+k;});
+  const reason=k=>{
+    const why=[];
+    if(k>0&&has(res[k-1],'legs'))why.push('legs the day before');
+    else if(k>0&&has(res[k-1],'hard'))why.push('hard day before');
+    if(k+1<n&&has(res[k+1],'hard'))why.push('hard day after');
+    return why.length?why.join(', '):'lighter week';
+  };
+  const changes=[];
+  free.forEach(k=>{
+    if(res[k]===base[k])return;
+    const a=best.asg[k],d=days[k].d;
+    if(a){
+      const it=items[a.q],mv=it.o!==k,src=mv?'moved from '+name(days[it.o].d):'';
+      if(a.easy)changes.push({d:d,from:base[k],to:res[k],kind:'easy',src:it.id,why:(src?src+', ':'')+'easier: '+reason(k)});
+      else changes.push({d:d,from:base[k],to:res[k],kind:'moved',src:it.id,why:src||'back to plan'});
+    }else{
+      const q=items.findIndex(it=>it.o===k&&!it.disp);
+      let why;
+      if(k===pulled)why=title(base[k])+' done on '+name(days[i].d)+' instead';
+      else if(q>=0&&placed[q]!=null)why=title(items[q].id)+' moved to '+name(days[placed[q]].d);
+      else if(q>=0)why=title(items[q].id)+' dropped this week';
+      else why='rest';
+      changes.push({d:d,from:base[k],to:R,kind:'rest',why:why});
+    }
+  });
+  const dropped=items.filter((it,q)=>placed[q]==null).map(it=>({id:it.id,d:days[it.o].d}));
+  return {ok:true,base:base,result:res,direct:direct,changes:changes,dropped:dropped};
+}
+
+const API={
+  DEFAULT:DEFAULT,LEGACY:LEGACY,TAGS:TAGS,
+  add:add,dow:dow,monday:monday,
+  defaultPlan:defaultPlan,inferTags:inferTags,tagsOf:tagsOf,sport:sport,sessionsOf:sessionsOf,
+  phaseAt:phaseAt,weekFor:weekFor,testOn:testOn,restId:restId,planAuto:planAuto,planFor:planFor,
+  hasHistory:hasHistory,legacyPlan:legacyPlan,migrateState:migrateState,
+  parsePlan:parsePlan,mergePlan:mergePlan,easyOf:easyOf,rebalanceWeek:rebalanceWeek
+};
+root.LDPlan=API;
+if(typeof module!=='undefined'&&module.exports)module.exports=API;
+})(typeof window!=='undefined'?window:globalThis);

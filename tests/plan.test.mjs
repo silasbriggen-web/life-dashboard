@@ -1,0 +1,265 @@
+/* Plan logic tests. Run: node tests/plan.test.mjs (no framework, no dependencies). */
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const P = require('../js/plan.js');
+
+let pass = 0, fail = 0;
+function test(name, fn) {
+  try { fn(); pass++; console.log('ok   ' + name); }
+  catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.message)); }
+}
+function eq(a, b, msg) {
+  const x = JSON.stringify(a), y = JSON.stringify(b);
+  if (x !== y) throw new Error((msg ? msg + ': ' : '') + 'expected ' + y + ', got ' + x);
+}
+function ok(v, msg) { if (!v) throw new Error(msg || 'expected true'); }
+
+/* ---------- helpers ---------- */
+const S = P.sessionsOf({ sessions: {
+  ZW_SS: { t: 'Zwift sweet spot', k: 'c', easy: 'RIDE' },
+  FB: { t: 'Football training', k: 'c' }
+} });
+const MON = '2027-01-04'; // a Monday
+const days = ids => ids.map((id, i) => ({ d: P.add(MON, i), id }));
+const week = (ids, today, locks) => {
+  const ds = days(ids);
+  (locks || []).forEach(i => { ds[i].lock = true; });
+  return { days: ds, sessions: S, today: today || MON };
+};
+const D = i => P.add(MON, i);
+const hard = id => S[id] && S[id].tags.indexOf('hard') >= 0;
+const legs = id => S[id] && S[id].tags.indexOf('legs') >= 0;
+const isRest = id => !S[id] || S[id].k === 'r';
+function noHardPairs(r, msg) {
+  for (let k = 0; k + 1 < 7; k++) ok(!(hard(r.result[k]) && hard(r.result[k + 1])), (msg || '') + ' hard on ' + k + ' and ' + (k + 1) + ': ' + r.result.join(','));
+}
+function noLegsThenRunHard(r) {
+  for (let k = 0; k + 1 < 7; k++) {
+    const b = r.result[k + 1];
+    ok(!(legs(r.result[k]) && hard(b) && P.sport(b, S[b]) === 'run'), 'legs then hard run on ' + k + ': ' + r.result.join(','));
+  }
+}
+const count = (a, f) => a.filter(f).length;
+
+/* ---------- rebalanceWeek ---------- */
+test('1 swap gym today for a run: gym comes back tomorrow, intervals move or get easy', () => {
+  const r = P.rebalanceWeek(week(['A', 'RUN_I', 'B', 'RUN_E', 'C', 'RIDE', 'REST']), { type: 'swap', d: D(0), id: 'RUN_E' });
+  ok(r.ok, r.err);
+  eq(r.base[0], 'RUN_E');
+  eq(r.result[1], 'A', 'strength A tomorrow');
+  ok(r.result.indexOf('RUN_I') > 2 || r.result.indexOf('RUN_I') < 0 && r.result.indexOf('RUN_E') >= 0, 'intervals not right after legs');
+  noHardPairs(r); noLegsThenRunHard(r);
+  const tmr = r.changes.find(c => c.d === D(1));
+  ok(tmr && /moved from Mon/.test(tmr.why), 'why says moved from Mon');
+});
+
+test('2 swap pulls the same session forward instead of doing it twice', () => {
+  const r = P.rebalanceWeek(week(['A', 'RUN_E', 'B', 'RUN_I', 'C', 'RIDE', 'REST']), { type: 'swap', d: D(0), id: 'RUN_E' });
+  ok(r.ok);
+  eq(r.result.slice(0, 2), ['RUN_E', 'A']);
+  eq(count(r.result, x => x === 'RUN_E'), 1, 'easy run once');
+  eq(r.result.slice(2), ['B', 'RUN_I', 'C', 'RIDE', 'REST'], 'rest of the week unchanged');
+});
+
+test('3 past days never change', () => {
+  const r = P.rebalanceWeek(week(['A', 'RUN_I', 'B', 'RUN_E', 'C', 'RIDE', 'REST'], D(2)), { type: 'swap', d: D(2), id: 'RIDE' });
+  ok(r.ok);
+  eq(r.result.slice(0, 2), ['A', 'RUN_I']);
+  ok(!r.changes.some(c => c.d < D(2)), 'no change before today');
+  eq(r.result[2], 'RIDE');
+  ok(r.result.indexOf('B') > 2, 'B moved to a later day');
+});
+
+test('4 a change on a past day is refused', () => {
+  const r = P.rebalanceWeek(week(['A', 'RUN_I', 'B', 'RUN_E', 'C', 'RIDE', 'REST'], D(3)), { type: 'skip', d: D(1) });
+  eq(r.ok, false);
+});
+
+test('5 skip: the session moves to the next fitting day, the one rest day stays', () => {
+  const r = P.rebalanceWeek(week(['A', 'RUN_E', 'B', 'RUN_I', 'C', 'RIDE', 'REST']), { type: 'skip', d: D(0) });
+  ok(r.ok);
+  eq(r.base[0], 'REST');
+  ok(r.result.indexOf('A') > 0, 'A rescheduled');
+  ok(count(r.result, isRest) >= 1, 'a rest day stays');
+  eq(count(r.result, id => S[id] && S[id].k === 's'), 3, 'three strength sessions kept');
+  noHardPairs(r); noLegsThenRunHard(r);
+});
+
+test('6 one rest day per week is kept even when the week is full', () => {
+  const r = P.rebalanceWeek(week(['A', 'RUN_E', 'B', 'RUN_I', 'C', 'RIDE', 'REST']), { type: 'swap', d: D(0), id: 'RUN_I' });
+  ok(r.ok);
+  eq(r.result[6], 'REST', 'Sunday stays rest');
+  eq(count(r.result, isRest), 1);
+});
+
+test('7 no two hard sessions in a row after a swap to intervals', () => {
+  const r = P.rebalanceWeek(week(['A', 'ZW_SS', 'B', 'RUN_E', 'C', 'RIDE', 'REST']), { type: 'swap', d: D(0), id: 'RUN_I' });
+  ok(r.ok);
+  eq(r.result[0], 'RUN_I');
+  ok(!hard(r.result[1]), 'tomorrow not hard: ' + r.result.join(','));
+  noHardPairs(r);
+});
+
+test('8 after legs no hard run intervals the next day (move)', () => {
+  // move C from Fri to Wed: Thu has intervals
+  const r = P.rebalanceWeek(week(['B', 'RUN_E', 'REST', 'RUN_I', 'C', 'RIDE', 'A']), { type: 'move', d: D(4), to: D(2) });
+  ok(r.ok, r.err);
+  eq(r.result[2], 'C');
+  noLegsThenRunHard(r);
+  const thu = r.changes.find(c => c.d === D(3));
+  ok(thu, 'Thursday changes');
+});
+
+test('9 move into a day with a session: that session finds another day', () => {
+  const r = P.rebalanceWeek(week(['A', 'RUN_E', 'B', 'REST', 'C', 'RIDE', 'REST']), { type: 'move', d: D(0), to: D(1) });
+  ok(r.ok);
+  eq(r.result[0], 'REST');
+  eq(r.result[1], 'A');
+  ok(r.result.indexOf('RUN_E') > 1, 'easy run kept later in the week');
+  ok(count(r.result, isRest) >= 1);
+});
+
+test('10 done and test days are locked', () => {
+  const S2 = Object.assign({}, S, { 'T2027-01-06': { id: 'T2027-01-06', t: 'FTP test', k: 'c', tags: ['test', 'hard'] } });
+  const w = { days: days(['A', 'RUN_E', 'T2027-01-06', 'RUN_I', 'C', 'RIDE', 'REST']), sessions: S2, today: MON };
+  w.days[1].lock = true;
+  const r = P.rebalanceWeek(w, { type: 'skip', d: D(0) });
+  ok(r.ok);
+  eq(r.result[1], 'RUN_E'); eq(r.result[2], 'T2027-01-06');
+  const r2 = P.rebalanceWeek(w, { type: 'swap', d: D(2), id: 'RIDE' });
+  eq(r2.ok, false, 'test day cannot be swapped');
+});
+
+test('11 weekly goals: strength and cardio counts stay when there is room', () => {
+  const ids = ['A', 'RUN_E', 'B', 'REST', 'C', 'RIDE', 'REST'];
+  const r = P.rebalanceWeek(week(ids), { type: 'skip', d: D(2) });
+  ok(r.ok);
+  eq(count(r.result, id => S[id] && S[id].k === 's'), 3);
+  eq(count(r.result, id => S[id] && S[id].k === 'c'), 2);
+  ok(count(r.result, isRest) >= 1);
+});
+
+test('12 a deliberate plan is not "fixed" on days the change does not touch', () => {
+  // legacy rhythm: A then intervals on purpose. A change on Friday must not touch Tuesday.
+  const r = P.rebalanceWeek(week(['A', 'RUN_I', 'B', 'ZW_SS', 'C', 'RIDE', 'RUN_E']), { type: 'swap', d: D(4), id: 'RUN_E' });
+  ok(r.ok);
+  eq(r.result.slice(0, 4), ['A', 'RUN_I', 'B', 'ZW_SS']);
+});
+
+test('13 invalid changes are refused with a reason', () => {
+  const w = week(['A', 'RUN_E', 'B', 'RUN_I', 'C', 'RIDE', 'REST']);
+  eq(P.rebalanceWeek(w, { type: 'swap', d: D(0), id: 'A' }).ok, false);
+  eq(P.rebalanceWeek(w, { type: 'swap', d: D(0), id: 'NOPE' }).ok, false);
+  eq(P.rebalanceWeek(w, { type: 'skip', d: D(6) }).ok, false);
+  eq(P.rebalanceWeek(w, { type: 'move', d: D(0), to: D(0) }).ok, false);
+  eq(P.rebalanceWeek(w, { type: 'swap', d: '2030-01-01', id: 'RIDE' }).ok, false);
+});
+
+test('14 is fast enough with a full free week', () => {
+  const t0 = Date.now();
+  P.rebalanceWeek(week(['A', 'RUN_I', 'B', 'ZW_SS', 'C', 'RIDE', 'RUN_E']), { type: 'swap', d: D(0), id: 'FB' });
+  ok(Date.now() - t0 < 1500, 'took ' + (Date.now() - t0) + ' ms');
+});
+
+/* ---------- planFor ---------- */
+test('planFor: default week, test date, phase and day override', () => {
+  const plan = {
+    sessions: { FTP: { t: 'FTP test', k: 'c' } },
+    week: ['A', 'RUN_E', 'B', 'RUN_I', 'C', 'RIDE', 'REST'],
+    phases: [{ from: '2027-02-01', to: '2027-02-07', name: 'Deload', week: ['REST', 'RUN_E', 'REST', 'RUN_E', 'REST', 'RIDE', 'REST'] }],
+    tests: { '2027-01-06': { t: '5 km test', k: 'c' } }
+  };
+  eq(P.planFor(plan, MON).id, 'A', 'default Monday');
+  eq(P.planFor(plan, D(3)).id, 'RUN_I');
+  const t = P.planFor(plan, '2027-01-06');
+  eq(t.id, 'T2027-01-06'); ok(t.tags.indexOf('test') >= 0, 'test tag');
+  eq(P.planFor(plan, '2027-02-01').id, 'REST', 'phase Monday');
+  eq(P.planFor(plan, '2027-02-08').id, 'A', 'after the phase: base week');
+  eq(P.planFor(plan, MON, { plan: 'RIDE' }).id, 'RIDE', 'override wins');
+  eq(P.planFor(plan, '2027-01-06', { plan: 'B' }).id, 'B', 'override beats test, like before');
+  eq(P.planFor({}, MON).id, 'A', 'empty plan: neutral default');
+});
+
+/* ---------- migrate ---------- */
+// The old code, as it was before state.plan (planAuto + weekFor), to compare day by day.
+function oldPlanAuto(st, s) {
+  const L = P.LEGACY, c = st.custom || {}, PT = JSON.parse(JSON.stringify(L.sessions));
+  Object.keys(c.sessions || {}).forEach(k => { const v = c.sessions[k]; if (v && v.t) PT[k] = Object.assign({}, PT[k] || {}, v); });
+  Object.keys(PT).forEach(k => { PT[k].id = k; });
+  const fe = st.settings.footballEnd, fb = s < fe;
+  if (L.tests[s]) return 'T' + s;
+  if (s < '2026-11-01') return 'PREP';
+  if (s < L.start) return 'TRIP';
+  if (s >= '2026-12-26' && s <= '2027-01-01') return 'DELOAD';
+  let w = c.week ? { week: c.week, weekAfterFootball: c.weekAfterFootball } : null;
+  (c.phases || []).filter(p => p && p.from && p.from <= s).sort((a, b) => a.from < b.from ? -1 : 1).forEach(p => { w = p; });
+  const pick = w ? (fb ? w.week : (w.weekAfterFootball || w.week)) : null;
+  const wk = Array.isArray(pick) && pick.length === 7 ? pick : (fb ? L.weekFB : L.weekNoFB);
+  const id = wk[P.dow(s)];
+  return PT[id] ? id : (fb ? L.weekFB : L.weekNoFB)[P.dow(s)];
+}
+function oldState() {
+  return {
+    v: 1,
+    settings: { theme: 'auto', footballEnd: '2026-12-07' },
+    days: { '2026-11-20': { plan: 'RIDE', sleep: 7.5 }, '2026-12-01': { note: 'x' } },
+    weights: { '2026-11-20': 80.1 }, measures: [], bench: { k5: [{ date: '2026-11-15', v: 1290 }] },
+    sessions: [{ id: 's1', date: '2026-11-18', type: 'A', sets: {} }], targets: {}, weeks: {},
+    custom: {
+      sessions: { MOB: { t: 'Mobility + core', d: '30 min', k: 'r' }, RIDE: { t: 'Long ride', d: '2 h Z2', k: 'c' } },
+      week: ['A', 'FB', 'B', 'FB', 'C', 'RIDE', 'MOB'],
+      phases: [{ from: '2027-01-04', week: ['A', 'RUN_I', 'B', 'ZW_SS', 'C', 'RIDE', 'REST'] }],
+      exercises: { A: [{ id: 'sq', n: 'Back squat', s: 4, r: [5, 8] }] }
+    }
+  };
+}
+
+test('migrate: every past and future day shows the same session as before', () => {
+  const st = oldState(), before = JSON.parse(JSON.stringify(st));
+  P.migrateState(st);
+  ok(st.plan && st.plan.phases.length > 2, 'plan with phases');
+  let s = '2026-10-15', n = 0;
+  while (s <= '2027-04-30') {
+    const old = st.days[s] && st.days[s].plan ? st.days[s].plan : oldPlanAuto(before, s);
+    const now = P.planFor(st.plan, s, st.days[s]).id;
+    eq(now, old, s);
+    s = P.add(s, 1); n++;
+  }
+  ok(n > 190);
+  eq(P.planFor(st.plan, '2026-11-20', st.days['2026-11-20']).t, 'Long ride', 'custom session text kept');
+});
+
+test('migrate: user data untouched, runs once, new installs get the neutral plan', () => {
+  const st = oldState(), before = JSON.parse(JSON.stringify(st));
+  P.migrateState(st);
+  ['sessions', 'bench', 'weights', 'days', 'custom', 'settings'].forEach(k => eq(st[k], before[k], k));
+  const plan1 = JSON.stringify(st.plan);
+  P.migrateState(st);
+  eq(JSON.stringify(st.plan), plan1, 'second run changes nothing');
+  const fresh = P.migrateState({ days: {}, sessions: [], bench: {}, settings: {} });
+  ok(fresh.plan.auto, 'fresh plan is the default');
+  eq(P.planFor(fresh.plan, MON).id, 'A');
+  // a default plan created before the first sync is replaced once history arrives
+  fresh.days['2026-11-20'] = { sleep: 7 };
+  P.migrateState(fresh);
+  eq(fresh.plan.from, 'legacy');
+});
+
+test('parsePlan + mergePlan: add a phase and a test, replace keeps used sessions', () => {
+  const st = oldState(); P.migrateState(st);
+  const S0 = P.sessionsOf(st.plan);
+  const r = P.parsePlan({ sessions: { TEMPO: { t: 'Tempo run', k: 'c', min: 40, tags: ['hard'] } },
+    phases: [{ from: '2027-02-01', to: '2027-02-28', name: 'Build 2', week: ['A', 'TEMPO', 'B', 'RUN_E', 'C', 'RIDE', 'REST'] }, { from: 'bad', week: [] }],
+    tests: { '2027-02-27': { t: '5 km test', k: 'c', tests: ['k5'] } } }, id => !!S0[id]);
+  eq(r.warn.length, 1);
+  const np = P.mergePlan(st.plan, r.plan);
+  eq(P.planFor(np, '2027-02-02').id, 'TEMPO');
+  eq(P.planFor(np, '2027-02-27').id, 'T2027-02-27');
+  eq(P.planFor(np, '2027-03-02').id, 'RUN_I', 'after the phase: the older open phase again');
+  const rep = P.mergePlan(np, P.parsePlan({ replace: true, week: ['A', 'RUN_E', 'B', 'RUN_E', 'C', 'RIDE', 'REST'] }, id => !!S0[id]).plan);
+  eq(rep.phases.length, 0); ok(rep.sessions.MOB, 'old session kept for day overrides');
+  eq(P.planFor(rep, '2027-02-02').id, 'RUN_E');
+});
+
+console.log('\n' + pass + ' passed, ' + fail + ' failed');
+if (fail) process.exit(1);
