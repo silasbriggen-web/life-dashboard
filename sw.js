@@ -1,6 +1,6 @@
 /* Service worker: makes the app open offline.
    Bump VERSION whenever you change any app file, so phones and desktops pick up the update. */
-const VERSION = 'ld-2026-12-21-5';
+const VERSION = 'ld-2026-12-21-6';
 const CORE = [
   './',
   'index.html',
@@ -9,6 +9,7 @@ const CORE = [
   'css/os.css',
   'js/config.js',
   'js/plan.js',
+  'js/ampel.js',
   'js/lift.js',
   'js/app.js',
   'js/sync.js',
@@ -52,15 +53,19 @@ self.addEventListener('push', e => {
     tag: d.tag || 'ld',
     icon: 'icons/icon-192.png',
     badge: 'icons/icon-192.png',
-    data: { url: './' }
+    data: { url: d.url || './?tab=today' }
   }));
 });
+// A tap opens the app on Today: an open window is focused and told to switch, otherwise the app is started with ?tab=today
 self.addEventListener('notificationclick', e => {
   e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './?tab=today';
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const w of wins) { if ('focus' in w) return w.focus(); }
-    return self.clients.openWindow('./');
+    for (const w of wins) {
+      if ('focus' in w) { try { w.postMessage({ go: 'today' }); } catch (err) { /* ignore */ } return w.focus(); }
+    }
+    return self.clients.openWindow(url);
   })());
 });
 

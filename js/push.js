@@ -1,9 +1,8 @@
-/* Push reminders.
-   Each device that turns reminders on registers a push subscription (table push_subs).
-   Every device keeps the reminder plan (table push_plan) up to date: what becomes due when, worked out
-   from the same rules as the "To do now" card. A Supabase Edge Function (supabase/functions/push-reminders)
-   runs every 5 minutes and sends what is due. Ticking something off updates the plan, so done things
-   are never reminded. */
+/* Push reminders (Settings → Reminders).
+   Chain: tap on "Turn on" → browser push subscription (table push_subs) → this file keeps your reminder settings and
+   the next days of the plan up to date in the table push_prefs → pg_cron calls the Edge Function push-reminders every
+   5 minutes → it works out what is due (morning traffic light, evening preview, Sunday planning) and sends it with
+   Web Push (VAPID). The rules live in supabase/functions/push-reminders/logic.js, not here. */
 (function(){
 'use strict';
 const LD=window.LD,C=window.LD_CONFIG||{};
@@ -14,7 +13,9 @@ const saveLocal=()=>{try{localStorage.setItem(LOCAL,JSON.stringify(local));}catc
 const supported=('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent);
 const standalone=!!(navigator.standalone||(window.matchMedia&&matchMedia('(display-mode: standalone)').matches));
-let planT=null,lastErr='';
+const DEFAULTS={morning:{on:true,from:'05:00',to:'11:00'},evening:{on:true,at:'20:00'},week:{on:false,at:'18:00'}};
+const HM=/^([01]\d|2[0-3]):[0-5]\d$/;
+let syncT=null,lastErr='';
 
 const sync=()=>window.LDSync;
 const user=()=>sync()&&sync().user();
@@ -27,17 +28,45 @@ async function getReg(){
   return navigator.serviceWorker.ready;
 }
 
-/* ---------- plan upload ---------- */
-async function uploadPlan(force,extra){
-  const sb=client(),u=user();
-  if(!sb||!u||!LD.state.settings.pushOn||!navigator.onLine)return;
-  const plan=LD.reminderPlan().concat(extra||[]),js=JSON.stringify(plan);
-  if(!force&&js===local.lastPlan)return;
-  const r=await sb.from('push_plan').upsert({user_id:u.id,items:plan});
-  if(r.error){lastErr=r.error.message;return;}
-  lastErr='';local.lastPlan=js;saveLocal();
+/* ---------- settings (state.settings.push, synced like everything else) ---------- */
+function prefs(){
+  const s=LD.state.settings,o=s.push||{};
+  const m=Object.assign({},DEFAULTS.morning,o.morning),e=Object.assign({},DEFAULTS.evening,o.evening),w=Object.assign({},DEFAULTS.week,o.week);
+  return {morning:m,evening:e,week:w,tz:'Europe/Zurich'};
 }
-const schedule=()=>{clearTimeout(planT);planT=setTimeout(()=>{uploadPlan(false).catch(()=>{});},4000);};
+function setPref(k,v){
+  const p=prefs(),a=k.split('.'),g=p[a[0]];
+  if(!g||!(a[1] in g))return;
+  if(a[1]==='on')g.on=!!v;
+  else{
+    if(!HM.test(v)){LD.toast('Use a time like 07:30');return;}
+    g[a[1]]=v;
+    if(a[0]==='morning'&&p.morning.from>=p.morning.to){LD.toast('The latest time must be after the earliest');return;}
+  }
+  LD.state.settings.push={morning:p.morning,evening:p.evening,week:p.week};
+  LD.save();LD.render();
+  upload(true).catch(()=>{});
+}
+
+/* ---------- upload: settings + the next days of the plan ---------- */
+function planDays(){
+  const out=[],t=LD.T();
+  for(let i=0;i<5;i++){
+    const d=LD.add(t,i),p=LD.planFor(d);
+    if(p)out.push({d:d,t:String(p.t||'').slice(0,80),desc:String(p.d||'').slice(0,160),k:p.k||'c'});
+  }
+  return out;
+}
+async function upload(force){
+  const sb=client(),u=user();
+  if(!sb||!u||!navigator.onLine||!local.endpoint)return;
+  const body={prefs:prefs(),days:planDays()},js=JSON.stringify(body);
+  if(!force&&js===local.last)return;
+  const r=await sb.from('push_prefs').upsert({user_id:u.id,prefs:body.prefs,days:body.days});
+  if(r.error){lastErr=r.error.message;return;}
+  lastErr='';local.last=js;saveLocal();
+}
+const schedule=()=>{clearTimeout(syncT);syncT=setTimeout(()=>{upload(false).catch(()=>{});},4000);};
 
 /* ---------- turn on / off ---------- */
 async function enable(){
@@ -53,8 +82,9 @@ async function enable(){
   const res=await sb.from('push_subs').upsert({endpoint:j.endpoint,user_id:u.id,sub:j,device:device()});
   if(res.error)throw res.error;
   local.endpoint=j.endpoint;saveLocal();
-  if(!LD.state.settings.pushOn){LD.state.settings.pushOn=true;LD.save();}
-  await uploadPlan(true);
+  if(!LD.state.settings.push){LD.state.settings.push={morning:prefs().morning,evening:prefs().evening,week:prefs().week};LD.save();}
+  await upload(true);
+  if(lastErr)throw new Error(lastErr);
 }
 async function disable(){
   try{
@@ -66,27 +96,42 @@ async function disable(){
   if(sb&&local.endpoint)await sb.from('push_subs').delete().eq('endpoint',local.endpoint);
   local.endpoint=null;saveLocal();
 }
-
-/* ---------- UI (More → Setup) ---------- */
-function nextText(){
-  const p=LD.reminderPlan()[0];if(!p)return '';
-  const d=new Date(p.at),s=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-  return 'Next: '+(s===LD.T()?'today':LD.fmtD(s))+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+' · '+p.title;
+async function sendTest(){
+  const sb=client();
+  const r=await sb.functions.invoke('push-reminders',{body:{test:true}});
+  if(r.error){
+    let m=r.error.message||String(r.error);
+    try{const b=await r.error.context.json();if(b&&b.error)m=b.error;}catch(e){}
+    throw new Error(m);
+  }
+  const d=r.data||{};
+  if(!d.devices)throw new Error('No device is registered. Turn reminders on first.');
+  return d;
 }
+
+/* ---------- UI (Settings → Reminders) ---------- */
+function row(label,hint,k,extra){
+  const p=prefs(),g=p[k];
+  return '<div class="trow" style="display:block;margin:12px 0"><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" data-chg="pushPref" data-k="'+k+'.on"'+(g.on?' checked':'')+'><b>'+label+'</b></label><p class="muted sm" style="margin:4px 0 6px 28px">'+hint+'</p>'+(g.on?'<div style="margin-left:28px">'+extra+'</div>':'')+'</div>';
+}
+const tin=(k,f,l)=>'<label class="sm" style="margin-right:12px">'+l+' <input class="in" type="time" step="300" data-chg="pushPref" data-k="'+k+'.'+f+'" value="'+prefs()[k][f]+'" style="width:auto;display:inline-block"></label>';
 function html(){
   let h='<section class="card"><div class="lab">Reminders</div>';
   const msg=t=>h+'<p class="muted">'+t+'</p></section>';
-  if(!C.vapidPublicKey)return msg('Not set up yet. Follow README step 8 to get reminders on your phone and PC, even when the app is closed.');
+  if(!C.vapidPublicKey)return msg('Not set up yet. Run LifeDashboard-setup/5-push-einrichten.ps1 (see README, “Push”) to get reminders on your phone and PC, even when the app is closed.');
   if(isIOS&&!standalone)return msg('On the iPhone, reminders only work in the app opened from the <b>home-screen icon</b>, not in a Safari tab.');
   if(!supported)return msg('This browser cannot receive notifications. Use Safari on the iPhone (home-screen app) or Edge/Chrome on the PC.');
   if(!user())return msg('Sign in under “Sync between devices” above first; reminders use the same account.');
   if(Notification.permission==='denied')return msg('Notifications are blocked. '+(isIOS?'iPhone Settings → Notifications → Life → Allow Notifications.':'Click the lock icon next to the address (or the app’s ⋯ menu → App settings) and allow notifications.'));
   if(local.endpoint&&Notification.permission==='granted'){
-    h+='<p class="sm"><span class="sdot ok"></span>On for this device ('+LD.esc(device())+')</p><p class="muted sm">You get a notice when something becomes due and is not ticked yet, plus one at 21:30 if several checks are still open. '+LD.esc(nextText())+'</p>';
+    h+='<p class="sm"><span class="sdot ok"></span>On for this device ('+LD.esc(device())+'). Times are Europe/Zurich and apply to all your devices.</p>';
+    h+=row('Morning traffic light','One message per day as soon as last night’s watch data has arrived, e.g. “🟢 Recovered – train as planned”.','morning',tin('morning','from','not before')+tin('morning','to','not after'));
+    h+=row('Evening preview','“Tomorrow: session · duration”. Nothing on rest days.','evening',tin('evening','at','at'));
+    h+=row('Sunday: plan your week','A nudge to look at the coming week.','week',tin('week','at','at'));
     if(lastErr)h+='<p class="sm" style="color:var(--bad)">'+LD.esc(lastErr)+'</p>';
-    return h+'<div class="btns"><button class="btn ghost" data-a="pushTest">Send a test</button><button class="btn ghost" data-a="pushOff">Turn off here</button></div></section>';
+    return h+'<div class="btns"><button class="btn ghost" data-a="pushTest">Send test notification</button><button class="btn ghost" data-a="pushOff">Turn off here</button></div></section>';
   }
-  return h+'<p class="muted">Get a notification when something is due and not ticked yet: wake-up, weigh-in, training, water, lights out. Works when the app is closed. Turn it on separately on each device.</p><div class="btns"><button class="btn" data-a="pushOn">Turn on reminders</button></div></section>';
+  return h+'<p class="muted">A morning traffic light when your watch data is in, an evening preview of tomorrow, and an optional Sunday nudge. Works when the app is closed. Turn it on separately on each device.</p><div class="btns"><button class="btn" data-a="pushOn">Turn on reminders</button></div></section>';
 }
 Object.assign(LD.ACT,{
   pushOn:async()=>{
@@ -95,25 +140,27 @@ Object.assign(LD.ACT,{
   },
   pushOff:async()=>{await disable();LD.toast('Reminders off on this device');LD.render();},
   pushTest:async()=>{
-    try{
-      const r=await getReg();
-      await r.showNotification('Notifications work',{body:'A test from the server follows in about 1–6 minutes.',icon:'icons/icon-192.png',tag:'ld-test-local'});
-      const t=new Date(Date.now()+60000);
-      await uploadPlan(true,[{key:'test|'+t.getTime(),at:t.toISOString(),tag:'ld-test',title:'Test reminder',body:'Server push works. You can close the app now.'}]);
-      LD.toast(lastErr?'Plan upload failed: '+lastErr:'Test scheduled');
-    }catch(e){LD.toast((e&&e.message)||String(e));}
+    LD.toast('Sending…');
+    try{const d=await sendTest();LD.toast('Test sent to '+d.devices+' device'+(d.devices>1?'s':'')+(d.failed?' ('+d.failed+' failed)':''));}
+    catch(e){LD.toast((e&&e.message)||String(e));}
   }
 });
+if(LD.CHG)LD.CHG.pushPref=t=>setPref(t.dataset.k,t.type==='checkbox'?t.checked:t.value);
+
+/* ---------- a tap on a notification opens Today ---------- */
+function goToday(){if(LD.ui.tab==='today'&&!LD.ui.osD)return;LD.ui.tab='today';LD.ui.osD=null;LD.render();window.scrollTo(0,0);}
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.go==='today')goToday();});
+if(/[?&]tab=today\b/.test(location.search))setTimeout(goToday,0);
 
 /* ---------- wiring ---------- */
-window.LDPush={html:html,uploadPlan:uploadPlan};
+window.LDPush={html:html,upload:upload,prefs:prefs};
 LD.hooks.save.push(schedule);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')schedule();});
-setInterval(()=>{if(document.visibilityState==='visible')uploadPlan(false).catch(()=>{});},10*60000);
-// once the sign-in is restored after start: refresh the plan and check this device's subscription
+setInterval(()=>{if(document.visibilityState==='visible')upload(false).catch(()=>{});},10*60000);
+// once the sign-in is restored after start: refresh the data and check this device's subscription
 (function waitForUser(n){
   if(user()){
-    uploadPlan(true).catch(()=>{});
+    upload(true).catch(()=>{});
     if(local.endpoint&&supported)navigator.serviceWorker.getRegistration().then(r=>r&&r.pushManager.getSubscription()).then(s=>{
       if(s===null){local.endpoint=null;saveLocal();LD.render();} // subscription expired or permission removed
     }).catch(()=>{});

@@ -449,6 +449,7 @@ function vSettings(){
 function setupHtml(){
   let h='';
   if(window.LDSync)h+=window.LDSync.html();
+  if(window.LDPush)h+=window.LDPush.html();
   if(window.LDGarmin)h+=window.LDGarmin.setupHtml()+window.LDGarmin.scaleHtml();
   h+='<section class="card"><div class="lab">Backup</div><p class="muted">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p><div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
   if(ui.bk)h+='<textarea id="bk" class="in full" readonly>'+esc(ui.bk)+'</textarea><div class="btns"><button class="btn ghost" data-a="copy" data-target="bk">Copy backup text</button></div>';
@@ -989,7 +990,7 @@ window.LD={
   setState(o){state=o;migrate();saveLocal();applyTheme();ui.armed=null;safeRender();},
   save:save,saveLocal:saveLocal,queueSave:queueSave,hooks:hooks,ACT:ACT,ui:ui,
   render:render,safeRender:safeRender,toast:toast,
-  esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,reminderPlan:()=>[],
+  esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},planSel:planSel,e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   updateReady(fn){ui.upd=fn;safeRender();}
 };
