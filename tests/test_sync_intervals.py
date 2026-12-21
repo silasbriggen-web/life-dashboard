@@ -1,0 +1,167 @@
+"""Unit tests for garmin/sync_intervals.py with mocked intervals.icu answers (no network, no keys).
+Run:  python -m unittest tests/test_sync_intervals.py   (works without the `requests` package too)
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+try:
+    import requests  # noqa: F401
+except ImportError:  # the tests never touch the network, so a stub is enough
+    sys.modules["requests"] = mock.MagicMock(RequestException=Exception)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "garmin"))
+import sync_intervals as si  # noqa: E402
+
+
+def fake_get_json(answers):
+    """answers: {path: data}; unknown paths answer an empty list."""
+    def fn(path, params):
+        a = answers.get(path, [])
+        return a(params) if callable(a) else a
+    return fn
+
+
+class Build(unittest.TestCase):
+    def run_build(self, wellness, activities):
+        with mock.patch.object(si, "get_json", fake_get_json({"wellness": wellness, "activities": activities})):
+            return si.build("2026-12-01", "2026-12-03")
+
+    def test_new_wellness_fields(self):
+        rows = self.run_build([{"id": "2026-12-01", "floorsClimbed": 12, "soreness": 2, "mood": 3,
+                                "sportInfo": [{"type": "Ride", "eftp": 231.6}, {"type": "Run", "eftp": 300}]}], [])
+        r = rows[0]
+        self.assertEqual((r["floors"], r["soreness"], r["mood"]), (12, 2, 3))
+        self.assertEqual((r["eftp_ride"], r["eftp_run"]), (232, 300))
+
+    def test_missing_and_null_fields_are_dropped(self):
+        rows = self.run_build([{"id": "2026-12-02", "floorsClimbed": None, "soreness": None, "sportInfo": None,
+                                "sleepSecs": None, "hrv": 55}], [])
+        r = rows[0]
+        self.assertEqual(r["hrv"], 55)
+        for k in ("floors", "soreness", "eftp_ride", "eftp_run", "sleep_h"):
+            self.assertNotIn(k, r)
+
+    def test_sport_info_garbage(self):
+        self.assertIsNone(si.sport_eftp({"sportInfo": [None, {"type": "Ride"}, "x"]}, ("Ride",)))
+        self.assertIsNone(si.sport_eftp({}, ("Ride",)))
+
+    def test_activity_extras(self):
+        act = {"id": 7, "type": "Run", "start_date_local": "2026-12-02T07:00:00", "distance": 10000, "moving_time": 3000,
+               "icu_lap_count": 5, "interval_summary": ["4x 3m 4:00/km"], "polarization_index": 1.234, "gap": 3.0,
+               "average_step_length": 1.1234, "average_vertical_oscillation": 8.46, "average_stance_time": 241.7,
+               "feel": 2, "kg_lifted": None, "icu_hrr": {"x": 1}}
+        a = self.run_build([], [act])[0]["activities"][0]
+        self.assertEqual((a["laps"], a["intv"], a["pi"], a["gap_kmh"]), (5, ["4x 3m 4:00/km"], 1.23, 10.8))
+        self.assertEqual((a["stride"], a["vert"], a["gct"], a["feel"]), (1.12, 8.5, 242, 2))
+        self.assertNotIn("kg_lifted", a)
+        self.assertNotIn("hrr", a)
+
+    def test_activity_without_extras_and_odd_summary(self):
+        act = {"id": 8, "type": "WeightTraining", "start_date_local": "2026-12-03T18:00:00", "interval_summary": None,
+               "icu_lap_count": 0, "polarization_index": None, "gap": None}
+        a = self.run_build([], [act])[0]["activities"][0]
+        for k in ("laps", "intv", "pi", "gap_kmh", "stride"):
+            self.assertNotIn(k, a)
+
+
+class Curves(unittest.TestCase):
+    def curve(self, label, days, xkey, xs, vs, ids=None):
+        return {"label": label, "days": days, xkey: xs, "values": vs, "activity_id": ids or ["a1"] * len(xs)}
+
+    def test_pace_curve_by_label_not_order(self):
+        # the API dropped s0: only two curves come back, in an order we must not rely on
+        data = {"list": [self.curve("All time", 357, "distance", [1000, 5000], [4.0, 3.5], ["a1", "a2"]),
+                         self.curve("42 days", 43, "distance", [1000, 5000], [3.8, 3.2])],
+                "activities": {"a1": {"start_date_local": "2026-05-01T08:00:00"}, "a2": {"start_date_local": "2026-06-02T08:00:00"}}}
+        with mock.patch.object(si, "get_json", fake_get_json({"pace-curves": data})):
+            res = si.read_curves("pace-curves", ("Run",), "distance", si.PACE_M)
+        self.assertEqual(set(res), {"all", "d42"})
+        self.assertEqual(res["all"]["x"], [1000, 5000])
+        self.assertEqual(res["all"]["v"], [250.0, 1428.6])  # speed m/s -> seconds
+        self.assertEqual(res["all"]["d"], ["2026-05-01", "2026-06-02"])
+        self.assertNotIn("d", res["d42"])
+
+    def test_pace_values_already_seconds(self):
+        pts = si.curve_points(self.curve("x", 10, "distance", [5000], [1500]), "distance", [5000], {}, False)
+        self.assertEqual(pts["v"], [1500])
+
+    def test_power_curve_nearest_point_and_nulls(self):
+        c = self.curve("42 days", 42, "secs", [1, 60, 299, 1200], [900, 400, None, 250])
+        pts = si.curve_points(c, "secs", si.POWER_SECS, {}, False)
+        self.assertEqual(dict(zip(pts["x"], pts["v"])), {1: 900, 60: 400, 1200: 250})
+
+    def test_empty_and_broken_answers(self):
+        for answer in ([], {}, {"list": None}, {"list": [None, "x", {}]}, {"list": [{"label": "42 days", "days": 42}]}):
+            with mock.patch.object(si, "get_json", fake_get_json({"power-curves": answer})):
+                self.assertIsNone(si.read_curves("power-curves", ("Ride", "VirtualRide"), "secs", si.POWER_SECS))
+        self.assertIsNone(si.curve_points(None, "secs", [60], {}, False))
+
+    def test_curve_name(self):
+        self.assertEqual(si.curve_name({"label": "All time", "days": 999}), "all")
+        self.assertEqual(si.curve_name({"label": "42 days", "days": 43}), "d42")
+        self.assertEqual(si.curve_name({"label": "1 year", "days": 366}), "year")
+        self.assertIsNone(si.curve_name(None))
+
+
+class Records(unittest.TestCase):
+    def test_records(self):
+        acts = [
+            {"id": 1, "type": "Ride", "start_date_local": "2026-03-01T08:00:00", "distance": 40000, "moving_time": 5400, "icu_ftp": 200},
+            {"id": 2, "type": "VirtualRide", "start_date_local": "2026-04-01T08:00:00", "distance": 60000, "moving_time": 7200, "icu_ftp": 210},
+            {"id": 3, "type": "Run", "start_date_local": "2026-05-01T08:00:00", "distance": 12000, "moving_time": 4000},
+            {"id": 4, "type": "Run", "start_date_local": "2026-06-01T08:00:00", "distance": None},
+            {"id": 5, "type": "WeightTraining", "start_date_local": "2026-06-02T08:00:00"},
+            None,
+        ]
+        settings = [{"types": ["Run"], "ftp": None}, {"types": ["Ride", "VirtualRide"], "ftp": 210}]
+        with mock.patch.object(si, "get_json", fake_get_json({"activities": acts, "sport-settings": settings})):
+            rec = si.read_records("2026-12-21")
+        self.assertEqual(rec["long_ride"], {"km": 60.0, "min": 120, "date": "2026-04-01", "id": 2})
+        self.assertEqual(rec["long_run"]["km"], 12.0)
+        self.assertEqual(rec["ftp"], {"w": 210, "since": "2026-04-01"})
+
+    def test_no_data_at_all(self):
+        with mock.patch.object(si, "get_json", fake_get_json({})):
+            self.assertEqual(si.read_records("2026-12-21"), {})
+
+
+class Extras(unittest.TestCase):
+    def test_tolerant_swallows_exit_and_errors(self):
+        def boom():
+            sys.exit("nope")
+        self.assertIsNone(si.tolerant(boom))
+        self.assertIsNone(si.tolerant(lambda: 1 / 0))
+        self.assertEqual(si.tolerant(lambda: 5), 5)
+
+    def test_extras_failure_keeps_the_sync_alive(self):
+        rows = [{"date": "2026-12-21", "hrv": 50}]
+        with mock.patch.object(si, "daily_extras", side_effect=lambda t: {"curves": {"at": t}}):
+            si.add_extras(rows, "2026-12-21", True)
+        self.assertEqual(rows[0]["curves"], {"at": "2026-12-21"})
+
+    def test_existing_extras_are_carried_not_refetched(self):
+        rows = [{"date": "2026-12-21", "hrv": 50}]
+        have = {"curves": {"at": "2026-12-21", "pace": {}}, "records": {"ftp": {"w": 200}}}
+        with mock.patch.object(si, "existing_extras", return_value=have), \
+                mock.patch.object(si, "daily_extras", side_effect=AssertionError("refetched")):
+            si.add_extras(rows, "2026-12-21", False)
+        self.assertEqual(rows[0]["records"], {"ftp": {"w": 200}})
+
+    def test_new_day_without_stored_extras_fetches(self):
+        rows = [{"date": "2026-12-21"}]
+        with mock.patch.object(si, "existing_extras", return_value={}), \
+                mock.patch.object(si, "daily_extras", return_value={"curves": {"at": "x"}}) as d:
+            si.add_extras(rows, "2026-12-21", False)
+        d.assert_called_once()
+        self.assertIn("curves", rows[0])
+
+    def test_extras_can_be_switched_off(self):
+        rows = [{"date": "2026-12-21"}]
+        with mock.patch.dict(os.environ, {"SYNC_EXTRAS": "0"}), mock.patch.object(si, "daily_extras", side_effect=AssertionError):
+            si.add_extras(rows, "2026-12-21", True)
+        self.assertEqual(rows, [{"date": "2026-12-21"}])
+
+
+if __name__ == "__main__":
+    unittest.main()

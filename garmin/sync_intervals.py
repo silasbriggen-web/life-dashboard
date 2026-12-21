@@ -52,7 +52,7 @@ def call(method: str, url: str, what: str, **kw) -> requests.Response:
     return res  # not reached
 
 
-def get(path: str, params: dict) -> list:
+def get_json(path: str, params: dict):
     athlete, key = env("INTERVALS_ATHLETE_ID"), env("INTERVALS_API_KEY")
     if not (athlete and key):
         sys.exit("Set INTERVALS_ATHLETE_ID and INTERVALS_API_KEY.")
@@ -65,7 +65,23 @@ def get(path: str, params: dict) -> list:
         data = res.json()
     except ValueError:
         sys.exit(f"intervals.icu {path}: answer was not JSON.")
+    return data
+
+
+def get(path: str, params: dict) -> list:
+    data = get_json(path, params)
     return data if isinstance(data, list) else []
+
+
+def tolerant(fn, *args):
+    """Optional extras (curves, records) must never break the daily sync: on any failure return None."""
+    try:
+        return fn(*args)
+    except SystemExit as e:
+        print(f"extras skipped: {e}", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 - unexpected shapes from the API
+        print(f"extras skipped: {type(e).__name__}", file=sys.stderr)
+    return None
 
 
 # intervals.icu activity types → Garmin-style type keys that js/garmin.js already understands
@@ -93,6 +109,18 @@ def num(v):
 def mins(v) -> list | None:
     """Seconds per zone → minutes; tolerates null entries instead of crashing the whole sync."""
     return [round((num(x) or 0) / 60, 1) for x in v] if isinstance(v, list) else None
+
+
+def sport_eftp(w: dict, types: tuple) -> int | None:
+    """eFTP (watts) or threshold from wellness.sportInfo [{type, eftp, ...}] for the first matching sport."""
+    info = w.get("sportInfo")
+    if not isinstance(info, list):
+        return None
+    for t in types:
+        for it in info:
+            if isinstance(it, dict) and it.get("type") == t and num(it.get("eftp")):
+                return round(it["eftp"])
+    return None
 
 
 RAW: dict[str, dict[str, int]] = {"wellness": {}, "activities": {}}
@@ -137,6 +165,13 @@ def build(oldest: str, newest: str) -> list[dict]:
             "stress": num(w.get("stress")),
             "body_fat": num(w.get("bodyFat")),
             "readiness_g": num(w.get("readiness")),
+            "floors": num(w.get("floorsClimbed")),
+            "fatigue": num(w.get("fatigue")),
+            "soreness": num(w.get("soreness")),
+            "mood": num(w.get("mood")),
+            "motivation": num(w.get("motivation")),
+            "eftp_ride": sport_eftp(w, ("Ride", "VirtualRide")),
+            "eftp_run": sport_eftp(w, ("Run", "TrailRun")),
             "source": "intervals.icu",
         }
     # activities take a date-time; a bare date could be read as 00:00 and miss today's rides
@@ -182,6 +217,15 @@ def build(oldest: str, newest: str) -> list[dict]:
             "ef": round(a["icu_efficiency_factor"], 2) if num(a.get("icu_efficiency_factor")) else None,
             "rpe": num(a.get("icu_rpe")) or num(a.get("perceived_exertion")),
             "trainer": True if a.get("trainer") else None,
+            "laps": num(a.get("icu_lap_count")) or None,
+            "intv": [str(x) for x in a["interval_summary"][:6]] if isinstance(a.get("interval_summary"), list) and a["interval_summary"] else None,
+            "pi": round(a["polarization_index"], 2) if num(a.get("polarization_index")) else None,
+            "gap_kmh": round(a["gap"] * 3.6, 1) if num(a.get("gap")) else None,
+            "stride": round(a["average_step_length"], 2) if num(a.get("average_step_length")) else None,
+            "vert": round(a["average_vertical_oscillation"], 1) if num(a.get("average_vertical_oscillation")) else None,
+            "gct": round(a["average_stance_time"]) if num(a.get("average_stance_time")) else None,
+            "feel": num(a.get("feel")),
+            "kg_lifted": round(a["kg_lifted"]) if num(a.get("kg_lifted")) else None,
             # minutes per heart-rate zone (Z1..) and per power zone (Z1..Z7)
             "hrz": mins(a.get("icu_hr_zone_times")),
             "pz": mins([z.get("secs") for z in a["icu_zone_times"] if isinstance(z, dict) and str(z.get("id", "")).startswith("Z")])
@@ -189,6 +233,158 @@ def build(oldest: str, newest: str) -> list[dict]:
         }.items() if v is not None})
     # drop empty fields so the JSON stays small
     return [{k: v for k, v in r.items() if v not in (None, [], {})} for _, r in sorted(rows.items())]
+
+
+# ---------- once a day: season/recent power and pace curves, records ----------
+POWER_SECS = [1, 5, 10, 15, 30, 60, 120, 180, 300, 480, 600, 900, 1200, 1800, 2400, 3600, 5400, 7200]
+PACE_M = [400, 800, 1000, 1500, 2000, 3000, 5000, 10000, 15000, 21097, 42195]
+
+
+def curve_name(c) -> str | None:
+    """Which of our three windows an answered curve is. The API drops curves it cannot build (e.g. s0 without a
+    season), so the answer order cannot be trusted: go by the curve's own label and day count."""
+    if not isinstance(c, dict):
+        return None
+    days, label = num(c.get("days")), str(c.get("label") or "").lower()
+    if label.startswith("all"):
+        return "all"
+    if days is not None and days <= 60:
+        return "d42"
+    return "year"
+
+
+def curve_points(curve, xkey: str, targets: list, acts: dict, with_dates: bool) -> dict | None:
+    """Pick the best value at each target (seconds or metres) from one intervals.icu curve.
+    Returns {"x": [...], "v": [...], "d": [...]} with only the targets that have a value."""
+    if not isinstance(curve, dict):
+        return None
+    xs, vs, ids = curve.get(xkey), curve.get("values"), curve.get("activity_id")
+    if not (isinstance(xs, list) and isinstance(vs, list)):
+        return None
+    out = {"x": [], "v": [], "d": []}
+    for t in targets:
+        best = None  # index of the closest x within 3 %
+        for i, x in enumerate(xs):
+            if num(x) is None or i >= len(vs) or num(vs[i]) is None or abs(x - t) > t * 0.03:
+                continue
+            if best is None or abs(x - t) < abs(xs[best] - t):
+                best = i
+        if best is None:
+            continue
+        v = vs[best]
+        if xkey == "distance":  # pace curve: some builds give a speed (m/s), others a time (s)
+            v = t / v if 0 < v < 15 else v
+        out["x"].append(t)
+        out["v"].append(round(v) if xkey == "secs" else round(v, 1))
+        day = None
+        if with_dates and isinstance(ids, list) and best < len(ids) and isinstance(acts, dict):
+            day = str((acts.get(str(ids[best])) or {}).get("start_date_local") or "")[:10] or None
+        out["d"].append(day)
+    if not out["x"]:
+        return None
+    if not any(out["d"]):
+        del out["d"]
+    return out
+
+
+def read_curves(path: str, kinds: tuple, xkey: str, targets: list, params: dict | None = None) -> dict | None:
+    """First sport type that has data wins. Returns {d42, year, all} (only the windows that have data)."""
+    for kind in kinds:
+        data = get_json(path, {"type": kind, "curves": "42d,1y,all", **(params or {})})
+        lst = data.get("list") if isinstance(data, dict) else None
+        if not isinstance(lst, list):
+            continue
+        acts = data.get("activities") or {}
+        print(f"extras {path} {kind}: {len(lst)} curves, points in the raw curves "
+              + str([len(c.get('values') or []) if isinstance(c, dict) else 0 for c in lst])
+              + " labels " + str([(c.get('label'), c.get('days')) if isinstance(c, dict) else None for c in lst]), file=sys.stderr)
+        res = {}
+        for curve in lst:
+            name = curve_name(curve)
+            pts = curve_points(curve, xkey, targets, acts, with_dates=(name == "all")) if name else None
+            if pts and name not in res:
+                res[name] = pts
+        if res:
+            return res
+    return None
+
+
+def kind_of(a: dict) -> str | None:
+    t = TYPES.get(a.get("type"), "")
+    return "ride" if t in ("cycling", "virtual_ride") else "run" if t == "running" else None
+
+
+def read_records(today: str) -> dict:
+    """Longest ride/run of the last 365 days and the current FTP (with the day it last changed)."""
+    acts = get("activities", {"oldest": (date.fromisoformat(today) - timedelta(days=365)).isoformat(),
+                              "newest": f"{today}T23:59:59",
+                              "fields": "id,type,start_date_local,distance,moving_time,icu_ftp"})
+    rec: dict = {}
+    for a in sorted((x for x in acts if isinstance(x, dict)), key=lambda x: str(x.get("start_date_local"))):
+        k, d = kind_of(a), str(a.get("start_date_local") or "")[:10]
+        km, mv = num(a.get("distance")), num(a.get("moving_time"))
+        if k and d and km:
+            cur = rec.get("long_" + k)
+            if not cur or km / 1000 > cur["km"]:
+                rec["long_" + k] = {k2: v for k2, v in {"km": round(km / 1000, 1), "min": round(mv / 60) if mv else None, "date": d, "id": a.get("id")}.items() if v is not None}
+        ftp = num(a.get("icu_ftp"))
+        if k == "ride" and ftp:
+            cur = rec.get("ftp")
+            if not cur or cur["w"] != round(ftp):
+                rec["ftp"] = {"w": round(ftp), "since": d}
+    for st in get("sport-settings", {}):  # current FTP / threshold pace, may be newer than any activity
+        types = st.get("types") if isinstance(st, dict) else None
+        if isinstance(types, list) and num(st.get("ftp")) and any(t in types for t in ("Ride", "VirtualRide")):
+            cur = rec.get("ftp")
+            rec["ftp"] = {"w": round(st["ftp"]), **({"since": cur["since"]} if cur and cur["w"] == round(st["ftp"]) else {})}
+            break
+    return rec
+
+
+def daily_extras(today: str) -> dict:
+    out: dict = {}
+    power = tolerant(read_curves, "power-curves", ("Ride", "VirtualRide"), "secs", POWER_SECS)
+    pace = tolerant(read_curves, "pace-curves", ("Run", "TrailRun"), "distance", PACE_M)
+    if power or pace:
+        out["curves"] = {k: v for k, v in {"power": power, "pace": pace, "at": today}.items() if v}
+    rec = tolerant(read_records, today)
+    if rec:
+        out["records"] = rec
+    return out
+
+
+def existing_extras(today: str) -> dict:
+    """Curves/records already stored for today (so the 30-minute runs do not refetch or overwrite them)."""
+    url, key, uid = env("SUPABASE_URL"), env("SUPABASE_SERVICE_KEY"), env("SUPABASE_USER_ID")
+    if not (url and key and uid):
+        return {}
+    headers = {"apikey": key}
+    if key.startswith("eyJ"):
+        headers["Authorization"] = f"Bearer {key}"
+    res = call("GET", f"{url.rstrip('/')}/rest/v1/garmin_daily", "Supabase read", headers=headers,
+               params={"user_id": f"eq.{uid}", "date": f"eq.{today}", "select": "curves:data->curves,records:data->records"})
+    if res.status_code >= 300:
+        return {}
+    try:
+        got = res.json()
+    except ValueError:
+        return {}
+    row = got[0] if isinstance(got, list) and got else {}
+    return {k: v for k, v in row.items() if v} if isinstance(row, dict) else {}
+
+
+def add_extras(rows: list[dict], today: str, dry: bool) -> None:
+    if env("SYNC_EXTRAS", "1") == "0":
+        return
+    have = {} if dry else (tolerant(existing_extras, today) or {})
+    ex = have if have.get("curves") else {**have, **daily_extras(today)}
+    if not ex:
+        return
+    row = next((r for r in rows if r["date"] == today), None)
+    if row is None:
+        row = {"date": today, "source": "intervals.icu"}
+        rows.append(row)
+    row.update(ex)
 
 
 def upload(rows: list[dict]) -> None:
@@ -217,8 +413,16 @@ def main() -> None:
         sys.exit("SYNC_DAYS must be a whole number, e.g. 3.")
     today = date.today()  # local date: the workflow sets TZ=Europe/Zurich
     rows = build((today - timedelta(days=days - 1)).isoformat(), today.isoformat())
+    add_extras(rows, today.isoformat(), dry)
     print(f"{len(rows)} days from intervals.icu")
     if dry:
+        for r in rows:
+            c = r.get("curves")
+            if c:
+                n = {k: {name: len(pts["x"]) for name, pts in v.items()} for k, v in c.items() if isinstance(v, dict)}
+                p5 = [pts["v"][pts["x"].index(5000)] for pts in (c.get("pace") or {}).values() if 5000 in pts["x"]]
+                print(f"extras 5 km time plausible (13-60 min): {[780 <= v <= 3600 for v in p5]}", file=sys.stderr)
+                print(f"extras curves (points per set): {n}; records: {sorted((r.get('records') or {}).keys())}", file=sys.stderr)
         for kind, seen in RAW.items():  # stderr, so stdout stays "N days" + JSON
             print(f"raw-fields {kind}: " + ", ".join(f"{k}={n}" for k, n in sorted(seen.items())), file=sys.stderr)
         print(json.dumps(rows, indent=2))
