@@ -541,11 +541,15 @@
   .os-sheet{padding:22px 16px 18px;width:calc(100vw - 16px)}
   .os-addx{flex-wrap:wrap}.os-addx .sel{flex:1 1 100%}
   :root[data-theme="os"] .rest{padding-left:14px;gap:4px}
-  :root[data-theme="os"] .rest small{max-width:92px}
+  :root[data-theme="os"] .rest small{max-width:120px}
   .os-movers{grid-template-columns:repeat(2,minmax(0,1fr))}
   .os-title{font-size:30px}
 }
-:root[data-theme="os"] .rest small{display:block;white-space:nowrap}
+/* «Next:» may take two lines instead of being cut after a few letters */
+:root[data-theme="os"] .rest small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;max-width:150px;line-height:1.25}
+/* room below the gym log so the rest bar (above the tab bar) never covers the last sets */
+.rest-space{height:120px}
+@media (min-width:900px){.rest-space{height:40px}}
 
 /* ---------- evening sessions: morning | evening in the adjust sheet, own Change per session (QA 2) ---------- */
 :root[data-theme="os"] .seg.os-slotpick{margin:12px 0 4px}

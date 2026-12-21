@@ -146,5 +146,26 @@ test('volume and time budget', () => {
   eq(L.budget(null, list, 45, 5).left, 45); eq(L.budget(null, list, 0, 5).left, null);
 });
 
+test('budget in words: the second figure is the total with the optional sets (QA 2 N11)', () => {
+  const t = L.budgetText({ started: false, main: 23, opt: 32, left: 46 }, 46);
+  eq(t.head + t.rest, '46 min budget · main sets ≈ 23 min · all incl. optional ≈ 55 min');
+  const s = L.budgetText({ started: true, main: 30, opt: 10, left: 20 }, 46);
+  ok(s.bad, 'tight'); ok(/20 min left/.test(s.head) && /skip the optional ones/.test(s.rest), s.head + s.rest);
+  eq(L.budgetText({ started: true, main: 5, opt: 0, left: -3 }, 46).head, '3 min over');
+});
+
+test('finish asks once when fewer than half of the main sets are logged (QA 2 N14)', () => {
+  const list = [{ id: 'a', s: 4 }, { id: 'b', s: 4 }, { id: 'c', s: 3, opt: 1 }];
+  const z = n => ({ sets: { a: Array.from({ length: n }, () => ({ kg: 20, reps: 8 })) } });
+  eq(L.finishCheck(z(3), list), { logged: 3, total: 8, ask: true });
+  eq(L.finishCheck(z(4), list).ask, false, 'half is enough');
+  eq(L.finishCheck(z(1), []).ask, false, 'no plan: never asks');
+});
+
+test('short name for the rest bar drops the part in brackets', () => {
+  eq(L.shortName('Lateral raise (Seitheben)'), 'Lateral raise');
+  eq(L.shortName('Pull-ups'), 'Pull-ups'); eq(L.shortName('(only)'), '(only)');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

@@ -292,10 +292,8 @@ function liveList(tm,sess){
 function budgetHtml(tm,s){
   const sess=state.sessions.find(z=>z.date===s&&z.type===tm),max=(state.plan.templates&&state.plan.templates[tm]&&state.plan.templates[tm].max)||(PT[tm]&&PT[tm].min)||0;
   if(!max||s!==T()||dow(s)>=5)return ''; /* time limit only Mon–Fri, none at the weekend */
-  const b=LL.budget(sess,liveList(tm,sess),max,Date.now());
-  if(!b.started)return '<b>'+max+' min</b> budget · main sets ≈ '+b.main+' min'+(b.opt?', optional ≈ '+b.opt+' min':'');
-  const over=b.left<0,tight=b.main>b.left;
-  return '<b class="'+(over||tight?'bad':'')+'">'+(over?(-b.left)+' min over':b.left+' min left')+'</b> of '+max+' · main sets ≈ '+b.main+' min'+(b.opt?', optional ≈ '+b.opt+' min':'')+(tight&&b.opt?' · skip the optional ones':'');
+  const b=LL.budgetText(LL.budget(sess,liveList(tm,sess),max,Date.now()),max);
+  return '<b class="'+(b.bad?'bad':'')+'">'+b.head+'</b>'+b.rest;
 }
 function updBudget(){const el=$('#tb');if(el&&ui.stm)el.innerHTML=budgetHtml(ui.stm,ui.date);}
 function setRow(tm,ex,i,v,sg){
@@ -307,7 +305,7 @@ function setRow(tm,ex,i,v,sg){
       +'<input class="in sin'+(done?'':' sug')+'" inputmode="'+inm+'" placeholder="'+ph+'"'+a+' value="'+esc(val!=null?val:'')+'" aria-label="'+(f==='kg'?'kg':ex.sec?'seconds':'reps')+'">'
       +'<button class="ib" data-a="stp"'+a+' data-d="'+d+'" aria-label="'+(f==='kg'?'More weight':'More reps')+'">+</button></div>';
   };
-  let h='<div class="setb'+(done?' done':'')+'"><div class="r1">';
+  let h='<div class="setb'+(done?' done':'')+'" id="set-'+id+'-'+i+'"><div class="r1">';
   h+=ex.sec?stp('reps',reps,'seconds','numeric')+'<span></span>':stp('kg',kg,ex.bw?'+kg':'kg','decimal')+stp('reps',reps,ex.r[0]+'–'+ex.r[1],'numeric');
   h+='</div><div class="r2"><span class="sn">'+(i+1)+'</span><div class="rir" role="group" aria-label="Reps in reserve">';
   [0,1,2,3].forEach(n=>{h+='<button class="'+(rir===n?'on':'')+'" data-a="rir" data-ex="'+id+'" data-i="'+i+'" data-v="'+n+'" aria-label="'+n+(n===3?' or more':'')+' reps in reserve">'+(n===3?'3+':n)+'</button>';});
@@ -340,7 +338,7 @@ function strengthHtml(tm,s){
     const cur=(sess&&sess.sets[ex.id])||[],lastS=lastSetsFor(ex.id,tm,s),lastTxt=setsTxt(ex,lastS),hn=last&&last.sets[ex.id]?hintFor(ex,last):null;
     const grp=ex.g?list.filter(e=>e.g===ex.g):[],gi=grp.indexOf(ex),ssTag=ex.g?String.fromCharCode(65+list.filter((e,j)=>j<k&&e.g&&e.g!==ex.g&&list.findIndex(f=>f.g===e.g)===j).length)+(gi+1):'';
     h+='<div class="ex'+(ex.opt?' opt':'')+(ex.g?' ss'+(gi===0?' ss-first':'')+(gi===grp.length-1?' ss-last':''):'')+'"><div class="exh"><span><b>'+esc(ex.n)+'</b>'+(ex.opt?'<span class="optb">Optional</span>':'')+'<span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></span>'
-      +'<span class="muted sm">'+esc(ex.s+' × '+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1])+(ex.sec?' s':'')+' · rest '+ex.rest)+'</span></div>';
+      +'<span class="muted sm">'+esc(ex.s+' × '+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1])+(ex.sec?' s':'')+' · '+(grp.length>1&&gi<grp.length-1?'no rest → '+ssTag.slice(0,1)+(gi+2):'rest '+ex.rest))+'</span></div>';
     if(grp.length>1)h+='<div class="ssn"><span class="optb ss">'+esc(ssTag)+'</span>'+esc(gi===grp.length-1?'Superset with '+grp.filter(e=>e!==ex).map(e=>e.n).join(', ')+' · rest after this one':'Superset: go straight to '+grp[gi+1].n+', no rest')+'</div>';
     if(ex.note)h+='<div class="sm muted" style="margin-top:4px">'+esc(ex.note)+'</div>';
     h+='<div class="exm"><span>'+(lastTxt?'Last: '+esc(lastTxt):'No previous session')+'</span>'+(ex.sec?'':'<label>Target <input class="in" inputmode="decimal" placeholder="kg" data-bind="targets|'+esc(ex.id)+'" data-t="n" value="'+esc(state.targets[ex.id]!=null?state.targets[ex.id]:'')+'"></label>')+'</div>';
@@ -357,8 +355,9 @@ function strengthHtml(tm,s){
     h+='</div>';
   });
   h+='<section class="card"><div class="lab">Session note</div><input class="in" data-sn="1" placeholder="How did it feel?" value="'+esc(sess?sess.note:'')+'"></section>';
-  h+='<div class="btns"><button class="btn" data-a="finish">Finish workout</button></div>';
-  return h;
+  const fc=LL.finishCheck(sess,list);
+  h+='<div class="btns"><button class="btn'+(ui.armed==='finish'?' warn':'')+'" data-a="finish">'+(ui.armed==='finish'?fc.logged+' of '+fc.total+' sets logged · tap again to finish':'Finish workout')+'</button></div>';
+  return h+'<div class="rest-space" aria-hidden="true"></div>'; /* room below the last set: the rest bar never covers it */
 }
 function cardioHtml(s){
   let h='<section class="card"><div class="lab">Add cardio · '+fmtD(s)+'</div><div class="fgrid"><label>Type<select class="sel" id="cd-k">'+KINDS.map(k=>'<option>'+k+'</option>').join('')+'</select></label><label>Minutes<input class="in" id="cd-m" inputmode="numeric"></label><label>Distance (km)<input class="in" id="cd-d" inputmode="decimal"></label><label>Avg watts<input class="in" id="cd-w" inputmode="numeric"></label><label>Avg heart rate<input class="in" id="cd-h" inputmode="numeric"></label><label>Feel 1–10<input class="in" id="cd-f" inputmode="numeric"></label></div><input class="in full" id="cd-n" placeholder="Note (optional)"><div class="btns"><button class="btn" data-a="addCardio">Save</button></div></section>';
@@ -859,11 +858,15 @@ const ACT={
    /* what comes next: the next set of this exercise (or of the superset), else the next exercise */
    const left=e=>(z.sets[e.id]||[]).filter(x=>x&&x.reps!=null).length<e.s;
    const grp=k>=0&&list[k].g?list.filter(e=>e.g===list[k].g):[];
+   let nx;
    if(k<0||LL.isGroupLast(list,k)){
-     const nx=grp.length?(grp.find(left)||list.slice(k+1).find(e=>!e.g||e.g!==list[k].g)):left(ex)?ex:list.slice(k+1).find(left);
-     restStart(restSec(ex),nx?'Next: '+nx.n:'Last set done');
-   }else{const nx=list.slice(k+1).find(e=>e.g===list[k].g);restNote('Superset · now '+(nx?nx.n:'the next exercise')+', no rest');}
+     nx=grp.length?(grp.find(left)||list.slice(k+1).find(e=>!e.g||e.g!==list[k].g)):left(ex)?ex:list.slice(k+1).find(left);
+     restStart(restSec(ex),nx?'Next: '+LL.shortName(nx.n):'Last set done');
+   }else{nx=list.slice(k+1).find(e=>e.g===list[k].g);restNote('Superset · now '+(nx?LL.shortName(nx.n):'the next exercise')+', no rest');}
    render();
+   /* one hand: the next open set comes to the middle of the screen, above the rest bar */
+   if(nx){const j=(z.sets[nx.id]||[]).findIndex((x,q)=>q<nx.s&&!(x&&x.reps!=null)),n=j<0?(z.sets[nx.id]||[]).length:j,row=document.getElementById('set-'+nx.id+'-'+n);
+     if(row&&row.scrollIntoView&&n<nx.s)try{row.scrollIntoView({block:'center',behavior:'smooth'});}catch(x){}}
  },
  swapOpen:t=>{ui.swapFor=ui.swapFor===t.dataset.ex?null:t.dataset.ex;render();},
  swapPick:t=>{
@@ -874,7 +877,8 @@ const ACT={
  finish:()=>{
    const z=state.sessions.find(q=>q.date===ui.date&&q.type===ui.stm);
    if(!z||!sessHasData(z)){toast('Log at least one set first');return;}
-   z.end=Date.now();if(z.start)z.min=Math.max(1,Math.round((z.end-z.start)/60000));
+   if(LL.finishCheck(z,liveList(ui.stm,z)).ask&&!arm('finish'))return; /* few sets logged: the button asks once */
+   ui.armed=null;z.end=Date.now();if(z.start)z.min=Math.max(1,Math.round((z.end-z.start)/60000));
    ACT.restStop(); /* the timer must not cover the summary */
    ui.sum=ui.date+'|'+ui.stm;save();render();window.scrollTo(0,0);
  },

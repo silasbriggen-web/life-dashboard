@@ -232,8 +232,23 @@ function budget(z,list,max,now){
   (list||[]).forEach(ex=>{const open=Math.max(0,ex.s-doneSets(z,ex.id)),m=open*(restSec(ex)+45)/60;if(ex.opt)opt+=m;else main+=m;});
   return {used:used,left:max?max-used:null,main:Math.round(main),opt:Math.round(opt),started:!!(z&&z.start)};
 }
+/* the budget line in words: the optional sets come on top of the main sets, so the second figure is the total */
+function budgetText(b,max){
+  const all=b.opt?' · all incl. optional ≈ '+(b.main+b.opt)+' min':'';
+  if(!b.started)return {head:max+' min',bad:false,rest:' budget · main sets ≈ '+b.main+' min'+all};
+  const over=b.left<0,tight=b.main>b.left;
+  return {head:over?(-b.left)+' min over':b.left+' min left',bad:over||tight,rest:' of '+max+' · main sets ≈ '+b.main+' min'+all+(tight&&b.opt?' · skip the optional ones':'')};
+}
+/* Finish with few sets logged asks once: fewer than half of the main sets (optional exercises do not count) */
+function finishCheck(z,list){
+  let total=0,logged=0;
+  (list||[]).forEach(ex=>{const d=doneSets(z,ex.id);logged+=d;if(!ex.opt)total+=ex.s;});
+  return {logged:logged,total:total,ask:total>0&&logged<total/2};
+}
+/* a short name for tight places (rest bar): without the part in brackets */
+const shortName=n=>String(n||'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+/g,' ').trim()||String(n||'');
 
-const api={restSec:restSec,lastSetsOf:lastSetsOf,suggest:suggest,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
+const api={restSec:restSec,lastSetsOf:lastSetsOf,suggest:suggest,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.LDLift=Object.assign(root.LDLift||{},api);
 })(typeof window!=='undefined'?window:globalThis);

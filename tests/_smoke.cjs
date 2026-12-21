@@ -86,7 +86,11 @@ try{
   ok(/Workout running/.test(view()),'Today shows the running workout');
   go('nav',{id:'train'});
   ok(LD.ui.tmode==='B','back on Training the running workout is still open');
+  ok(/rest-space/.test(view()),'gym log keeps room for the rest bar');
+  ok(/no rest → A2|rest /.test(strip(view())),'set header says the rest');
   LD.render();go('finish');
+  ok(LD.activeWorkout()&&/1 of \d+ sets logged · tap again to finish/.test(strip(view())),'finish with few sets asks once');
+  go('finish');
   ok(el('#rest').className==='rest','finish stops the rest timer');
   ok(!LD.activeWorkout(),'finished workout is not running any more');
   go('sumDone');LD.render();
