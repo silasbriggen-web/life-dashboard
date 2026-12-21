@@ -131,6 +131,12 @@
 .os-wx b{color:#fff;font-weight:600}
 .os-cta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--hair)}
 .os-go{min-height:44px;padding:10px 20px;font-size:15px}
+.os-nowb{margin:-10px 0 18px;padding:14px 18px;border-radius:20px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.os-nowl{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.os-nowt{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--os-acc)}
+.os-nowr{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
+.os-nowr>div{min-width:0}.os-nowr b{display:block;font-size:17px;font-weight:600}.os-nowr small{color:var(--muted);font-size:13px}
+.os-nowr .btn{flex:none}
 
 /* ---------- Plan ---------- */
 .os-flat .os-block{padding:4px 0 0}

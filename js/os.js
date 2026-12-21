@@ -203,6 +203,12 @@ function today(){
     a?ADVICE[a][0]:rd?'Readiness is '+rd.v+'.':'Good morning.',
     a?'':rd?'Your normal ranges show up after 14 days of data.':'No recovery data yet.',
     [a?ADVICE[a][1]:'Wear the watch tonight, then readiness shows up here.',ci?'Feeling <b>'+ci.feel+'/10</b>':null],null);
+  // Now: the next open session with its one main action, and how fresh the watch data is
+  const sl0=slots(t),nxt=sl0.find(sl=>sl.p.k!=='r'&&!isDone(t,sl)),dn0=p.k==='c'?doneToday(t):null;
+  h+='<section class="os-nowb" aria-label="Now"><div class="os-nowl"><span class="os-nowt">Now</span><span class="os-muted">'+(m?'Watch data from '+(m.d===t?'today':esc(LD.fmtD(m.d))):'No watch data yet')+'</span></div>';
+  if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p);h+='<div class="os-nowr"><div><b>'+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Start <span aria-hidden="true">→</span></button></div>';}
+  else h+='<div class="os-nowr"><div><b>'+(sl0.length&&sl0.some(sl=>sl.p.k!=='r')?'Done for today':'Rest day')+'</b><small>'+(dn0?esc(dn0):sl0.length?'Nothing else planned.':'Skipped. Nothing to catch up.')+'</small></div></div>';
+  h+='</section>';
   if(!ci)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
   // three dials
   h+='<div class="os-dials">'
@@ -215,7 +221,7 @@ function today(){
   let tp=sls.length?sls.map((sl,i)=>slotHtml(t,sl,i===0)).join(''):'<p class="os-desc">Skipped. Nothing to catch up.</p>';
   if(w&&!w.fail)tp+='<div class="os-wx"><span><b>'+w.mx+'°</b> / '+w.mn+'° · '+esc(w.label)+' · rain '+(w.rain!=null?w.rain+' %':'–')+'</span>'+(w.run?'<span class="os-muted">'+esc(w.run)+'</span>':'')+'</div>';
   const dn=p.k==='c'?doneToday(t):null,open=sls.some(sl=>sl.p.k!=='r'&&!isDone(t,sl));
-  tp+='<div class="os-cta">'+(dn?'<span class="os-done">'+esc(dn)+'</span><button class="os-link" '+goD('act',acts(t)[0].id,t)+'>All stats →</button>':open?'<button class="btn os-go" data-a="nav" data-id="train">Start session <span aria-hidden="true">→</span></button>':'')
+  tp+='<div class="os-cta">'+(dn?'<span class="os-done">'+esc(dn)+'</span><button class="os-link" '+goD('act',acts(t)[0].id,t)+'>All stats →</button>':'')
     +'<button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+t+'">Adjust day</button>'
     +(open&&a&&a!=='green'?'<span class="os-muted">'+(a==='yellow'?'One set less per exercise.':a==='sick'?'Skip it: Adjust day → Missed it.':'Easy 30 min instead.')+'</span>':'')+'</div>';
   // coming up
