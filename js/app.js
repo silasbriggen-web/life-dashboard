@@ -29,7 +29,7 @@ const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 /* Session templates of the plan in use: the neutral default (js/plan.js) overlaid by state.plan.sessions.
    Filled by applyCustom() on load, after every sync and after every plan change. The plan itself is data (state.plan). */
 const PT={};
-const LP=window.LDPlan;
+const LP=window.LDPlan,LL=window.LDLift;
 const EX={
  A:[
   {id:'sq',wu:'bar',n:'Back squat',s:4,r:[5,8],low:1,rest:'2–3 min'},
@@ -87,13 +87,18 @@ function applyCustom(){
   Object.keys(EX).forEach(k=>delete EX[k]);
   Object.keys(DEF.EX).forEach(k=>{EX[k]=cp(DEF.EX[k]);});
   Object.keys(c.exercises||{}).forEach(k=>{if(Array.isArray(c.exercises[k])&&c.exercises[k].length)EX[k]=cp(c.exercises[k]);});
+  const tpl=(st.plan&&st.plan.templates)||{};
+  Object.keys(tpl).forEach(k=>{if(tpl[k]&&Array.isArray(tpl[k].ex)&&tpl[k].ex.length)EX[k]=cp(tpl[k].ex);});
   Object.keys(TNAME).forEach(k=>delete TNAME[k]);Object.assign(TNAME,DEF.TNAME);
   Object.keys(EX).forEach(k=>{
     if(!TNAME[k]||ps[k])TNAME[k]=(PT[k]&&PT[k].t&&PT[k].t.indexOf(' · ')>0?PT[k].t.split(' · ').slice(1).join(' · '):'')||TNAME[k]||'Strength '+k;
     if(PT[k]&&PT[k].k==='s'&&!PT[k].tm)PT[k].tm=k;
   });
   Object.keys(EXALL).forEach(k=>delete EXALL[k]);
-  Object.keys(EX).forEach(k=>EX[k].forEach(e=>{EXALL[e.id]=e;}));
+  /* every exercise that can appear in a logged session: built-in ones, past ones of the templates, then the plan (latest wins) */
+  Object.keys(DEF.EX).forEach(k=>DEF.EX[k].forEach(e=>{EXALL[e.id]=cp(e);}));
+  Object.keys(tpl).forEach(k=>((tpl[k]&&tpl[k].past)||[]).forEach(e=>{EXALL[e.id]=cp(e);}));
+  Object.keys(EX).forEach(k=>EX[k].forEach(e=>{EXALL[e.id]=e;(e.alt||[]).forEach(a=>{if(!EXALL[a.id])EXALL[a.id]=cp(a);});}));
   PLAN_OPTS.length=0;DEF.PLAN_OPTS.concat(Object.keys(ps)).forEach(k=>{if(PT[k]&&PLAN_OPTS.indexOf(k)<0&&['PREP','TRIP','DELOAD'].indexOf(k)<0)PLAN_OPTS.push(k);});
 }
 /* the weekly rhythm for day s: the latest phase of state.plan covering s, else plan.week */
@@ -203,6 +208,12 @@ function setsTxt(ex,sets){
   return (sets||[]).filter(x=>x&&x.reps!=null).map(x=>ex.sec?x.reps+'s':((x.kg!=null?x.kg:0)+'×'+x.reps)).join(', ');
 }
 
+/* the exercises of a template, plus ones a logged session has data for that the template does not list (any more) */
+function exOf(tm,z){
+  const L=(EX[tm]||[]).slice();
+  if(z)Object.keys(z.sets||{}).forEach(id=>{if(!L.some(e=>e.id===id)&&EXALL[id]&&(z.sets[id]||[]).some(x=>x&&x.reps!=null))L.push(EXALL[id]);});
+  return L;
+}
 function armBtn(key,act,attrs,label){
   const on=ui.armed===key;
   return '<button class="ib '+(on?'warn':'')+'" data-a="'+act+'" '+attrs+' aria-label="Delete">'+(on?'Sure?':'×')+'</button>';
@@ -230,7 +241,7 @@ function buildCheckin(m){
   const ss=state.sessions.filter(z=>z.type!=='cardio'&&days.indexOf(z.date)>=0&&sessHasData(z)).sort((a,b)=>a.date<b.date?-1:1);
   L.push('1. Strength:'+(ss.length?'':' none logged'));
   ss.forEach(z=>{
-    const parts=(EX[z.type]||[]).map(ex=>{const t=setsTxt(ex,z.sets[ex.id]);return t?ex.n+' '+t:null;}).filter(Boolean);
+    const parts=exOf(z.type,z).map(ex=>{const t=setsTxt(ex,z.sets[ex.id]);return t?ex.n+' '+t:null;}).filter(Boolean);
     L.push('   '+DAY[dow(z.date)]+' '+z.type+': '+parts.join(' | ')+(z.note?' — '+z.note:''));
   });
   const tests=[];
@@ -293,7 +304,7 @@ function histHtml(){
   return '<section class="card"><div class="lab">Recent sessions</div>'+all.map(z=>{
     let txt;
     if(z.type==='cardio')txt=z.kind+' · '+(z.min||'?')+' min'+(z.dist?' · '+z.dist+' km':'');
-    else{const n=(EX[z.type]||[]).filter(ex=>setsTxt(ex,z.sets[ex.id])).length;txt='Strength '+z.type+' · '+n+' exercises';}
+    else{const n=exOf(z.type,z).filter(ex=>setsTxt(ex,z.sets[ex.id])).length;txt='Strength '+z.type+' · '+n+' exercises';}
     return '<div class="hist"><span><b>'+fmtD(z.date)+'</b> · '+esc(txt)+'</span>'+armBtn('sess'+z.id,'delSess','data-id="'+esc(z.id)+'"')+'</div>';
   }).join('')+'</section>';
 }
@@ -464,6 +475,7 @@ Format (alle Felder optional ausser "lifedash"):
 Regeln für den Block:
 - "sessions": Einheiten-Vorlagen. Schlüssel = kurzer Code (A, B, C, RIDE, RUN_E, RUN_I, ZW_SS, REST oder neue). "k": "s" = Kraft (hat Übungen unter "exercises" mit demselben Schlüssel), "c" = Ausdauer, "r" = Ruhe. "t" Titel, "d" Beschreibung. Nur geänderte oder neue Einheiten schicken.
 - "exercises": pro Kraft-Einheit die KOMPLETTE neue Übungsliste in Reihenfolge. Bestehende Übungen behalten ihre "id" (die App speichert den Verlauf pro id). Neue Übungen bekommen eine neue kurze id. "s" Sätze, "r" [min, max] Wiederholungen.
+- "templates" (Kraft-Vorlagen, ersetzt "exercises"): {"OA": {"t": "Upper body A", "max": 45, "ex": [{"id": "pu", "n": "Pull-ups", "s": 3, "r": [6, 7], "rest": "90 s", "kg": 20, "g": "a", "opt": 1, "note": "..."}]}}. "g" = gleicher Superset-Code, "opt" = optional (Isolation als Puffer), "kg" = Gewicht fürs nächste Mal, "max" = Minuten. Ids bleiben stabil. Die App legt die Einheit selbst an. Zusätzlich möglich: "sessions" als LISTE geloggter Kraft-Einheiten [{"date","type","min","feel","energy","note","sets":{"id":[[kg,reps],...]}}] (gleiches Datum + gleiche Vorlage ersetzt), "bench": {"k5": [{"date","v"}]}, "weights": {datum: kg}, "notes": {datum: Text}. Cardio nie als Session (kommt von Garmin).
 - "plan": der Trainingsplan als Daten. "sessions" wie oben, zusätzlich "min" (Minuten), "tags" (hard, easy, legs, upper, endurance, test) und "easy" (leichtere Ersatz-Einheit). "phases": Blöcke mit "from"/"to" (to leer = offen), "name" und "week" (7 Codes Mo–So); die spätere Phase gewinnt. "tests": Testtage nach Datum (null löscht einen). "week": Grundrhythmus ausserhalb der Phasen. "replace": true ersetzt den ganzen Plan, sonst wird ergänzt. Die App plant beim Tauschen mit diesen Tags neu (keine zwei harten Tage hintereinander, nach Beinen keine harten Laufintervalle, ein Ruhetag pro Woche).
 - "days": einzelne Tage auf eine Einheit setzen. Tage mit "Changed this week in the app" hat Silas selbst umgeplant: nur ändern, wenn er es will.
 - "steps": optional pro Ausdauer-Einheit, die Abschnitte in Reihenfolge (je max. 120 Zeichen). "% FTP" rechnet die App selbst in Watt um. Ohne "steps" teilt die App "d" an den Kommas auf.
@@ -529,7 +541,10 @@ function clParse(text){
   const out={summary:String(o.summary||''),warn:[]},isDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''));
   const slug=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'').slice(0,8)||'ex'+Math.random().toString(36).slice(2,6);
   if(o.note!=null)out.note=String(o.note);
-  if(o.sessions&&typeof o.sessions==='object'){
+  /* templates, logged sessions (an array), tests, weights, day notes: see js/lift.js */
+  const dat=LL.parseData(o);
+  if(LL.hasData(dat)){out.data=dat;out.warn=out.warn.concat(dat.warn);}
+  if(o.sessions&&typeof o.sessions==='object'&&!Array.isArray(o.sessions)){
     out.sessions={};
     Object.keys(o.sessions).forEach(k=>{const v=o.sessions[k]||{},key=String(k).toUpperCase().replace(/[^A-Z0-9_]/g,'');if(!key||!v.t){out.warn.push('Session '+k+' skipped (no title)');return;}
       out.sessions[key]={t:String(v.t),d:String(v.d||''),k:['s','c','r'].indexOf(v.k)>=0?v.k:'c'};
@@ -592,6 +607,7 @@ function clDiff(x){
   Object.keys(x.focus||{}).forEach(k=>L.push('Week focus '+k+': '+x.focus[k]));
   if(x.goal)L.push('Season goal: '+x.goal.t+(x.goal.date?' · '+x.goal.date:''));
   if(x.runHint!=null)L.push('Run hint: “'+x.runHint+'”');
+  if(x.data)LL.diffLines(state,x.data,fmtS).forEach(l=>L.push(l));
   return L;
 }
 function clApply(x){
@@ -603,6 +619,7 @@ function clApply(x){
     if(x.sessions)P.sessions=Object.assign({},x.sessions,P.sessions||{});
     state.plan=LP.mergePlan(state.plan,P);
   }
+  if(x.data)LL.applyData(state,x.data);
   if(x.exercises)c.exercises=Object.assign({},c.exercises||{},x.exercises);
   Object.keys(x.days||{}).forEach(d=>{state.days[d]=state.days[d]||{};state.days[d].plan=x.days[d];});
   if(x.normal)c.normal=x.normal;
@@ -759,7 +776,7 @@ const ACT={
  clCheck:()=>{const v=($('#cl-imp')||{}).value||'';const r=clParse(v);if(r.err){ui.clErr=r.err;ui.clPrev=null;}else{ui.clErr='';ui.clPrev=r;}render();},
  clCancel:()=>{ui.clPrev=null;ui.clErr='';render();},
  clApply:()=>{if(!ui.clPrev)return;clApply(ui.clPrev);ui.clPrev=null;save();render();toast('Plan updated from Claude');},
- clReset:()=>{if(!arm('clReset'))return;const c=state.custom||{};state.custom={log:[{date:T(),summary:'Back to the built-in plan'}].concat(c.log||[]).slice(0,8)};state.planPrev=state.plan;state.plan=LP.defaultPlan();delete state.plan.auto;applyCustom();save();render();toast('Built-in plan restored');},
+ clReset:()=>{if(!arm('clReset'))return;const c=state.custom||{};state.custom={log:[{date:T(),summary:'Back to the built-in plan'}].concat(c.log||[]).slice(0,8)};state.planPrev=state.plan;state.plan=LP.defaultPlan();delete state.plan.auto;state.plan.templates=JSON.parse(JSON.stringify((state.planPrev&&state.planPrev.templates)||{}));Object.keys(state.plan.templates).forEach(k=>{const s0=((state.planPrev||{}).sessions||{})[k];if(s0)state.plan.sessions[k]=JSON.parse(JSON.stringify(s0));});applyCustom();save();render();toast('Built-in plan restored');},
  doUpdate:()=>{const f=ui.upd;ui.upd=null;if(f)f();},
  copy:t=>copyText(t.dataset.target),
  bopen:t=>{ui.bopen=ui.bopen===t.dataset.id?null:t.dataset.id;render();},

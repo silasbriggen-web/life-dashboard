@@ -173,6 +173,7 @@ function migrateState(st){
   if(!q.sessions||typeof q.sessions!=='object')q.sessions={};
   if(!Array.isArray(q.phases))q.phases=[];
   if(!q.tests||typeof q.tests!=='object')q.tests={};
+  if(!q.templates||typeof q.templates!=='object'||Array.isArray(q.templates))q.templates={}; /* strength templates (js/lift.js) */
   if(!valid7(q.week))q.week=DEFAULT.week.slice();
   return st;
 }
@@ -230,6 +231,7 @@ function mergePlan(cur,x){
     Object.keys(cur.sessions).forEach(k=>{if(!(x.sessions&&x.sessions[k]))base.sessions[k]=cur.sessions[k];});
   }
   base.sessions=Object.assign({},base.sessions||{},cp(x.sessions||{}));
+  if(x.replace&&cur.templates)base.templates=cp(cur.templates); /* strength templates are never dropped by a plan replace */
   if(x.week)base.week=x.week.slice();
   if(x.phases&&x.phases.length){
     const keep=(base.phases||[]).filter(p=>!x.phases.some(q=>q.from===p.from));
