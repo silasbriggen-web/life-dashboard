@@ -108,10 +108,12 @@ try{
   // Claude import keeps the user's data
   LD.ui.tab='more';LD.render();
   const n0={s:st.sessions.length,b:st.bench.k5.length,w:Object.keys(st.weights).length};
-  el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"New block","plan":{"sessions":{"TEMPO":{"t":"Tempo run","k":"c","min":40,"tags":["hard"]}},"phases":[{"from":"2027-01-04","to":"2027-01-31","name":"Build 1","week":["A","TEMPO","B","RUN_E","C","RIDE","REST"]}],"tests":{"2027-01-30":{"t":"5 km test","k":"c","tests":["k5"]}}}}\n```';
+  el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"New block","plan":{"sessions":{"TEMPO":{"t":"Tempo run","k":"c","min":40,"tags":["hard"]},"FLEXB":{"t":"Flex block (Flex-Block)","k":"c","opt":1}},"phases":[{"from":"2027-01-04","to":"2027-01-31","name":"Build 1","week":["A","TEMPO","B","RUN_E","C","RIDE","REST"],"pm":["","RUN_E","","","","",""]}],"tests":{"2027-01-30":{"t":"5 km test","k":"c","tests":["k5"]}}}}\n```';
   go('clCheck');
   ok(/New session: Tempo run/.test(strip(view())),'import preview in plain words');
   ok(/Mon Strength A · Tue Tempo run/.test(strip(view())),'phase week with names, not codes');
+  ok(/evenings: Tue Easy run/.test(strip(view())),'phase preview shows the evening sessions');
+  ok(/New session: Flex block/.test(strip(view()))&&!/Flex-Block/.test(strip(view())),'names without the doubled translation');
   go('clApply');
   ok(LD.planFor('2027-01-05').id==='TEMPO','imported phase applies');
   ok(st.sessions.length===n0.s&&st.bench.k5.length===n0.b&&Object.keys(st.weights).length===n0.w,'import keeps sessions, tests and weights');

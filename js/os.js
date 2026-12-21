@@ -615,7 +615,7 @@ function blockSpan(t){
   end=LD.add(LD.monday(end),6);
   return {from:from,to:end,span:LD.diff(from,end)+1};
 }
-const segCls=n=>/deload|travel|trip/i.test(n)?'deload':/test/i.test(n)?'tests':/rest|off|before|prep|break/i.test(n)?'rest':'build';
+const segCls=n=>/deload|travel|trip/i.test(n)?'deload':/test/i.test(n)?'tests':/before|prep/i.test(n)?'pre':/rest|off|break/i.test(n)?'rest':'build';
 function blockHtml(t){
   const B=blockSpan(t),from=B.from,to=B.to,span=B.span,plan=LD.state.plan||{};
   const seg=[];
@@ -656,9 +656,10 @@ function plan(){
       +(d>=t?'<button class="os-link os-dedit" data-a="osSheet" data-t="adjust" data-d="'+d+'" aria-label="Change '+DAYN[dw(d)]+'">Change</button>':'')+'</span>'
       +(logged.length?'<span class="os-ok">✓'+(sls[0]&&sls[0].log?'':' '+logged.map(z=>sessMin(z)+' min').join(' + '))+'</span>':any?'<span class="os-ok">✓ done</span>':x.skip?'<span class="os-miss">skipped</span>':d<t&&work?'<span class="os-miss">not logged</span>':'<span></span>')+'</div>';
   });
-  w+='</div>'+(undoBtn(m)?'<div class="os-undo">'+undoBtn(m)+'</div>':'');
+  /* Week stats sits under the days, so the header keeps one line on 390 px (title + ‹ This week ›) */
+  w+='</div><div class="os-undo">'+undoBtn(m)+'<button class="os-link" '+goD('week',null,m)+'>Week stats →</button></div>';
   const nav='<span class="os-wnav"><button class="ib" data-a="osWeekPrev" aria-label="Previous week">‹</button>'+(m!==LD.monday(t)?'<button class="ib t" data-a="osWeekNow">This week</button>':'')+'<button class="ib" data-a="osWeekNext" aria-label="Next week">›</button></span>';
-  h+=sec(m===LD.monday(t)?'This week':'Week '+isoWeek(m),w,'<span class="os-wnav"><button class="os-link" '+goD('week',null,m)+'>Week stats →</button>'+nav.replace('<span class="os-wnav">',''),'os-flat');
+  h+=sec(m===LD.monday(t)?'This week':'Week '+isoWeek(m),w,nav,'os-flat');
   h+=sec('Week focus',weekFrame(m)+(window.LDPlan.hasAB(st.plan,m)?'<div class="os-undo"><button class="os-link" data-a="osAB" data-d="'+m+'">Week '+window.LDPlan.abOf(st.plan,m)+' · switch to '+(window.LDPlan.abOf(st.plan,m)==='A'?'B':'A')+'</button></div>':''));
   // tests: date, countdown and the last result
   let tl='';

@@ -500,5 +500,11 @@ test('32 greeting follows the time of day', () => {
   eq(P.greeting('06:30'), 'Good morning.'); eq(P.greeting('13:00'), 'Good afternoon.'); eq(P.greeting('21:30'), 'Good evening.');
 });
 
+test('33 shortTitle drops a trailing translation, keeps numbers (QA 2 #19)', () => {
+  eq(P.shortTitle('Flex block (Flex-Block)'), 'Flex block');
+  eq(P.shortTitle('Run intervals (5 × 3 min)'), 'Run intervals (5 × 3 min)');
+  eq(P.shortTitle('Upper body A'), 'Upper body A'); eq(P.shortTitle(''), ''); eq(P.shortTitle('(x)'), '(x)');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

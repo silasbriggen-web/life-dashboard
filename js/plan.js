@@ -61,6 +61,10 @@ function sport(id,s){
   return run?'run':bike?'bike':'other';
 }
 
+/* the name shown in lists: «Flex block (Flex-Block)» → «Flex block». Only a trailing bracket without digits goes
+   (a translation or a note); «Run intervals (5 × 3 min)» keeps its numbers. The full title stays in the data. */
+function shortTitle(t){const s=String(t==null?'':t),m=s.match(/^(.*\S)\s*\(([^()\d]+)\)\s*$/);return m?m[1]:s;}
+
 /* all session templates: the default ones, overlaid by the plan's own */
 function sessionsOf(plan){
   const out={},own=(plan&&plan.sessions)||{};
@@ -539,7 +543,7 @@ function rebalanceWeek(week,change,rules){
 const API={
   DEFAULT:DEFAULT,LEGACY:LEGACY,TAGS:TAGS,
   add:add,dow:dow,monday:monday,
-  defaultPlan:defaultPlan,inferTags:inferTags,tagsOf:tagsOf,sport:sport,sessionsOf:sessionsOf,
+  defaultPlan:defaultPlan,shortTitle:shortTitle,inferTags:inferTags,tagsOf:tagsOf,sport:sport,sessionsOf:sessionsOf,
   phaseAt:phaseAt,weekFor:weekFor,abOf:abOf,hasAB:hasAB,isoWeek:isoWeek,pmFor:pmFor,pmOf:pmOf,changePm:changePm,nowSlot:nowSlot,greeting:greeting,isOpt:isOpt,testOn:testOn,restId:restId,planAuto:planAuto,planFor:planFor,
   hasHistory:hasHistory,legacyPlan:legacyPlan,migrateState:migrateState,
   parsePlan:parsePlan,mergePlan:mergePlan,easyOf:easyOf,rebalanceWeek:rebalanceWeek

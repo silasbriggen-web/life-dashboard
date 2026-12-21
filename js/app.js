@@ -64,7 +64,7 @@ const BM=[
  {id:'row10',n:'Cable row 10RM',u:'kg',reps:10},
  {id:'pullups',n:'Pull-ups max',u:'reps'},
  {id:'pushups',n:'Push-ups max',u:'reps'},
- {id:'plank',n:'Plank',u:'sec'},
+ {id:'plank',n:'Plank',u:'m:ss',time:1}, /* stored in seconds like the 5 km time, shown as 5:00 */
  {id:'sj',n:'Standing jump',u:'cm'},
  {id:'ftp',n:'Zwift FTP',u:'W'},
  {id:'k5',n:'5 km time',u:'m:ss',time:1,low:1},
@@ -456,7 +456,7 @@ function setupHtml(){
   if(window.LDSync)h+=window.LDSync.html();
   if(window.LDPush)h+=window.LDPush.html();
   if(window.LDGarmin)h+=window.LDGarmin.setupHtml()+window.LDGarmin.scaleHtml();
-  h+='<section class="card"><div class="lab">Backup</div><p class="muted">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p><div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
+  h+='<section class="card"><div class="lab">Backup</div><p class="muted sm">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p><div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
   if(ui.bk)h+='<textarea id="bk" class="in full" readonly>'+esc(ui.bk)+'</textarea><div class="btns"><button class="btn ghost" data-a="copy" data-target="bk">Copy backup text</button></div>';
   h+='<div class="lab" style="margin-top:16px">Restore</div><p class="muted sm">Paste the backup text, or choose the backup file. This replaces what is on this device.</p><textarea id="imp" class="in" placeholder="Paste backup text here"></textarea><div class="btns"><button class="btn ghost" data-a="importText">Restore from text</button><label class="btn ghost filebtn">Choose backup file<input type="file" id="impf" accept=".json,application/json" data-chg="importFile"></label></div>';
   h+='<div class="btns" style="margin-top:16px"><button class="btn warn" data-a="reset">'+(ui.armed==='reset'?'Tap again to erase everything':'Reset all data')+'</button></div></section>';
@@ -464,7 +464,7 @@ function setupHtml(){
 }
 
 const PNAME={A:'Strength A',B:'Strength B',C:'Strength C',FB:'Football',MATCH:'Match day',RIDE:'Long ride',RUN_E:'Easy run',RUN_I:'Run intervals',ZW_SS:'Zwift session',DELOAD:'Travel week',REST:'Rest day',PREP:'Prep day',TRIP:'Before the start','T2026-11-07':'Easy ride','T2026-11-08':'Easy run','T2026-11-09':'Test day 1','T2026-11-10':'Football','T2026-11-11':'Test day 2','T2026-11-12':'Football','T2026-11-13':'Test day 3','T2026-11-14':'Match or rest','T2026-11-15':'5 km test'};
-const planName=p=>PNAME[p.id]||p.t;
+const planName=p=>PNAME[p.id]||LP.shortTitle(p.t);
 
 /* strength: e1RM, PR, warm-ups, curves */
 function e1Entries(exId){
@@ -662,13 +662,15 @@ function clDiff(x){
     const cur=state.plan||{};
     if(P.replace)L.push('Replaces the whole plan (rhythm, phases, test days). Your logged sessions stay.');
     /* plain names: the new title if the block brings the session, else the current one */
-    const nm=k=>{const s=(P.sessions||{})[k]||PT[k];return s?(PNAME[k]||s.t):k;};
+    const nm=k=>{const s=(P.sessions||{})[k]||PT[k];return s?(PNAME[k]||LP.shortTitle(s.t)):k;};
     const wk=w=>w.map((k,i)=>DAY[i]+' '+nm(k)).join(' · ');
+    /* evening sessions (pm / pmB): only the days that have one */
+    const ev=a=>Array.isArray(a)?a.map((k,i)=>k?DAY[i]+' '+nm(k):null).filter(Boolean).join(' · '):'';
     Object.keys(P.sessions||{}).forEach(k=>{const n=P.sessions[k],o=(cur.sessions||{})[k];
       if(o&&o.t===n.t&&(o.d||'')===(n.d||''))return; /* same as before: no line */
-      L.push((o?'Changed session: ':'New session: ')+n.t+(o&&o.t!==n.t?' (was '+o.t+')':'')+(o&&o.d!==n.d&&n.d?' – '+n.d:''));});
+      L.push((o?'Changed session: ':'New session: ')+LP.shortTitle(n.t)+(o&&LP.shortTitle(o.t)!==LP.shortTitle(n.t)?' (was '+LP.shortTitle(o.t)+')':'')+(o&&o.d!==n.d&&n.d?' – '+n.d:''));});
     if(P.week){const old=LP.weekFor({week:cur.week},'2000-01-03'),d=[];P.week.forEach((k,i)=>{if(k!==old[i])d.push(DAY[i]+' '+nm(old[i])+' → '+nm(k));});L.push('Base week: '+(d.length?d.join(', '):'no change'));}
-    (P.phases||[]).forEach(p=>{const was=(cur.phases||[]).some(q=>q.from===p.from);L.push((was?'Phase changed ':'New phase ')+(p.name?'«'+p.name+'» ':'')+fmtS(p.from)+(p.to?' – '+fmtS(p.to):' on')+(p.weekB?' · week A: ':': ')+wk(p.week)+(p.weekB?' · week B: '+wk(p.weekB):''));});
+    (P.phases||[]).forEach(p=>{const was=(cur.phases||[]).some(q=>q.from===p.from);L.push((was?'Phase changed ':'New phase ')+(p.name?'«'+p.name+'» ':'')+fmtS(p.from)+(p.to?' – '+fmtS(p.to):' on')+(p.weekB?' · week A: ':': ')+wk(p.week)+(ev(p.pm)?' · evenings'+(p.pmB?' A':'')+': '+ev(p.pm):'')+(p.weekB?' · week B: '+wk(p.weekB):'')+(ev(p.pmB)?' · evenings B: '+ev(p.pmB):''));});
     Object.keys(P.tests||{}).sort().forEach(d=>L.push(P.tests[d]?'Test day '+fmtD(d)+': '+P.tests[d].t:'Test day '+fmtD(d)+' removed'));
   }
   Object.keys(x.days||{}).forEach(d=>L.push(fmtD(d)+': '+(planFor(d).id||'')+' → '+x.days[d]));
