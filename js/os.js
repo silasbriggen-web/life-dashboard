@@ -45,15 +45,16 @@ function morning(t){
   for(const d of [t,LD.add(t,-1)]){const x=r[d];if(x&&(num(x.hrv)!=null||num(x.rhr)!=null))return {d:d,x:x};}
   return null;
 }
-function ampelFor(x){
-  const rhr=num(x.rhr),hrv=num(x.hrv),sc=num(x.sleep_score);
-  if(rhr==null||hrv==null)return null;
-  const N=normalRange();
-  if(!N)return null;
-  // red: resting HR 4+ above the top of normal, HRV 14+ below the bottom of normal, or a very poor night
-  if(rhr>=N.rhr[1]+4||hrv<N.hrv[0]-14||(sc!=null&&sc<50))return 'red';
-  if(rhr<=N.rhr[1]&&hrv>=N.hrv[0]&&(sc==null||sc>=70))return 'green';
+/* same base as the readiness: the 60-day baseline and its spread (SD); no verdict under 14 days of data */
+function ampelCalc(rhr,hrv,sc,hb,rb){
+  if(rhr==null||hrv==null||hb.m==null||rb.m==null||!hb.s||!rb.s||hb.n<14||rb.n<14)return null;
+  if(hrv<hb.m-1.5*hb.s||rhr>rb.m+1.5*rb.s||(sc!=null&&sc<50))return 'red';
+  if(hrv>=hb.m&&rhr<=rb.m+.5*rb.s&&(sc==null||sc>=70))return 'green';
   return 'yellow';
+}
+function ampelFor(x,t){
+  t=t||LD.T();
+  return ampelCalc(num(x.rhr),num(x.hrv),num(x.sleep_score),baseline('hrv',t),baseline('rhr',t));
 }
 function readiness(m,t){
   if(!m)return null;
@@ -195,7 +196,7 @@ function today(){
   const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
   const B=window.LDBrief,p=LD.planFor(t),ty=typeOf(p),tests=nextTests(t,1);
   const mon=LD.monday(t),wk=weekMinutes(mon),tot=wk.reduce((s,i)=>s+i.v,0);
-  const planned=LD.weekDays(mon).reduce((s,d)=>{const q=LD.planFor(d);return s+(q.k==='r'?0:q.k==='s'?50:45);},0);
+  const planned=LD.weekDays(mon).reduce((s,d)=>{const q=LD.planFor(d);return s+planMins(q);},0);
   let h=hero(longDate(t)+' · Week '+isoWeek(t),
     a?ADVICE[a][0]:rd?'Readiness is '+rd.v+'.':'Good morning.',
     a?'':rd?'Your normal ranges show up after 14 days of data.':'No recovery data yet.',
@@ -608,7 +609,7 @@ function prog(){
     if(hNow>=hOld&&rNow<=rOld){title='Your body is adapting.';dim='HRV up, resting HR down.';}
     else if(hNow<hOld-3&&rNow>rOld+1){title='Recovery is lagging.';dim='HRV down, resting HR up.';}
     else dim='HRV and resting HR in range.';
-  }else{title='Waiting for watch data.';dim='Connect intervals.icu in Settings.';}
+  }else{title='Waiting for watch data.';dim='No watch data yet. It arrives automatically via intervals.icu.';}
   const RD=[];for(let i=27;i>=0;i--){const d=LD.add(t,-i),rx=r[d];const q=rx&&num(rx.hrv)!=null?readiness({d:d,x:rx},d):null;RD.push({d:d,v:q?q.v:null});}
   const vo2=(LD.state.bench.vo2||[]).slice(-12).map(e=>({d:e.date,v:e.v}));
   let h=hero('Progress',title,dim,[],null);
@@ -707,7 +708,7 @@ function readinessDetail(){
   let h=back+hero('Today · Readiness',rd?rd.v+' of 100.':'No data yet.',a?ADVICE[a][0]:'',a?[ADVICE[a][1]]:[],rangeSeg());
   h+=sec('Contributors',c?P(c):empty('Waiting for watch data.'));
   h+=sec('Readiness · '+R+' days',P(lineSvg([{pts:RD}],{label:'Readiness',band:[45,55],h:180,w:640,connect:1})));
-  h+='<p class="os-note os-foot2">Readiness starts at 50, your normal day. HRV above your 60-day baseline and resting HR below it add points; short sleep, a low sleep score and both of them below normal take points away.'+(normalRange()?' Green from resting HR ≤ '+normalRange().rhr[1]+' and HRV ≥ '+normalRange().hrv[0]+(normalRange().auto?' (from your last 60 days)':'')+'.':'')+'</p>';
+  h+='<p class="os-note os-foot2">Readiness starts at 50, your normal day. HRV above your 60-day baseline and resting HR below it add points; short sleep, a low sleep score and both of them below normal take points away.'+' The traffic light uses the same baseline: green when HRV is at or above it and resting HR at most half a spread above it; red when HRV is 1.5 spreads below, resting HR 1.5 above, or sleep score under 50. It needs 14 days of data.'+'</p>';
   return h;
 }
 function sleepDetail(){
@@ -725,7 +726,7 @@ function sleepDetail(){
 function weekDetail(mon){
   const t=LD.T(),days=LD.weekDays(mon),r=rows();
   let list='',tot=0,load=0,plan=0;const mix={};
-  days.forEach(d=>{const p=LD.planFor(d),ty=typeOf(p),ds=done(d,d),mins=ds.reduce((a,z)=>a+sessMin(z),0);tot+=mins;plan+=p.k==='r'?0:p.k==='s'?50:45;
+  days.forEach(d=>{const p=LD.planFor(d),ty=typeOf(p),ds=done(d,d),mins=ds.reduce((a,z)=>a+sessMin(z),0);tot+=mins;plan+=planMins(p);
     ds.forEach(z=>{const k=kindOf(z);mix[k]=(mix[k]||0)+sessMin(z);});
     ((r[d]||{}).activities||[]).forEach(a=>{if(a.load)load+=a.load;});
     list+=row('<span class="os-when">'+DAYN[dw(d)]+' '+pd(d).getDate()+'.</span><span class="os-chip '+ty.c+'">'+ty.t+'</span><span>'+esc(LD.planName(p))+'</span>',ds.length?'✓ '+mins+' min':d<t&&p.k!=='r'?'<em>not logged</em>':'<em>–</em>','',ds.length?'':'os-dim');});
