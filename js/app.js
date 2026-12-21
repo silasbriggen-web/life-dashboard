@@ -181,6 +181,8 @@ function setPath(p,v){
 /* test on that date → latest phase → plan.week (js/plan.js); the day's own choice (days[s].plan) wins */
 const planAuto=s=>LP.planAuto(state.plan,s,PT);
 const planFor=s=>LP.planFor(state.plan,s,state.days[s],PT);
+/* today's strength session that has sets but no Finish yet */
+function activeWorkout(){return state.sessions.find(z=>z.date===T()&&z.type!=='cardio'&&EX[z.type]&&!z.end&&sessHasData(z))||null;}
 function sessHasData(z){
   if(z.type==='cardio')return true;
   return Object.keys(z.sets||{}).some(k=>(z.sets[k]||[]).some(x=>x&&x.reps!=null));
@@ -205,7 +207,8 @@ function hintFor(ex,last){
   return{up:false,text:'Hold the weight, aim for '+hi+(ex.sec?' s':' reps')+' in every set'};
 }
 function setsTxt(ex,sets){
-  return (sets||[]).filter(x=>x&&x.reps!=null).map(x=>ex.sec?x.reps+'s':((x.kg!=null?x.kg:0)+'×'+x.reps)).join(', ');
+  const kgT=kg=>ex.bw?(kg?'BW+'+kg:'BW'):(kg!=null?kg:0);
+  return (sets||[]).filter(x=>x&&x.reps!=null).map(x=>ex.sec?x.reps+'s':(kgT(x.kg)+'×'+x.reps)).join(', ');
 }
 
 /* the exercises of a template, plus ones a logged session has data for that the template does not list (any more) */
@@ -330,8 +333,10 @@ function strengthHtml(tm,s){
   if(tpl.note)h+='<p class="sm muted">'+esc(tpl.note)+'</p>';
   list.forEach((ex,k)=>{
     const cur=(sess&&sess.sets[ex.id])||[],lastS=lastSetsFor(ex.id,tm,s),lastTxt=setsTxt(ex,lastS),hn=last&&last.sets[ex.id]?hintFor(ex,last):null;
-    h+='<div class="ex'+(ex.opt?' opt':'')+'"><div class="exh"><span><b>'+esc(ex.n)+'</b>'+(ex.opt?'<span class="optb">Optional</span>':'')+(ex.g?'<span class="optb ss">Superset</span>':'')+'<span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></span>'
-      +'<span class="muted sm">'+esc(ex.s+' × '+ex.r[0]+'–'+ex.r[1]+(ex.sec?' s':'')+' · rest '+ex.rest)+'</span></div>';
+    const grp=ex.g?list.filter(e=>e.g===ex.g):[],gi=grp.indexOf(ex),ssTag=ex.g?String.fromCharCode(65+list.filter((e,j)=>j<k&&e.g&&e.g!==ex.g&&list.findIndex(f=>f.g===e.g)===j).length)+(gi+1):'';
+    h+='<div class="ex'+(ex.opt?' opt':'')+(ex.g?' ss'+(gi===0?' ss-first':'')+(gi===grp.length-1?' ss-last':''):'')+'"><div class="exh"><span><b>'+esc(ex.n)+'</b>'+(ex.opt?'<span class="optb">Optional</span>':'')+'<span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></span>'
+      +'<span class="muted sm">'+esc(ex.s+' × '+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1])+(ex.sec?' s':'')+' · rest '+ex.rest)+'</span></div>';
+    if(grp.length>1)h+='<div class="ssn"><span class="optb ss">'+esc(ssTag)+'</span>'+esc(gi===grp.length-1?'Superset with '+grp.filter(e=>e!==ex).map(e=>e.n).join(', ')+' · rest after this one':'Superset: go straight to '+grp[gi+1].n+', no rest')+'</div>';
     if(ex.note)h+='<div class="sm muted" style="margin-top:4px">'+esc(ex.note)+'</div>';
     h+='<div class="exm"><span>'+(lastTxt?'Last: '+esc(lastTxt):'No previous session')+'</span>'+(ex.sec?'':'<label>Target <input class="in" inputmode="decimal" placeholder="kg" data-bind="targets|'+esc(ex.id)+'" data-t="n" value="'+esc(state.targets[ex.id]!=null?state.targets[ex.id]:'')+'"></label>')+'</div>';
     if(hn)h+='<div class="exm" style="margin-top:4px"><span class="sm '+(hn.up?'hint':'hint hold')+'">'+esc(hn.text)+'</span></div>';
@@ -362,7 +367,7 @@ function histHtml(){
   return '<section class="card"><div class="lab">Recent sessions</div>'+all.map(z=>{
     let txt;
     if(z.type==='cardio')txt=z.kind+' · '+(z.min||'?')+' min'+(z.dist?' · '+z.dist+' km':'');
-    else{const n=exOf(z.type,z).filter(ex=>setsTxt(ex,z.sets[ex.id])).length;txt='Strength '+z.type+' · '+n+' exercises';}
+    else{const n=exOf(z.type,z).filter(ex=>setsTxt(ex,z.sets[ex.id])).length;txt=(PT[z.type]?planName(PT[z.type]):TNAME[z.type]||'Strength')+' · '+n+' exercise'+(n===1?'':'s');}
     return '<div class="hist"><span><b>'+fmtD(z.date)+'</b> · '+esc(txt)+'</span>'+armBtn('sess'+z.id,'delSess','data-id="'+esc(z.id)+'"')+'</div>';
   }).join('')+'</section>';
 }
@@ -453,7 +458,7 @@ function setupHtml(){
   if(window.LDGarmin)h+=window.LDGarmin.setupHtml()+window.LDGarmin.scaleHtml();
   h+='<section class="card"><div class="lab">Backup</div><p class="muted">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p><div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
   if(ui.bk)h+='<textarea id="bk" class="in full" readonly>'+esc(ui.bk)+'</textarea><div class="btns"><button class="btn ghost" data-a="copy" data-target="bk">Copy backup text</button></div>';
-  h+='<div class="lab" style="margin-top:16px">Restore</div><p class="muted sm">Paste the backup text, or choose the backup file. This replaces what is on this device.</p><textarea id="imp" class="in" placeholder="Paste backup text here"></textarea><div class="btns"><button class="btn ghost" data-a="importText">Restore from text</button><input type="file" id="impf" accept=".json,application/json" data-chg="importFile" style="max-width:100%"></div>';
+  h+='<div class="lab" style="margin-top:16px">Restore</div><p class="muted sm">Paste the backup text, or choose the backup file. This replaces what is on this device.</p><textarea id="imp" class="in" placeholder="Paste backup text here"></textarea><div class="btns"><button class="btn ghost" data-a="importText">Restore from text</button><label class="btn ghost filebtn">Choose backup file<input type="file" id="impf" accept=".json,application/json" data-chg="importFile"></label></div>';
   h+='<div class="btns" style="margin-top:16px"><button class="btn warn" data-a="reset">'+(ui.armed==='reset'?'Tap again to erase everything':'Reset all data')+'</button></div></section>';
   return h;
 }
@@ -785,20 +790,27 @@ async function copyText(id){
 const rest={end:0,iv:null,ac:null,hide:null};
 function restSec(ex){const m=String(ex.rest||'').match(/(\d+)(?:\s*[–-]\s*(\d+))?\s*(min|s)/);if(!m)return 90;const a=+m[1],b=m[2]?+m[2]:a;return Math.round((a+b)/2*(m[3]==='min'?60:1));}
 function restEl(){let e=$('#rest');if(!e){e=document.createElement('div');e.id='rest';e.className='rest';e.setAttribute('role','timer');document.body.appendChild(e);}return e;}
-function restStart(sec){
-  rest.end=Date.now()+sec*1000;clearTimeout(rest.hide);
+function restStart(sec,next){
+  rest.end=Date.now()+sec*1000;clearTimeout(rest.hide);rest.next=next||'';
   try{const AC=window.AudioContext||window.webkitAudioContext;if(AC){rest.ac=rest.ac||new AC();if(rest.ac.state==='suspended')rest.ac.resume();}}catch(x){}
   const e=restEl();
-  e.innerHTML='<span class="rl">Rest</span><b id="restT"></b><button class="ib t" data-a="restAdd" data-d="-15">−15 s</button><button class="ib t" data-a="restAdd" data-d="30">+30 s</button><button class="ib" data-a="restStop" aria-label="Stop the timer">×</button>';
+  e.innerHTML='<span class="rt"><span class="rl">Rest</span><b id="restT"></b>'+(next?'<small>'+esc(next)+'</small>':'')+'</span><button class="ib t" data-a="restAdd" data-d="-15" aria-label="15 seconds less">−15</button><button class="ib t" data-a="restAdd" data-d="30" aria-label="30 seconds more">+30</button><button class="ib" data-a="restStop" aria-label="Stop the timer">×</button>';
   e.className='rest show';
   clearInterval(rest.iv);rest.iv=setInterval(restTick,250);restTick();
+}
+/* a short note in the same bar (superset: go straight on), hides by itself */
+function restNote(txt){
+  clearInterval(rest.iv);clearTimeout(rest.hide);rest.iv=null;rest.end=0;
+  const e=restEl();e.className='rest show note';
+  e.innerHTML='<span class="rt"><b>'+esc(txt)+'</b></span><button class="ib" data-a="restStop" aria-label="Close">×</button>';
+  rest.hide=setTimeout(()=>ACT.restStop(),6000);
 }
 function restTick(){
   const left=Math.ceil((rest.end-Date.now())/1000),el=$('#restT');
   if(left>0){if(el)el.textContent=fmtT(left);return;}
   clearInterval(rest.iv);rest.iv=null;
   const e=restEl();e.className='rest show done';
-  e.innerHTML='<b>Rest over · next set</b><button class="ib t" data-a="restStop">OK</button>';
+  e.innerHTML='<span class="rt"><b>Rest over</b>'+(rest.next?'<small>'+esc(rest.next)+'</small>':'')+'</span><button class="ib t" data-a="restStop">OK</button>';
   beep();try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(x){}
   rest.hide=setTimeout(()=>ACT.restStop(),8000);
 }
@@ -838,8 +850,13 @@ const ACT={
    if(!z.start)z.start=Date.now();
    save();
    const list=liveList(tm,z),k=list.findIndex(e=>e.id===id);
-   if(k<0||LL.isGroupLast(list,k))restStart(restSec(ex));
-   else{const nx=list.slice(k+1).find(e=>e.g===list[k].g);toast('Superset · next: '+(nx?nx.n:''));}
+   /* what comes next: the next set of this exercise (or of the superset), else the next exercise */
+   const left=e=>(z.sets[e.id]||[]).filter(x=>x&&x.reps!=null).length<e.s;
+   const grp=k>=0&&list[k].g?list.filter(e=>e.g===list[k].g):[];
+   if(k<0||LL.isGroupLast(list,k)){
+     const nx=grp.length?(grp.find(left)||list.slice(k+1).find(e=>!e.g||e.g!==list[k].g)):left(ex)?ex:list.slice(k+1).find(left);
+     restStart(restSec(ex),nx?'Next: '+nx.n:'Last set done');
+   }else{const nx=list.slice(k+1).find(e=>e.g===list[k].g);restNote('Superset · now '+(nx?nx.n:'the next exercise')+', no rest');}
    render();
  },
  swapOpen:t=>{ui.swapFor=ui.swapFor===t.dataset.ex?null:t.dataset.ex;render();},
@@ -852,13 +869,18 @@ const ACT={
    const z=state.sessions.find(q=>q.date===ui.date&&q.type===ui.stm);
    if(!z||!sessHasData(z)){toast('Log at least one set first');return;}
    z.end=Date.now();if(z.start)z.min=Math.max(1,Math.round((z.end-z.start)/60000));
+   ACT.restStop(); /* the timer must not cover the summary */
    ui.sum=ui.date+'|'+ui.stm;save();render();window.scrollTo(0,0);
  },
  sumDone:()=>{ui.sum=null;ui.tab='today';ui.date=T();ui.armed=null;render(false);window.scrollTo(0,0);},
  sumBack:()=>{ui.sum=null;render();},
  nav:t=>{
    const n=NAV_PHONE.find(x=>x.id===t.dataset.id);if(!n)return;
-   ui.tab=n.tab;ui.osD=null;if(n.tab==='train'){ui.date=T();ui.tmode='day';}
+   ui.tab=n.tab;ui.osD=null;
+   if(n.tab==='train'){ /* a running workout stays open until Finish */
+     const run=activeWorkout(),p=planFor(T());ui.date=T();
+     ui.tmode=run&&!(p.k==='s'&&p.tm===run.type)?run.type:'day';
+   }
    ui.armed=null;render(false);window.scrollTo(0,0);
  },
  dprev:()=>{ui.date=add(ui.date,-1);render();},
@@ -991,7 +1013,7 @@ window.LD={
   save:save,saveLocal:saveLocal,queueSave:queueSave,hooks:hooks,ACT:ACT,ui:ui,
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
-  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},planSel:planSel,e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
+  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},planSel:planSel,e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
