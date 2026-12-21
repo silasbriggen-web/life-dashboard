@@ -78,7 +78,24 @@ function phaseAt(plan,s){
   ((plan&&plan.phases)||[]).filter(p=>p&&valid7(p.week)&&(!p.from||p.from<=s)&&(!p.to||s<=p.to)).slice().sort(byFrom).forEach(p=>{w=p;});
   return w;
 }
-function weekFor(plan,s){const ph=phaseAt(plan,s);return ph?ph.week.slice():valid7(plan&&plan.week)?plan.week.slice():DEFAULT.week.slice();}
+/* week A / B: with plan.weekB (or a phase's weekB) the weeks alternate. Default: odd ISO week = A. plan.ab[mondayDate]='A'|'B' overrides one week (the switch in the plan). */
+function isoWeek(s){const d=pd(s);d.setDate(d.getDate()+3-dow(s));const w1=new Date(d.getFullYear(),0,4);return 1+Math.round(((d-w1)/864e5-3+((w1.getDay()+6)%7))/7);}
+function abOf(plan,s){const o=plan&&plan.ab&&plan.ab[monday(s)];return o==='A'||o==='B'?o:(isoWeek(monday(s))%2?'A':'B');}
+function hasAB(plan,s){const ph=phaseAt(plan,s);return valid7((ph||plan||{}).weekB);}
+function weekFor(plan,s){
+  const ph=phaseAt(plan,s),src=ph||plan||{};
+  if(ph||valid7(plan&&plan.week))return (abOf(plan,s)==='B'&&valid7(src.weekB)?src.weekB:src.week).slice();
+  return DEFAULT.week.slice();
+}
+/* second (evening) session of a day: pm / pmB = 7 ids, '' = none. A test replaces the day's sessions, so no evening on a test day. */
+const pm7=a=>Array.isArray(a)&&a.length===7&&a.every(x=>typeof x==='string');
+function pmFor(plan,s,S){
+  S=S||sessionsOf(plan);
+  if(testOn(plan,s))return null;
+  const ph=phaseAt(plan,s),src=ph||plan||{},a=abOf(plan,s)==='B'&&pm7(src.pmB)?src.pmB:src.pm,id=pm7(a)?a[dow(s)]:'';
+  return id&&S[id]&&S[id].k!=='r'?S[id]:null;
+}
+const isOpt=(id,S)=>!!(S&&S[id]&&S[id].opt&&S[id].k!=='r');
 function testOn(plan,s){
   const t=plan&&plan.tests&&plan.tests[s];
   if(!t||!t.t)return null;
@@ -192,6 +209,7 @@ function parsePlan(o,known){
       if(isFinite(+v.min)&&+v.min>0)s.min=Math.round(+v.min);
       if(Array.isArray(v.tags))s.tags=v.tags.map(String).filter(t=>TAGS.indexOf(t)>=0);
       if(v.easy)s.easy=key(v.easy);
+      if(v.opt)s.opt=1;
       if(Array.isArray(v.steps))s.steps=v.steps.slice(0,12).map(x=>String(x).slice(0,120)).filter(Boolean);
       out.sessions[id]=s;
     });
@@ -199,13 +217,20 @@ function parsePlan(o,known){
   const ok=id=>!!((known&&known(id))||(out.sessions&&out.sessions[id]));
   const wk=(a,name)=>{if(!Array.isArray(a))return null;const w=a.map(key);if(w.length!==7||!w.every(ok)){warn.push(name+' skipped (needs 7 known session codes)');return null;}return w;};
   if(o.week){const w=wk(o.week,'week');if(w)out.week=w;}
+  const pmk=(a,name)=>{if(!Array.isArray(a))return null;const w=a.map(x=>x?key(x):'');if(w.length!==7||!w.every(x=>!x||ok(x))){warn.push(name+' skipped (needs 7 known session codes or empty)');return null;}return w;};
+  if(o.weekB){const w=wk(o.weekB,'weekB');if(w)out.weekB=w;}
+  ['pm','pmB'].forEach(f=>{if(o[f]){const w=pmk(o[f],f);if(w)out[f]=w;}});
+  if(o.ab&&typeof o.ab==='object'){out.ab={};Object.keys(o.ab).forEach(d=>{if(isDate(d)&&(o.ab[d]==='A'||o.ab[d]==='B'))out.ab[d]=o.ab[d];});}
   if(Array.isArray(o.phases)){
     out.phases=[];
     o.phases.forEach((p,i)=>{
       if(!p||!isDate(p.from)){warn.push('Phase '+(i+1)+' skipped (needs "from")');return;}
       if(p.to!=null&&(!isDate(p.to)||p.to<p.from)){warn.push('Phase '+(i+1)+' skipped (bad "to")');return;}
       const w=wk(p.week,'Phase '+(p.name||i+1));if(!w)return;
-      out.phases.push({from:p.from,to:p.to||null,name:String(p.name||'').slice(0,40),week:w});
+      const ph={from:p.from,to:p.to||null,name:String(p.name||'').slice(0,40),week:w};
+      if(p.weekB){const b=wk(p.weekB,'Phase '+(p.name||i+1)+' weekB');if(b)ph.weekB=b;}
+      ['pm','pmB'].forEach(f=>{if(p[f]){const b=pmk(p[f],'Phase '+(p.name||i+1)+' '+f);if(b)ph[f]=b;}});
+      out.phases.push(ph);
     });
   }
   if(o.tests&&typeof o.tests==='object'){
@@ -233,6 +258,8 @@ function mergePlan(cur,x){
   base.sessions=Object.assign({},base.sessions||{},cp(x.sessions||{}));
   if(x.replace&&cur.templates)base.templates=cp(cur.templates); /* strength templates are never dropped by a plan replace */
   if(x.week)base.week=x.week.slice();
+  ['weekB','pm','pmB'].forEach(f=>{if(x[f])base[f]=x[f].slice();});
+  if(x.ab)base.ab=Object.assign({},base.ab||{},x.ab);
   if(x.phases&&x.phases.length){
     const keep=(base.phases||[]).filter(p=>!x.phases.some(q=>q.from===p.from));
     base.phases=keep.concat(cp(x.phases)).sort(byFrom);
@@ -264,6 +291,7 @@ function rebalanceWeek(week,change,rules){
   const fail=e=>({ok:false,err:e});
   const R=restId(S);
   const isRest=id=>!id||!S[id]||S[id].k==='r';
+  const opt=id=>isOpt(id,S);
   const has=(id,t)=>!isRest(id)&&tagsOf(id,S[id]).indexOf(t)>=0;
   const title=id=>(S[id]&&S[id].t)||id;
   const ch=change||{};
@@ -302,9 +330,9 @@ function rebalanceWeek(week,change,rules){
   const isFree=new Array(n).fill(false);free.forEach(k=>{isFree[k]=true;});
   const items=[];free.forEach(k=>{if(!isRest(work[k]))items.push({id:work[k],o:k});});
   if(disp)items.push({id:disp,o:dfrom,disp:true});
-  const need=Math.min(rules.minRest,ids.filter(isRest).length);
+  const need=Math.min(rules.minRest,ids.filter(x=>isRest(x)||opt(x)).length);
   const place=(it,k)=>it.disp?COST.dispDay*Math.abs(k-it.o):(k===it.o?0:COST.moveBase+COST.moveDay*Math.abs(k-it.o));
-  const drop=it=>S[it.id]&&S[it.id].k==='s'?COST.dropS:COST.dropC;
+  const drop=it=>opt(it.id)?0:S[it.id]&&S[it.id].k==='s'?COST.dropS:COST.dropC; /* optional sessions (Flex, weekend) are the buffer: dropping them is free */
   /* rule breaks count only where the pair of days is new (a deliberate plan stays as it is) and touches a free day */
   const weekCost=a=>{
     let c=0;
@@ -314,13 +342,13 @@ function rebalanceWeek(week,change,rules){
       if(has(a[k],'hard')&&has(a[k+1],'hard'))c+=COST.hardHard;
       if(has(a[k],'legs')&&has(a[k+1],'hard')&&sport(a[k+1],S[a[k+1]])==='run')c+=COST.legsRun;
     }
-    const r=a.filter(isRest).length;if(r<need)c+=COST.noRest*(need-r);
+    const r=a.filter(x=>isRest(x)||opt(x)).length; /* an optional day counts as rest */if(r<need)c+=COST.noRest*(need-r);
     return c;
   };
   const variants=items.map(it=>{const v=[{id:it.id,easy:false}],e=easyOf(it.id,S);if(e)v.push({id:e,easy:true});return v;});
   const cur=work.slice(),used=new Array(items.length).fill(false),asg={};
   let best=null,bestC=Infinity,nodes=0;
-  const minDrop=Math.min(COST.dropS,COST.dropC);
+  const minDrop=items.some(it=>opt(it.id))?0:Math.min(COST.dropS,COST.dropC);
   let left=items.length;
   const rec=(fi,acc)=>{
     /* lower bound: sessions that no longer fit into the days left are dropped */
@@ -380,7 +408,7 @@ const API={
   DEFAULT:DEFAULT,LEGACY:LEGACY,TAGS:TAGS,
   add:add,dow:dow,monday:monday,
   defaultPlan:defaultPlan,inferTags:inferTags,tagsOf:tagsOf,sport:sport,sessionsOf:sessionsOf,
-  phaseAt:phaseAt,weekFor:weekFor,testOn:testOn,restId:restId,planAuto:planAuto,planFor:planFor,
+  phaseAt:phaseAt,weekFor:weekFor,abOf:abOf,hasAB:hasAB,isoWeek:isoWeek,pmFor:pmFor,isOpt:isOpt,testOn:testOn,restId:restId,planAuto:planAuto,planFor:planFor,
   hasHistory:hasHistory,legacyPlan:legacyPlan,migrateState:migrateState,
   parsePlan:parsePlan,mergePlan:mergePlan,easyOf:easyOf,rebalanceWeek:rebalanceWeek
 };

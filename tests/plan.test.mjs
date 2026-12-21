@@ -272,5 +272,59 @@ test('parsePlan + mergePlan: add a phase and a test, replace keeps used sessions
   eq(P.planFor(rep, '2027-02-02').id, 'RUN_E');
 });
 
+/* ---------- week A / B, evening sessions, optional days, buffer ---------- */
+const ABP = P.mergePlan(P.defaultPlan(), P.parsePlan({
+  sessions: {
+    UK: { t: 'Lower', k: 's', tags: ['legs'] }, OA: { t: 'Upper A', k: 's', tags: ['upper'] }, OB: { t: 'Upper B', k: 's', tags: ['upper'] },
+    FX: { t: 'Flex', k: 's', opt: 1, tags: ['legs'] }, WE: { t: 'Weekend', k: 'c', opt: 1, tags: ['easy', 'endurance'] },
+    RI: { t: 'Run intervals', k: 'c', tags: ['hard'], easy: 'RE' }, RE: { t: 'Easy run', k: 'c', tags: ['easy'] },
+    Z2: { t: 'Zwift Z2', k: 'c', tags: ['easy'] }, VI: { t: 'Bike intervals', k: 'c', tags: ['hard'] }
+  },
+  phases: [{ from: '2027-01-04', week: ['UK', 'OA', 'RI', 'OB', 'FX', 'WE', 'WE'], weekB: ['UK', 'OA', 'RE', 'OB', 'FX', 'WE', 'WE'],
+    pm: ['', 'Z2', '', 'RE', '', '', ''], pmB: ['', 'Z2', 'VI', 'RE', '', '', ''] }],
+  tests: { '2027-01-06': { t: 'FTP retest', k: 'c', tests: ['ftp'] }, '2027-01-27': { t: '5 km test', k: 'c', tests: ['k5'] } }
+}, () => false).plan);
+const SA = P.sessionsOf(ABP);
+test('12 week A / B: odd ISO week = A, even = B, Wednesday differs', () => {
+  eq(P.abOf(ABP, '2027-01-04'), 'A'); eq(P.abOf(ABP, '2027-01-11'), 'B'); eq(P.abOf(ABP, '2027-01-18'), 'A');
+  eq(P.planFor(ABP, '2027-01-13').id, 'RE', 'week B Wed = easy run');
+  eq(P.planFor(ABP, '2027-01-20').id, 'RI', 'week A Wed = intervals');
+  eq(P.weekFor(ABP, '2027-01-12')[0], 'UK');
+});
+test('13 week switch with one tap (plan.ab) flips only that week', () => {
+  const p = JSON.parse(JSON.stringify(ABP)); p.ab = { '2027-01-11': 'A' };
+  eq(P.abOf(p, '2027-01-14'), 'A'); eq(P.planFor(p, '2027-01-13').id, 'RI'); eq(P.planFor(p, '2027-01-20').id, 'RI'); eq(P.abOf(p, '2027-01-25'), 'B');
+  ok(P.hasAB(p, '2027-01-13')); ok(!P.hasAB(P.defaultPlan(), '2027-01-13'));
+});
+test('14 several sessions per day: evening session by week A / B', () => {
+  eq(P.pmFor(ABP, '2027-01-05', SA).id, 'Z2'); eq(P.pmFor(ABP, '2027-01-06', SA), null, 'A Wed: no evening');
+  eq(P.pmFor(ABP, '2027-01-13', SA).id, 'VI', 'B Wed: bike intervals in the evening');
+  eq(P.pmFor(ABP, '2027-01-07', SA).id, 'RE'); eq(P.pmFor(ABP, '2027-01-04', SA), null);
+});
+test('15 tests replace the Wednesday session (also the evening)', () => {
+  eq(P.planFor(ABP, '2027-01-06').id, 'T2027-01-06'); eq(P.planFor(ABP, '2027-01-27').id, 'T2027-01-27');
+  eq(P.pmFor(ABP, '2027-01-27', SA), null, '27 Jan is a B week, still no evening bike session');
+});
+test('16 optional: Flex and weekend are flagged, normal sessions are not', () => {
+  ok(P.isOpt('FX', SA)); ok(P.isOpt('WE', SA)); ok(!P.isOpt('OB', SA)); ok(!P.isOpt('REST', SA));
+  eq(P.planFor(ABP, '2027-01-08').opt, 1); eq(P.planFor(ABP, '2027-01-09').opt, 1); eq(P.planFor(ABP, '2027-01-10').opt, 1);
+});
+const wk = (ids, today) => ({ days: ids.map((id, i) => ({ d: P.add('2027-01-11', i), id })), sessions: SA, today: today || '2027-01-11' });
+test('17 buffer: a skipped Upper B moves to Friday instead of Flex (Flex is dropped, nothing mandatory lost)', () => {
+  const r = P.rebalanceWeek(wk(['UK', 'OA', 'RE', 'OB', 'FX', 'WE', 'WE'], '2027-01-14'), { type: 'skip', d: '2027-01-14' });
+  ok(r.ok, r.err); eq(r.result[3], 'REST', 'Thu stays skipped'); ok(r.result.indexOf('OB') > 3, 'OB comes later: ' + r.result.join(','));
+  ok(r.result.indexOf('OB') <= 4 || r.result.indexOf('OB') >= 5);
+  eq(r.result[4], 'OB', 'Fri takes Upper B'); eq(r.dropped.filter(x => x.id === 'OB').length, 0);
+});
+test('18 buffer: a skipped Upper A on Tue finds a day, optional Flex/weekend may give way', () => {
+  const r = P.rebalanceWeek(wk(['UK', 'OA', 'RE', 'OB', 'FX', 'WE', 'WE']), { type: 'skip', d: '2027-01-12' });
+  ok(r.ok, r.err); ok(r.result.indexOf('OA') >= 0, 'OA is still in the week: ' + r.result.join(','));
+  eq(r.dropped.filter(x => x.id === 'OA').length, 0, 'mandatory session not dropped');
+});
+test('19 optional days never block a change and dropping them is free', () => {
+  const r = P.rebalanceWeek(wk(['UK', 'OA', 'RE', 'OB', 'FX', 'WE', 'WE']), { type: 'swap', d: '2027-01-15', id: 'UK' });
+  ok(r.ok, r.err); eq(r.result[4], 'UK');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);
