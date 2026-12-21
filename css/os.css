@@ -72,7 +72,7 @@
 .os-title{font-size:34px;line-height:1.08;font-weight:600;letter-spacing:-.025em;margin:0;color:#fff;text-shadow:0 2px 30px rgba(0,0,0,.3)}
 .os-title span{color:rgba(244,246,250,.5);font-weight:500}
 .os-sub{margin-top:10px;font-size:14px;color:rgba(244,246,250,.75);display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;line-height:1.4}
-.os-sub i{font-style:normal;opacity:.35}
+.os-sub i{font-style:normal;opacity:.35;margin-right:10px}
 .os-sub b{color:#fff}
 .os-act{display:flex;gap:8px;align-items:center;flex:none}
 .os-wnav{display:flex;gap:6px;align-items:center}
@@ -137,6 +137,10 @@
 .os-nowr{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
 .os-nowr>div{min-width:0}.os-nowr b{display:block;font-size:17px;font-weight:600}.os-nowr small{color:var(--muted);font-size:13px}
 .os-nowr .btn{flex:none}
+.os-nowd{margin-top:6px;font-size:13px;color:var(--muted)}
+.os-nowms{margin-top:8px;border-top:1px solid rgba(255,255,255,.1);padding-top:4px}
+.os-nowm{display:flex;align-items:center;gap:4px;font-size:13px;color:rgba(244,246,250,.75)}
+.os-nowm>span{flex:1;min-width:0}
 
 /* ---------- Plan ---------- */
 .os-flat .os-block{padding:4px 0 0}

@@ -177,7 +177,8 @@ function typeOf(p){
 /* ---------- layout pieces: few surfaces, clear hierarchy (Whoop / Oura / Apple Fitness / Hevy) ---------- */
 function hero(kick,title,dim,sub,act){
   return '<header class="os-hero"><div class="os-hl"><div class="os-kick">'+kick+'</div><h1 class="os-title">'+title+(dim?' <span>'+dim+'</span>':'')+'</h1>'
-    +(sub&&sub.length?'<div class="os-sub">'+sub.filter(Boolean).map(x=>'<span>'+x+'</span>').join('<i aria-hidden="true">·</i>')+'</div>':'')+'</div>'
+    /* the separator sits inside the next item, so a wrapped line never starts with a lone «·» */
+    +(sub&&sub.filter(Boolean).length?'<div class="os-sub">'+sub.filter(Boolean).map((x,i)=>'<span>'+(i?'<i aria-hidden="true">·</i>':'')+x+'</span>').join('')+'</div>':'')+'</div>'
     +(act?'<div class="os-act">'+act+'</div>':'')+'</header>';
 }
 const sec=(title,body,right,cls)=>'<section class="os-sec'+(cls?' '+cls:'')+'"><div class="os-sh"><h2 class="os-h2">'+title+'</h2>'+(right||'')+'</div>'+body+'</section>';
@@ -197,18 +198,30 @@ function today(){
   const B=window.LDBrief,p=LD.planFor(t),ty=typeOf(p),tests=nextTests(t,1);
   const mon=LD.monday(t),wk=weekMinutes(mon),tot=wk.reduce((s,i)=>s+i.v,0);
   const WS=weekStats(mon),planned=WS.mins;
-  const sl0=slots(t),restDay=!sl0.some(sl=>sl.p.k!=='r');
+  const sl0=slots(t),restDay=!sl0.some(sl=>sl.p.k!=='r'),P=window.LDPlan,hmNow=String(new Date().toTimeString()).slice(0,5);
   let h=hero(longDate(t)+' · Week '+isoWeek(t),
-    a?ADVICE[a][0]:rd?'Readiness is '+rd.v+'.':'Good morning.',
+    a?ADVICE[a][0]:rd?'Readiness is '+rd.v+'.':P.greeting(hmNow),
     a?'':rd?'Your normal ranges show up after 14 days of data.':'No recovery data yet.',
     [a?(restDay?ADVICE_REST[a]:ADVICE[a][1]):'Wear the watch tonight, then readiness shows up here.',A.out?esc(A.range):null,ci?'Feeling <b>'+ci.feel+'/10</b>':null],null);
   // Now: a running workout first, else the next open session with its one main action, and how fresh the watch data is
-  const nxt=sl0.find(sl=>sl.p.k!=='r'&&!isDone(t,sl)),dn0=p.k==='c'?doneToday(t):null,run=LD.activeWorkout&&LD.activeWorkout();
+  /* by the clock: a morning session that is over (not logged) gives way to the evening one and shows as "not logged" */
+  const NS=P.nowSlot(sl0.map(sl=>({key:sl.key,at:sl.at,mins:planMins(sl.p),done:isDone(t,sl),rest:sl.p.k==='r',sl:sl})),hmNow);
+  const nxt=NS.next&&NS.next.sl,miss=NS.missed.map(x=>x.sl),run=LD.activeWorkout&&LD.activeWorkout();
+  const missHtml=miss.map(sl=>'<span class="os-nowm"><span>'+esc(LD.planName(sl.p))+(sl.at?' · '+esc(sl.at):'')+' · not logged</span>'
+    +(sl.p.k==='s'?'<button class="os-link" data-a="nav" data-id="train">Log</button>':'<button class="os-link" data-a="osDone" data-d="'+t+'" data-k="'+sl.key+'">Done</button>')
+    +'<button class="os-link" data-a="osSheet" data-t="adjust" data-d="'+t+'" data-k="'+(sl.key==='pm'?'pm':'main')+'">Move</button></span>').join('');
+  /* what was done today: logged sessions and watch activities, with name and length */
+  const dnList=done(t,t).filter(z=>!(z.type==='cardio'&&z.gid)).map(z=>(z.type==='cardio'?(z.kind||'Cardio'):LD.PT[z.type]?LD.planName(LD.PT[z.type]):sessTitle(z))+' ✓'+(z.min?' · '+z.min+' min':'')+(z.type!=='cardio'&&!z.watch?' · '+sessMeta(z).split(' · ')[1]:''))
+    .concat(acts(t).map(a=>actName(a)+' ✓ · '+hm(a.min)+(a.km?' · '+LD.r1(a.km)+' km':'')));
   h+='<section class="os-nowb" aria-label="Now"><div class="os-nowl"><span class="os-nowt">Now</span><span class="os-muted">'+(m?'Watch data from '+(m.d===t?'today':esc(LD.fmtD(m.d))):'No watch data yet')+'</span></div>';
   if(run){const ns=Object.keys(run.sets||{}).reduce((s,k)=>s+(run.sets[k]||[]).filter(q=>q&&q.reps!=null).length,0),rl=LD.restLeft?LD.restLeft():0;
     h+='<div class="os-nowr"><div><b>Workout running · '+esc(LD.PT[run.type]?LD.planName(LD.PT[run.type]):(LD.TNAME[run.type]||'Strength'))+'</b><small>'+ns+' set'+(ns===1?'':'s')+' logged'+(rl?' · rest '+LD.fmtT(rl):'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Back to log <span aria-hidden="true">→</span></button></div>';}
-  else if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p);h+='<div class="os-nowr"><div><b>'+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Start <span aria-hidden="true">→</span></button></div>';}
-  else h+='<div class="os-nowr"><div><b>'+(sl0.length&&sl0.some(sl=>sl.p.k!=='r')?'Done for today':'Rest day')+'</b><small>'+(dn0?esc(dn0):sl0.length?'Nothing else planned.':'Skipped. Nothing to catch up.')+'</small></div></div>';
+  else if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p),go=nxt.p.k==='s'?'<button class="btn os-go" data-a="nav" data-id="train">Start <span aria-hidden="true">→</span></button>':'<button class="btn os-go" data-a="nav" data-id="train">Open <span aria-hidden="true">→</span></button>';
+    h+='<div class="os-nowr"><div><b>'+(nxt.key==='pm'?'Tonight · ':'')+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+'</small></div>'+go+'</div>';}
+  else h+='<div class="os-nowr"><div><b>'+(miss.length?'Not logged yet':dnList.length?'Done for today':restDay&&sl0.length?'Nothing planned today':sl0.length?'Done for today':'Skipped today')+'</b><small>'
+    +(dnList.length?esc(dnList.join(' · ')):miss.length?'Log it if you trained, or move it.':restDay&&sl0.length?'Walk, stretch, sleep early.':sl0.length?'Nothing else planned.':'Nothing to catch up.')+'</small></div></div>';
+  if(!run&&nxt&&dnList.length)h+='<div class="os-nowd">'+esc(dnList.join(' · '))+'</div>';
+  if(!run&&miss.length)h+='<div class="os-nowms">'+missHtml+'</div>';
   h+='</section>';
   if(!ci)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
   // three dials
@@ -457,11 +470,11 @@ function slotHtml(d,sl,big){
   const p=sl.p,ty=typeOf(p),x=dayOf(d),dn=isDone(d,sl),auto=autoDone(d,sl),fb=fbOf(d,sl.key),mode=sl.key==='main'?x.mode:sl.key==='pm'?x.modePm:null;
   /* each planned session of the day has its own Change (morning and evening) */
   const chg=(sl.key==='main'||sl.key==='pm')&&p.k!=='r'&&!dn&&d>=LD.T()?'<button class="os-link os-schg" data-a="osSheet" data-t="adjust" data-d="'+d+'" data-k="'+sl.key+'" aria-label="Change this session">Change</button>':'';
-  const desc=mode?modeText(p,mode):(p.d&&p.k!=='r'?String(p.d).slice(0,160):p.k==='r'?'Sleep, walk, stretch.':'');
+  const desc=mode?modeText(p,mode):(p.d&&p.k!=='r'?String(p.d).slice(0,160):p.k==='r'?(p.d?String(p.d).slice(0,160):'Sleep, walk, stretch.'):'');
   return '<div class="os-slot'+(dn?' done':'')+'">'
     +(p.k!=='r'?'<button class="os-chk'+(dn?' on':'')+'" data-a="osDone" data-d="'+d+'" data-k="'+sl.key+'" aria-label="'+(dn?'Done':'Mark as done')+'"'+(auto?' disabled title="Done: logged"':'')+'>'+(dn?'✓':'')+'</button>':'<span class="os-chk rest" aria-hidden="true"></span>')
     +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+chg+'</div>'
-    +'<div class="'+(big?'os-big':'os-mid')+'">'+esc(LD.planName(p))+'</div>'+(!mode&&stepsOf(p).length?stepsHtml(p):desc?'<p class="os-desc">'+esc(desc)+'</p>':'')+(!mode&&!dn?fuelHtml(p,d,sl.key):'')
+    +(p.k==='r'&&/^rest/i.test(LD.planName(p))?'':'<div class="'+(big?'os-big':'os-mid')+'">'+esc(LD.planName(p))+'</div>')+ /* a rest day: the headline says it already, the card only says what to do */(!mode&&stepsOf(p).length?stepsHtml(p):desc?'<p class="os-desc">'+esc(desc)+'</p>':'')+(!mode&&!dn?fuelHtml(p,d,sl.key):'')
     +(fb?'<p class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+(fb.note?' · '+esc(fb.note):'')+'</p>':dn&&p.k!=='r'?'<button class="os-link" data-a="osSheet" data-t="after" data-d="'+d+'" data-k="'+sl.key+'">How did it go? →</button>':'')
     +'</div></div>';
 }

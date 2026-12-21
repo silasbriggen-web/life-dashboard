@@ -315,6 +315,18 @@ function easyOf(id,S){
   const sp=sport(id,s);
   return Object.keys(S).find(k=>k!==id&&S[k].k==='c'&&tagsOf(k,S[k]).indexOf('easy')>=0&&tagsOf(k,S[k]).indexOf('test')<0&&sport(k,S[k])===sp)||null;
 }
+/* ---------- Today's «Now»: which session is next by the clock ----------
+   sl: [{key, at:'HH:MM'|null, mins, done, rest}] sorted by time; now: 'HH:MM'.
+   A session is over when it is not done and its end (at + mins) is more than 90 min ago. Returns the next open
+   session that is not over (or null) and the open ones that are over (missed: log them or move them). */
+const hmMin=s=>{const m=/^(\d{1,2}):(\d{2})/.exec(String(s||''));return m?(+m[1])*60+(+m[2]):null;};
+function nowSlot(sl,now){
+  const n=hmMin(now),open=(sl||[]).filter(x=>x&&!x.rest&&!x.done);
+  const over=x=>{const a=hmMin(x.at);return n!=null&&a!=null&&a+(+x.mins||60)+90<n;};
+  return {next:open.find(x=>!over(x))||null,missed:open.filter(over)};
+}
+const greeting=now=>{const n=hmMin(now);return n==null||n<12*60?'Good morning.':n<18*60?'Good afternoon.':'Good evening.';};
+
 /* the training rules between sessions, shared by rebalanceWeek and changePm */
 function ruleKit(S){
   const isRest=id=>!id||!S[id]||S[id].k==='r';
@@ -528,7 +540,7 @@ const API={
   DEFAULT:DEFAULT,LEGACY:LEGACY,TAGS:TAGS,
   add:add,dow:dow,monday:monday,
   defaultPlan:defaultPlan,inferTags:inferTags,tagsOf:tagsOf,sport:sport,sessionsOf:sessionsOf,
-  phaseAt:phaseAt,weekFor:weekFor,abOf:abOf,hasAB:hasAB,isoWeek:isoWeek,pmFor:pmFor,pmOf:pmOf,changePm:changePm,isOpt:isOpt,testOn:testOn,restId:restId,planAuto:planAuto,planFor:planFor,
+  phaseAt:phaseAt,weekFor:weekFor,abOf:abOf,hasAB:hasAB,isoWeek:isoWeek,pmFor:pmFor,pmOf:pmOf,changePm:changePm,nowSlot:nowSlot,greeting:greeting,isOpt:isOpt,testOn:testOn,restId:restId,planAuto:planAuto,planFor:planFor,
   hasHistory:hasHistory,legacyPlan:legacyPlan,migrateState:migrateState,
   parsePlan:parsePlan,mergePlan:mergePlan,easyOf:easyOf,rebalanceWeek:rebalanceWeek
 };

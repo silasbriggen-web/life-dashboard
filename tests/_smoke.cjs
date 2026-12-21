@@ -86,6 +86,9 @@ try{
   LD.render();go('finish');
   ok(el('#rest').className==='rest','finish stops the rest timer');
   ok(!LD.activeWorkout(),'finished workout is not running any more');
+  go('sumDone');LD.render();
+  ok(/Strength B[^✓]*✓ · \d+ min · \d+ sets/.test(strip(view())),'Today says what was done: '+(strip(view()).match(/NOW.{0,160}/i)||[''])[0]);
+  ok(!/<span><i aria-hidden="true">·<\/i><\/span>/.test(view()),'no lone separator in the headline');
   // Claude import keeps the user's data
   LD.ui.tab='more';LD.render();
   const n0={s:st.sessions.length,b:st.bench.k5.length,w:Object.keys(st.weights).length};

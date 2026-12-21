@@ -484,5 +484,21 @@ test('30 dropped sessions say if they are optional and if the same session is st
   ok(s.dropped.every(x => x.opt), 'nothing mandatory drops: ' + JSON.stringify(s.dropped));
 });
 
+test('31 nowSlot: by the clock the evening follows a morning that is done or over (QA 2 N2)', () => {
+  const sl = (am, pm) => [{ key: 'main', at: '06:00', mins: 60, done: am }, { key: 'pm', at: '18:00', mins: 60, done: pm }];
+  eq(P.nowSlot(sl(false, false), '06:30').next.key, 'main', 'morning: the morning session');
+  eq(P.nowSlot(sl(false, false), '06:30').missed, []);
+  const e = P.nowSlot(sl(false, false), '17:45');
+  eq(e.next.key, 'pm', '17:45: the evening one'); eq(e.missed.map(x => x.key), ['main'], 'the morning shows as not logged');
+  eq(P.nowSlot(sl(true, false), '07:10').next.key, 'pm', 'morning done: the evening');
+  const n = P.nowSlot(sl(true, false), '21:30');
+  eq(n.next, null, '21:30: nothing left'); eq(n.missed.map(x => x.key), ['pm']);
+  eq(P.nowSlot([{ key: 'main', at: null, mins: 50, done: false }], '22:00').next.key, 'main', 'no time: never over');
+  eq(P.nowSlot([{ key: 'main', at: '06:00', rest: true }], '08:00').next, null, 'rest is no session');
+});
+test('32 greeting follows the time of day', () => {
+  eq(P.greeting('06:30'), 'Good morning.'); eq(P.greeting('13:00'), 'Good afternoon.'); eq(P.greeting('21:30'), 'Good evening.');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);
