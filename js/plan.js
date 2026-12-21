@@ -367,7 +367,7 @@ function changePm(week,change,rules){
   rules=Object.assign({dayName:null},rules||{});
   const S=(week&&week.sessions)||{},days=(week&&week.days)||[],n=days.length;
   const today=(week&&week.today)||(days[0]&&days[0].d),name=rules.dayName||(d=>DAY[dow(d)]);
-  const K=ruleKit(S),R=restId(S),fail=e=>({ok:false,err:e}),title=id=>(S[id]&&S[id].t)||id;
+  const K=ruleKit(S),R=restId(S),fail=e=>({ok:false,err:e}),title=id=>(S[id]&&shortTitle(S[id].t))||id;
   const ch=change||{},idx=d=>days.findIndex(x=>x.d===d),i=idx(ch.d);
   if(i<0)return fail('That day is not in this week.');
   const am=days.map(x=>x.id||R),pm0=days.map(x=>K.okId(x.pm)),pm=pm0.slice(),direct=[];
@@ -432,7 +432,7 @@ function rebalanceWeek(week,change,rules){
   const R=restId(S);
   const K=ruleKit(S),isRest=K.isRest,has=K.has;
   const opt=id=>isOpt(id,S);
-  const title=id=>(S[id]&&S[id].t)||id;
+  const title=id=>(S[id]&&shortTitle(S[id].t))||id;
   const ch=change||{};
   const ids=days.map(x=>x.id||R);
   const idx=d=>days.findIndex(x=>x.d===d);

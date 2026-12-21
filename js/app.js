@@ -565,7 +565,7 @@ function claudeExport(){
   if(fut.length)L.push('Next phases: '+fut.map(p=>(p.name||'phase')+' '+p.from+(p.to?'–'+p.to:'')+': '+p.week.join(',')).join(' | '));
   const tdays=Object.keys(state.plan.tests||{}).filter(d=>d>=t).sort();
   if(tdays.length)L.push('Test days: '+tdays.map(d=>d+' '+state.plan.tests[d].t).join(' | '));
-  const why=weekDays(monday(t)).filter(d=>(state.days[d]||{}).why).map(d=>DAY[dow(d)]+': '+state.days[d].why);
+  const why=weekDays(monday(t)).filter(d=>(state.days[d]||{}).why||(state.days[d]||{}).whyPm).map(d=>DAY[dow(d)]+': '+[state.days[d].why,state.days[d].whyPm?'evening '+state.days[d].whyPm:''].filter(Boolean).join(', '));
   if(why.length)L.push('Changed this week in the app: '+why.join(' · '));
   L.push('');
   L.push('## Session templates');

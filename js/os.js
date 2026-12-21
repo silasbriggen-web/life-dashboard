@@ -215,7 +215,9 @@ function today(){
     +'<button class="os-link" data-a="osSheet" data-t="adjust" data-d="'+t+'" data-k="'+(sl.key==='pm'?'pm':'main')+'">Move</button></span>').join('');
   /* what was done today: logged sessions and watch activities, with name and length */
   const dnList=done(t,t).filter(z=>!(z.type==='cardio'&&z.gid)).map(z=>logName(z)+' ✓'+(z.min?' · '+z.min+' min':'')+(z.type!=='cardio'&&!z.watch?' · '+sessMeta(z).split(' · ')[1]:''))
-    .concat(acts(t).map(a=>actName(a)+' ✓ · '+hm(a.min)+(a.km?' · '+LD.r1(a.km)+' km':'')));
+    .concat(acts(t).map(a=>actName(a)+' ✓ · '+hm(a.min)+(a.km?' · '+LD.r1(a.km)+' km':'')))
+    /* a session ticked off by hand (Done, no log or watch activity) counts too */
+    .concat(sl0.filter(sl=>sl.p.k!=='r'&&!autoDone(t,sl)&&(dayOf(t).done||{})[sl.key]).map(sl=>LD.planName(sl.p)+' ✓'));
   h+='<section class="os-nowb" aria-label="Now"><div class="os-nowl"><span class="os-nowt">Now</span><span class="os-muted">'+(m?'Watch data from '+(m.d===t?'today':esc(LD.fmtD(m.d))):'No watch data yet')+'</span></div>';
   if(run){const ns=Object.keys(run.sets||{}).reduce((s,k)=>s+(run.sets[k]||[]).filter(q=>q&&q.reps!=null).length,0),rl=LD.restLeft?LD.restLeft():0;
     h+='<div class="os-nowr"><div><b>Workout running · '+esc(LD.PT[run.type]?LD.planName(LD.PT[run.type]):(LD.TNAME[run.type]||'Strength'))+'</b><small>'+ns+' set'+(ns===1?'':'s')+' logged'+(rl?' · rest '+LD.fmtT(rl):'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Back to log <span aria-hidden="true">→</span></button></div>';}
@@ -226,7 +228,7 @@ function today(){
   if(!run&&nxt&&dnList.length)h+='<div class="os-nowd">'+esc(dnList.join(' · '))+'</div>';
   if(!run&&miss.length)h+='<div class="os-nowms">'+missHtml+'</div>';
   h+='</section>';
-  if(!ci)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
+  if(!ci&&new Date().getHours()<12)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
   // three dials
   h+='<div class="os-dials">'
     +dial(rd?rd.v/100:null,rd?rd.v:'–','','Readiness',m?'HRV '+hrv+' · RHR '+rhr:'no data',a?(COLS[a]||COLS.red):'var(--os-ink)',goD('rd'))
@@ -428,8 +430,10 @@ function sessionOptions(keep,ph,sel){
 /* Training: the day's session, the same grouped list of current sessions as Swap */
 const planSelect=s=>'<select class="sel os-sel" data-chg="planSel" aria-label="Change session">'+sessionOptions(()=>true,'Plan: auto',dayOf(s).plan||'')+'</select>';
 /* change.slot 'pm': an evening session (no rebalance of the week, only the heads-up); else the main session with the rebalance */
+const lateNow=k=>new Date().getHours()>=(k==='pm'?20:16); /* the morning slot counts as passed from 16:00, the evening one from 20:00 */
 function rebal(change){
-  const w=weekInput(change.d),P=window.LDPlan,o={dayName:d=>DAYN[dw(d)]},r=change.slot==='pm'?P.changePm(w,change,o):P.rebalanceWeek(w,change,o);
+  const w=weekInput(change.d),P=window.LDPlan;if(change.slot==='pm')w.late=lateNow('pm');
+  const o={dayName:d=>DAYN[dw(d)]},r=change.slot==='pm'?P.changePm(w,change,o):P.rebalanceWeek(w,change,o);
   if(!r.ok){LD.toast(r.err);return;}
   LD.ui.osSheet={t:'rebal',d:change.d,r:r,S:w.sessions,w:w.days.map(x=>({d:x.d,pm:x.pm}))};LD.render();
 }
@@ -454,17 +458,18 @@ function rebLines(sh){
   return {head:r.direct.map(line),sug:r.changes.map(line),drop:drop,optOut:optOut,warn:(r.warn||[]).map(w=>lab(w.d)+': '+w.why)};
 }
 /* the day fields a plan change touches (all of them go into the undo snapshot) */
-const PLAN_KEYS=['plan','why','skip','mode','at','skipPm','planPm','modePm','atPm'];
+const PLAN_KEYS=['plan','why','skip','mode','at','skipPm','planPm','modePm','atPm','whyPm'];
+/* a snapshot of the week before a change, for Undo (also a single day's mode, extra sessions and ticks) */
+function snapUndo(d,keys){const snap={};LD.weekDays(LD.monday(d)).forEach(q=>{const x=dayOf(q),s={};keys.forEach(k=>{s[k]=x[k]||null;});snap[q]=s;});LD.state.planUndo={at:new Date().toISOString(),w:LD.monday(d),days:snap};}
 function applyReb(full){
-  const sh=LD.ui.osSheet,r=sh.r,st=LD.state,S=sh.S||{},snap={};
-  LD.weekDays(LD.monday(sh.d)).forEach(d=>{const x=dayOf(d),s={};PLAN_KEYS.forEach(k=>{s[k]=x[k]||null;});snap[d]=s;});
-  st.planUndo={at:new Date().toISOString(),w:LD.monday(sh.d),days:snap};
+  const sh=LD.ui.osSheet,r=sh.r,S=sh.S||{};
+  snapUndo(sh.d,PLAN_KEYS);
   r.direct.concat(full?r.changes:[]).forEach(c=>{
     const isR=!S[c.to]||S[c.to].k==='r';
     if(c.slot==='pm'){ /* evening: skipPm / planPm (null when it is the plan's own evening again) */
       const auto=window.LDPlan.pmFor(LD.state.plan,c.d,LD.PT||{});
-      if(c.kind==='skip'||c.kind==='moveOut')setDay(c.d,{skipPm:auto?true:null,planPm:null,modePm:null,atPm:null,why:c.why});
-      else setDay(c.d,{planPm:auto&&auto.id===c.to?null:c.to,skipPm:null,modePm:null,why:c.why});
+      if(c.kind==='skip'||c.kind==='moveOut')setDay(c.d,{skipPm:auto?true:null,planPm:null,modePm:null,atPm:null,whyPm:c.why});
+      else setDay(c.d,{planPm:auto&&auto.id===c.to?null:c.to,skipPm:null,modePm:null,whyPm:c.why});
       return;
     }
     if(c.kind==='skip'||(c.kind==='moveOut'&&isR))setDay(c.d,{skip:true,mode:null,why:c.why});
@@ -472,6 +477,9 @@ function applyReb(full){
   });
   LD.toast(full&&r.changes.length?'Week updated':'Day changed',{a:'osUndo',l:'Undo'});closeSheet();
 }
+/* the evening's own note says so («Evening skipped», «Evening moved to Sat»), so it never reads as the morning's */
+const whyPmHtml=x=>x&&x.whyPm?whyHtml({why:'Evening '+x.whyPm}):'';
+const ON_SUB='On. Tap again to turn it off';
 const whyHtml=x=>x&&x.why?'<span class="os-why" title="Changed: '+esc(x.why)+'"><i aria-hidden="true"></i>'+esc(x.why)+'</span>':'';
 const undoBtn=m=>{const u=LD.state.planUndo;return u&&u.w===m?'<button class="os-link" data-a="osUndo">Undo last change</button>':'';};
 function goalCard(t){
@@ -512,16 +520,17 @@ function slotPick(d,k){
 function adjustPm(d){
   const x=dayOf(d),ps=pmState(d),p=ps.cur,t=LD.T(),sl=ps.sl,dn=sl&&isDone(d,sl),changed=!!(x.skipPm||x.planPm||x.modePm||x.atPm);
   const opt=(v,tt,sub,on)=>'<button class="os-opt'+(on?' on':'')+'" data-a="osAdjPm" data-v="'+v+'"><b>'+tt+'</b><small>'+sub+'</small></button>';
-  let h='<h2>Adjust the evening</h2><p class="os-muted">'+esc(longDate(d))+' · '+esc(p?LD.planName(p)+(sl&&sl.at?' · '+sl.at:''):'Evening skipped')+'</p>'+slotPick(d,'pm');
+  let h='<h2>Adjust the evening</h2><p class="os-muted">'+esc(longDate(d))+' · '+esc(p?LD.planName(p)+(sl&&sl.at?' · '+sl.at:''):'Evening skipped')+'</p>'+slotPick(d,'pm')
+    +(x.whyPm?'<p class="os-note">'+whyPmHtml(x)+'</p>':'');
   if(dn)return h+'<p class="os-note">Done. Nothing to change.</p>';
   h+='<div class="os-opts">'+opt('orig','Original plan','Undo the changes for this evening',!changed);
-  if(p)h+=opt('short','Short on time','Shorter version, keep the key part',x.modePm==='short')
-    +opt('travel','On the road','20 min without equipment',x.modePm==='travel')
-    +opt('easy','Easy instead','Recovery: easy 30 min or a walk',x.modePm==='easy');
-  h+=opt('skip','Skip',x.skipPm?'Skipped. Tap to bring it back':'Drop it for today',!!x.skipPm)+'</div>';
+  if(p)h+=opt('short','Short on time',x.modePm==='short'?ON_SUB:'Shorter version, keep the key part',x.modePm==='short')
+    +opt('travel','On the road',x.modePm==='travel'?ON_SUB:'20 min without equipment',x.modePm==='travel')
+    +opt('easy','Easy instead',x.modePm==='easy'?ON_SUB:'Recovery: easy 30 min or a walk',x.modePm==='easy');
+  h+=opt('skip','Skip',x.skipPm?'Skipped. Tap to bring it back':p&&!p.opt?'Drop it; the app suggests where it can go':'Drop it for today',!!x.skipPm)+'</div>';
   if(p){
     h+='<label class="os-fl" for="os-sw-id">Swap session</label><div class="os-addx"><select class="sel" id="os-sw-id">'+sessionOptions(k=>k!==p.id,'Swap for …')+'</select><button class="btn ghost" data-a="osSwap">Swap</button></div>';
-    const mv=LD.weekDays(LD.monday(d)).filter(n=>n!==d&&n>=t);
+    const mv=LD.weekDays(LD.monday(d)).filter(n=>n!==d&&n>=t&&!(n===t&&lateNow('pm'))); /* late in the evening today is over */
     h+='<label class="os-fl">Move «'+esc(LD.planName(p))+'» to another evening</label>'
       +(mv.length?'<div class="os-movers">'+mv.map(n=>{const busy=slots(n).find(s=>s.key==='pm');
         return '<button class="os-mv" data-a="osMove" data-to="'+n+'"'+(busy?' disabled':'')+'><b>'+DAYN[dw(n)]+' '+pd(n).getDate()+'.</b><small>'+esc(dayOf(n).skip?'Skipped':LD.planName(LD.planFor(n)))+'</small><small class="os-mvpm">'+(busy?'Evening: '+esc(LD.planName(busy.p)):'Evening free')+'</small></button>';}).join('')+'</div>':'<p class="os-muted">No other day left this week.</p>');
@@ -560,9 +569,9 @@ function sheet(){
     h='<h2>'+(isRest?'Rest day':'Adjust the day')+'</h2><p class="os-muted">'+esc(longDate(d))+' · '+esc(LD.planName(p))+'</p>'+slotPick(d,'main');
     if(!isRest||changed){
       h+='<div class="os-opts">'+opt('orig','Original plan','Undo all changes for this day',!changed);
-      if(!isRest)h+=opt('short','Short on time','Shorter version, keep the key part',x.mode==='short')
-        +opt('travel','On the road','20 min without equipment',x.mode==='travel')
-        +opt('easy','Easy instead','Recovery: easy 30 min or a walk',x.mode==='easy');
+      if(!isRest)h+=opt('short','Short on time',x.mode==='short'?ON_SUB:'Shorter version, keep the key part',x.mode==='short')
+        +opt('travel','On the road',x.mode==='travel'?ON_SUB:'20 min without equipment',x.mode==='travel')
+        +opt('easy','Easy instead',x.mode==='easy'?ON_SUB:'Recovery: easy 30 min or a walk',x.mode==='easy');
       if(!isRest||x.skip)h+=opt('skip','Skip',x.skip?'Skipped. Tap to bring it back':'Drop it; the app suggests where it can go',!!x.skip);
       h+='</div>';
     }
@@ -570,7 +579,7 @@ function sheet(){
     h+=(x.why?'<p class="os-note">'+whyHtml(x)+'</p>':'')
       +'<label class="os-fl" for="os-sw-id">'+(isRest?'Add a session':'Swap session')+'</label><div class="os-addx"><select class="sel" id="os-sw-id">'+sessionOptions(k=>k!==p.id,isRest?'Choose a session':'Swap for …')+'</select><button class="btn ghost" data-a="osSwap">'+(isRest?'Add':'Swap')+'</button></div>';
     if(p.k!=='r'&&!x.skip){
-      const mv=LD.weekDays(LD.monday(d)).filter(n=>n!==d&&n>=t2);
+      const mv=LD.weekDays(LD.monday(d)).filter(n=>n!==d&&n>=t2&&!(n===t2&&lateNow()));
       h+='<label class="os-fl">Move «'+esc(LD.planName(p))+'» to another day</label>'
         +(mv.length?'<div class="os-movers">'+mv.map(n=>'<button class="os-mv" data-a="osMove" data-to="'+n+'"><b>'+DAYN[dw(n)]+' '+pd(n).getDate()+'.</b><small>'+esc(dayOf(n).skip?'Skipped':LD.planName(LD.planFor(n)))+'</small>'+pmTag(n)+'</button>').join('')+'</div>':'<p class="os-muted">No other day left this week.</p>');
     }
@@ -649,10 +658,10 @@ function plan(){
     /* before the plan: the day shows what was logged, by name, instead of "No plan yet" */
     const KC={Strength:['lift','Lift'],Run:['run','Run'],Ride:['bike','Bike'],Other:['endu','Cardio']};
     const sls=slots(d).every(sl=>sl.p.id==='NOPLAN')&&logged.length?logged.map(z=>({key:'log',p:{k:'x',t:logName(z)},log:KC[kindOf(z)]||KC.Other,min:sessMin(z)})):slots(d);
-    w+='<div class="os-day'+(d===t?' today':'')+(d<t?' past':'')+(x.why?' chg':'')+'" role="button" tabindex="0" data-a="osDay" data-date="'+d+'"><span class="os-dh"><b>'+DAYN[dw(d)]+'</b><small>'+(d===t?'Today':pd(d).getDate()+' '+MON[pd(d).getMonth()])+'</small>'+(d>=t?wxTile(d):'')+'</span>'
+    w+='<div class="os-day'+(d===t?' today':'')+(d<t?' past':'')+(x.why||x.whyPm?' chg':'')+'" role="button" tabindex="0" data-a="osDay" data-date="'+d+'"><span class="os-dh"><b>'+DAYN[dw(d)]+'</b><small>'+(d===t?'Today':pd(d).getDate()+' '+MON[pd(d).getMonth()])+'</small>'+(d>=t?wxTile(d):'')+'</span>'
       +'<span class="os-dsl">'+(sls.length?sls.map(sl=>{if(sl.log)return '<span class="os-dsi ok"><span class="os-chip '+sl.log[0]+'">'+sl.log[1]+'</span><span class="os-dt">'+esc(sl.p.t)+'</span><small>'+sl.min+' min</small></span>';
-        const ty=typeOf(sl.p),op=sl.p.opt&&sl.p.k!=='r';return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+(op?' opt':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(op?'<span class="os-optb">optional</span>':'')+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">Skipped</span>')
-      +(x.mode?'<span class="os-chip mode">'+esc(MODE[x.mode])+'</span>':'')+whyHtml(x)
+        const ty=typeOf(sl.p),op=sl.p.opt&&sl.p.k!=='r',md=sl.key==='main'?x.mode:sl.key==='pm'?x.modePm:null;return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+(op?' opt':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(op?'<span class="os-optb">optional</span>':'')+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+(md?'<span class="os-chip mode">'+esc(MODE[md])+'</span>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">Skipped</span>')
+      +whyHtml(x)+whyPmHtml(x)
       +(d>=t?'<button class="os-link os-dedit" data-a="osSheet" data-t="adjust" data-d="'+d+'" aria-label="Change '+DAYN[dw(d)]+'">Change</button>':'')+'</span>'
       +(logged.length?'<span class="os-ok">✓'+(sls[0]&&sls[0].log?'':' '+logged.map(z=>sessMin(z)+' min').join(' + '))+'</span>':any?'<span class="os-ok">✓ done</span>':x.skip?'<span class="os-miss">skipped</span>':d<t&&work?'<span class="os-miss">not logged</span>':'<span></span>')+'</div>';
   });
@@ -676,9 +685,9 @@ function trainTop(s){
   const w=watchLifts(s,s)[0],x=dayOf(s),sls=slots(s),main=sls.find(q=>q.key==='main'),fb=fbOf(s,'main');
   let h=hero('Training · '+(s===t?'today':esc(longDate(s))),esc(LD.planName(p))+'.','',[p.k!=='r'?'<span class="os-chip '+ty.c+'">'+ty.t+'</span>':null,p.d&&p.k!=='r'?esc(String(p.d).split(/[.]/)[0].slice(0,90)):null,w?'Watch: <b>'+esc(w.min)+' min</b>'+(w.hr?' · '+esc(w.hr)+' bpm':''):null],nav);
   if(x.mode)h+='<p class="os-intro"><span class="os-chip mode">'+esc(MODE[x.mode])+'</span> '+esc(modeText(p,x.mode))+'</p>';
-  if(x.why)h+='<p class="os-intro">'+whyHtml(x)+' '+undoBtn(LD.monday(s))+'</p>';
+  if(x.why||x.whyPm)h+='<p class="os-intro">'+whyHtml(x)+whyPmHtml(x)+' '+undoBtn(LD.monday(s))+'</p>';
   const others=sls.filter(q=>q.key!=='main');
-  if(others.length)h+='<p class="os-intro">Also today: '+others.map(q=>'<b>'+esc(LD.planName(q.p))+'</b>'+(q.at?' at '+esc(q.at):'')).join(', ')+'.</p>';
+  if(others.length)h+='<p class="os-intro">Also today: '+others.map(q=>'<b>'+esc(LD.planName(q.p))+'</b>'+(q.at?' at '+esc(q.at):'')+(q.key==='pm'&&x.modePm?' <span class="os-chip mode">'+esc(MODE[x.modePm])+'</span> '+esc(modeText(q.p,x.modePm)):'')).join(', ')+(others.some(q=>q.key==='pm'&&x.modePm)?'':'.')+'</p>'; /* the mode text ends with its own full stop */
   h+='<div class="os-trainbar"><button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+s+'">Adjust day</button>'+planSelect(s)
     +(main&&p.k!=='r'?(fb?'<span class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+'</span><button class="os-link" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">Edit</button>':'<button class="btn ghost" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">How did it go?</button>'):'')+'</div>';
   return h+sheet();
@@ -1120,19 +1129,25 @@ Object.assign(LD.ACT,{
     LD.render();
   },
   osAdj:el=>{
-    const d=LD.ui.osSheet.d,v=el.dataset.v;
-    if(v==='orig')setDay(d,{plan:null,extra:null,mode:null,skip:null,at:null,done:null,why:null,skipPm:null,planPm:null,modePm:null,atPm:null});
-    else if(v==='skip'){if(dayOf(d).skip)setDay(d,{skip:null,why:null});else{rebal({type:'skip',d:d});return;}}
-    else setDay(d,{mode:dayOf(d).mode===v?null:v,skip:null});
-    LD.toast('Day adjusted');closeSheet();
+    const d=LD.ui.osSheet.d,v=el.dataset.v,x=dayOf(d);let msg='Day adjusted';
+    if(v==='skip'&&!x.skip){rebal({type:'skip',d:d});return;}
+    snapUndo(d,PLAN_KEYS.concat(['extra','done']));
+    if(v==='orig'){setDay(d,{plan:null,extra:null,mode:null,skip:null,at:null,done:null,why:null,skipPm:null,planPm:null,modePm:null,atPm:null,whyPm:null});msg='Day back to the plan';}
+    else if(v==='skip'){setDay(d,{skip:null,why:null});msg='Session back in the plan';}
+    else if(x.mode===v){setDay(d,{mode:null});msg=MODE[v]+' turned off';} /* a second tap says what it did */
+    else{setDay(d,{mode:v,skip:null});msg=MODE[v]+' for '+(d===LD.T()?'today':DAYN[dw(d)]);}
+    LD.toast(msg,{a:'osUndo',l:'Undo'});closeSheet();
   },
   /* the evening session: modes right away, skip with the heads-up preview */
   osAdjPm:el=>{
-    const d=LD.ui.osSheet.d,v=el.dataset.v,x=dayOf(d);
-    if(v==='orig')setDay(d,{skipPm:null,planPm:null,modePm:null,atPm:null,why:x.why&&!x.plan&&!x.skip?null:x.why});
-    else if(v==='skip'){if(x.skipPm)setDay(d,{skipPm:null,why:null});else{rebal({type:'skip',slot:'pm',d:d});return;}}
-    else setDay(d,{modePm:x.modePm===v?null:v});
-    LD.toast('Evening adjusted');closeSheet();
+    const d=LD.ui.osSheet.d,v=el.dataset.v,x=dayOf(d);let msg='Evening adjusted';
+    if(v==='skip'&&!x.skipPm){rebal({type:'skip',slot:'pm',d:d});return;}
+    snapUndo(d,PLAN_KEYS);
+    if(v==='orig'){setDay(d,{skipPm:null,planPm:null,modePm:null,atPm:null,whyPm:null});msg='Evening back to the plan';}
+    else if(v==='skip'){setDay(d,{skipPm:null,whyPm:null});msg='Evening session back in the plan';}
+    else if(x.modePm===v){setDay(d,{modePm:null});msg='Evening: '+MODE[v]+' turned off';}
+    else{setDay(d,{modePm:v});msg='Evening: '+MODE[v];}
+    LD.toast(msg,{a:'osUndo',l:'Undo'});closeSheet();
   },
   osSlot:el=>{const S=LD.ui.osSheet;if(!S)return;S.k=el.dataset.k;LD.render();},
   osSwap:()=>{const S=LD.ui.osSheet,id=(document.getElementById('os-sw-id')||{}).value;if(id)rebal({type:'swap',slot:S.k==='pm'?'pm':null,d:S.d,id:id});else LD.toast('Choose a session first');},
@@ -1143,7 +1158,7 @@ Object.assign(LD.ACT,{
   osUndo:()=>{
     const st=LD.state,u=st.planUndo;if(!u)return;
     Object.keys(u.days||{}).forEach(d=>setDay(d,u.days[d]));
-    st.planUndo=null;LD.save();LD.toast('Week restored');
+    st.planUndo=null;LD.save();LD.toast('Change undone');
     if(LD.ui.osSheet)closeSheet();else LD.render();
   },
   osAddExtra:()=>{

@@ -65,7 +65,22 @@ try{
     go('osAdjPm',{v:'skip'});
     ok(/evening: Easy run skipped/.test(sheet()),'evening skip preview: '+sheet().slice(0,120));
     go('osRebApply');ok(pmId()==='','evening skipped');
+    // QA3 N-L2: the note belongs to the evening, not to the morning session
+    ok(!(st.days[t]||{}).why&&/skipped/.test((st.days[t]||{}).whyPm||''),'evening skip note is the evening one');
+    LD.ui.tab='cal';LD.render();ok(/Evening skipped/.test(strip(view())),'plan says «Evening skipped»');LD.ui.tab='today';
     go('osUndo');ok(pmId()==='RUN_E','undo brings the evening back');
+    // QA3 N-L1/N-L7: Easy instead in the evening shows in the plan and in Training, a second tap turns it off with Undo
+    go('osSheet',{t:'adjust',d:t,k:'pm'});go('osAdjPm',{v:'easy'});ok((st.days[t]||{}).modePm==='easy','evening easy set');
+    LD.ui.tab='cal';LD.render();ok(/Easy run\s*(<[^>]+>\s*)*[0-9:]*\s*(<[^>]+>\s*)*<span class="os-chip mode">Easy instead/.test(view()),'plan shows the evening mode at the evening session');
+    LD.ui.tab='train';LD.ui.date=t;LD.render();ok(/Also today: Easy run[^.]*Easy instead/.test(strip(view())),'Training shows the evening mode: '+(strip(view()).match(/Also today.{0,80}/)||[''])[0]);
+    LD.ui.tab='today';
+    go('osSheet',{t:'adjust',d:t,k:'pm'});ok(/On\. Tap again to turn it off/.test(sheet()),'an active mode says a tap turns it off');
+    go('osAdjPm',{v:'easy'});ok(!(st.days[t]||{}).modePm,'second tap turns it off');
+    go('osUndo');ok((st.days[t]||{}).modePm==='easy','undo brings the mode back');
+    go('osSheet',{t:'adjust',d:t,k:'pm'});go('osAdjPm',{v:'orig'});ok(!(st.days[t]||{}).modePm,'original plan');
+    // QA3 N-L4: an evening ticked off with Done shows in what was done today
+    go('osDone',{d:t,k:'pm'});LD.ui.osSheet=null;LD.render();ok(/Easy run ✓/.test(strip(view())),'evening done by hand is listed as done');
+    go('osDone',{d:t,k:'pm'});LD.ui.osSheet=null;
     go('osSheet',{t:'adjust',d:t,k:'pm'});el('#os-sw-id').value='ZW_SS';go('osSwap');go('osRebApply');
     ok(pmId()==='ZW_SS','evening swapped');go('osUndo');
     const nx=LD.add(t,1);
@@ -73,6 +88,16 @@ try{
       ok(pmId()===''&&(P.pmOf(st.plan,nx,st.days[nx]||{},LD.PT)||{}).id==='RUN_E','evening moved to tomorrow');go('osUndo');}
     ok(pmId()==='RUN_E','week back to the plan');
     if(keep)ph.pm=keep;else delete ph.pm;LD.ui.tab='cal';}
+  // QA3 N-L5/N-L6: by the clock (a fake Date at 08:00 and 21:30 today): check-in only in the morning, late today is no move target
+  {const RD=Date,[y,mo,da]=t.split('-').map(Number),at=(h,m)=>{global.Date=class extends RD{constructor(...a){if(a.length)super(...a);else super(y,mo-1,da,h,m);}static now(){return new RD(y,mo-1,da,h,m).getTime();}};};
+    const ciOn=()=>{LD.ui.tab='today';LD.ui.osSheet=null;LD.render();return /Morning check-in/.test(view());};
+    const nx=LD.add(t,1),hasCi=!!((st.checkins||{})[t]);
+    at(8,0);if(!hasCi)ok(ciOn(),'check-in shows in the morning');
+    at(21,30);ok(!ciOn(),'no check-in at 21:30');
+    if(LD.monday(nx)===LD.monday(t)&&LD.planFor(nx).k!=='r'){
+      at(8,0);go('osSheet',{t:'adjust',d:nx});ok(view().includes('data-to="'+t+'"'),'morning: today is a move target');
+      at(21,30);LD.render();ok(!view().includes('data-to="'+t+'"'),'21:30: today is no move target');go('osClose');}
+    global.Date=RD;LD.ui.osSheet=null;}
   // gym log: log a set → rest bar with "Next", finish stops it, a running workout survives a tab change
   LD.ui.tab='train';LD.ui.date=t;LD.ui.tmode='B';LD.render();
   ok(view().includes('data-a="setOk"'),'gym log renders sets');
