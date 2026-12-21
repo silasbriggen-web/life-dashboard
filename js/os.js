@@ -348,11 +348,14 @@ function modeText(p,mode){
 /* the week of day d for rebalanceWeek: past days, days with something done and days of another phase (e.g. a deload) are locked */
 function weekInput(d){
   const t=LD.T(),S=Object.assign({},LD.PT||{}),R=window.LDPlan.restId(S),P=window.LDPlan,ph=p=>{const x=P.phaseAt(LD.state.plan,p);return x?x.from+'|'+x.name:'';},own=ph(d);
+  const pmOf=x=>{const q=dayOf(x).skipPm?null:P.pmFor(LD.state.plan,x,LD.PT||{});return q&&q.id?q.id:'';};
   const days=LD.weekDays(LD.monday(d)).map(x=>{
     const p=LD.planFor(x)||{},y=dayOf(x);if(p.id&&!S[p.id])S[p.id]=p;
-    return {d:x,id:y.skip?R:p.id,lock:x<t||ph(x)!==own||slots(x).some(q=>q.p.k!=='r'&&isDone(x,q))};
+    return {d:x,id:y.skip?R:p.id,pm:pmOf(x),lock:x<t||ph(x)!==own||slots(x).some(q=>q.p.k!=='r'&&isDone(x,q))};
   });
-  return {days:days,sessions:S,today:t};
+  const near=x=>{const p=LD.planFor(x)||{};if(p.id&&!S[p.id])S[p.id]=p;return {id:dayOf(x).skip?R:p.id,pm:pmOf(x)};};
+  /* evening sessions count for the rules; the Sunday before and the Monday after too; from 16:00 nothing new is put on today */
+  return {days:days,sessions:S,today:t,prev:near(LD.add(LD.monday(d),-1)),next:near(LD.add(LD.monday(d),7)),late:new Date().getHours()>=16};
 }
 function rebal(change){
   const w=weekInput(change.d),r=window.LDPlan.rebalanceWeek(w,change,{dayName:d=>DAYN[dw(d)]});
@@ -370,7 +373,7 @@ function rebLines(sh){
     :c.kind==='easy'?lab(c.d)+': '+nm(c.to)+' instead of '+nm(c.src)+(/moved from/.test(c.why)?' ('+rel(c.why.split(',')[0])+')':'')
     :isR(c.to)?lab(c.d)+': rest ('+rel(c.why)+')'
     :lab(c.d)+': '+nm(c.to)+' ('+rel(c.why)+')';
-  return {head:r.direct.map(line),sug:r.changes.map(line),drop:r.dropped.map(d=>nm(d.id))};
+  return {head:r.direct.map(line),sug:r.changes.map(line),drop:r.dropped.map(d=>nm(d.id)),warn:(r.warn||[]).map(w=>lab(w.d)+': '+w.why)};
 }
 function applyReb(full){
   const sh=LD.ui.osSheet,r=sh.r,st=LD.state,S=sh.S||{},snap={};
@@ -452,6 +455,7 @@ function sheet(){
     h='<h2>Rest of the week</h2><p class="os-muted">'+esc(L.head.join(' · '))+'</p>'
       +(L.sug.length?'<label class="os-fl">Suggested</label><ul class="os-reb">'+L.sug.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p class="os-note">Nothing else needs to change this week.</p>')
       +(L.drop.length?'<p class="os-note">No good day left for: '+esc(L.drop.join(', '))+'. It drops out this week.</p>':'')
+      +(L.warn.length?'<p class="os-note os-warn">Heads-up. '+esc(L.warn.join(' · '))+'.</p>':'')
       +'<div class="os-sheet-b"><button class="btn os-go" data-a="osRebApply">Apply</button>'+(any?'<button class="btn ghost" data-a="osRebOnly">Only this change</button>':'')+'<button class="os-link" data-a="osClose">Cancel</button></div>';
   }else if(S.t==='fuel'){
     const sl=slots(S.d).find(q=>q.key===S.k)||{p:LD.planFor(S.d)},f=fuelFor(sl.p);

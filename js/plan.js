@@ -269,13 +269,20 @@ function mergePlan(cur,x){
 }
 
 /* ---------- flexible week: rebalance after a change ----------
-   week: {days:[{d,id,lock}] (Mon..Sun), sessions:{id:{k,t,tags,easy}}, today:'YYYY-MM-DD'}
+   week: {days:[{d,id,lock,pm}] (Mon..Sun), sessions:{id:{k,t,tags,easy}}, today:'YYYY-MM-DD',
+          prev:{id,pm} (Sunday before), next:{id,pm} (Monday after), late:true (today's slot has passed: nothing new goes on today)}
+   pm = the day's evening session id ('' = none). Evening sessions stay where they are, but count for every rule.
    change: {type:'swap',d,id} | {type:'move',d,to} | {type:'skip',d}
    rules: {minRest:1, dayName:d=>'Mon'}
-   Returns {ok, err, base, result, direct, changes, dropped}: base = the week with only the change,
-   result = the suggested week; direct/changes = [{d,from,to,kind,why}] for the day(s) that differ.
-   Past, done (lock) and test days never change. Search: every placement of the sessions on the free days, scored. */
-const COST={dispDay:5,moveBase:3,moveDay:1,easy:6,dropS:40,dropC:30,hardHard:30,legsRun:30,noRest:60};
+   Returns {ok, err, base, result, direct, changes, dropped, warn}: base = the week with only the change,
+   result = the suggested week; direct/changes = [{d,from,to,kind,why}] for the day(s) that differ;
+   warn = rule breaks the suggestion could not avoid (e.g. the change itself puts a hard run before leg day).
+   Past, done (lock) and test days never change. Search: every placement of the sessions on the free days, scored.
+   Rules (a day = its main + evening session): never upper body on two days in a row, never legs on two days in a row,
+   never a hard run the day before or after legs, no two hard days in a row, not two hard efforts on one day
+   (hard cardio or legs strength), legs before/after hard bike only if nothing else fits. */
+const COST={restTaken:3,dispDay:4,moveBase:6,moveDay:1,easy:6,dropS:40,dropC:30,hardHard:30,legsRun:80,runLegs:80,sameMuscle:80,upperMix:5,legsHard:20,hardLegs:15,twoHard:40,noRest:60};
+const NEVER=60; /* rule breaks at or above this cost are reported in warn */
 function easyOf(id,S){
   const s=S[id];if(!s)return null;
   const tg=tagsOf(id,s);if(tg.indexOf('hard')<0||tg.indexOf('test')>=0||s.k!=='c')return null;
@@ -326,22 +333,56 @@ function rebalanceWeek(week,change,rules){
   }else return fail('Unknown change.');
 
   const work=base.slice();if(pulled>=0)work[pulled]=R;
-  const free=[];for(let k=0;k<n;k++)if(!fixed[k]&&days[k].d>=today)free.push(k);
+  const late=!!(week&&week.late);
+  const free=[];for(let k=0;k<n;k++)if(!fixed[k]&&days[k].d>=today&&!(late&&days[k].d===today))free.push(k);
   const isFree=new Array(n).fill(false);free.forEach(k=>{isFree[k]=true;});
   const items=[];free.forEach(k=>{if(!isRest(work[k]))items.push({id:work[k],o:k});});
   if(disp)items.push({id:disp,o:dfrom,disp:true});
   const need=Math.min(rules.minRest,ids.filter(x=>isRest(x)||opt(x)).length);
   const place=(it,k)=>it.disp?COST.dispDay*Math.abs(k-it.o):(k===it.o?0:COST.moveBase+COST.moveDay*Math.abs(k-it.o));
   const drop=it=>opt(it.id)?0:S[it.id]&&S[it.id].k==='s'?COST.dropS:COST.dropC; /* optional sessions (Flex, weekend) are the buffer: dropping them is free */
-  /* rule breaks count only where the pair of days is new (a deliberate plan stays as it is) and touches a free day */
-  const weekCost=a=>{
-    let c=0;
+  /* evening sessions (fixed) and the days around the week */
+  const okId=id=>id&&S[id]&&S[id].k!=='r'?id:'';
+  const pms=days.map(x=>okId(x.pm));
+  const ctx=o=>o?[okId(o.id),okId(o.pm)].filter(Boolean):[];
+  const before=ctx(week&&week.prev),after=ctx(week&&week.next);
+  const isStr=id=>!isRest(id)&&S[id].k==='s';
+  const hardRun=id=>has(id,'hard')&&S[id].k!=='s'&&sport(id,S[id])==='run';
+  const hardOther=id=>has(id,'hard')&&S[id].k!=='s'&&sport(id,S[id])!=='run';
+  const legsS=id=>isStr(id)&&has(id,'legs');
+  const any=(L,f)=>L.some(f);
+  /* the rule breaks between two days (X then Y), each a list of session ids */
+  const pair=(X,Y,out)=>{
+    if(any(X,x=>has(x,'hard'))&&any(Y,y=>has(y,'hard')))out.push(['hardHard','two hard days in a row']);
+    if(any(X,x=>has(x,'legs'))&&any(Y,hardRun))out.push(['legsRun','hard run the day after legs']);
+    if(any(X,hardRun)&&any(Y,legsS))out.push(['runLegs','hard run the day before legs']);
+    const up=x=>isStr(x)&&has(x,'upper'),pureUp=x=>up(x)&&!has(x,'legs');
+    if(any(X,pureUp)&&any(Y,pureUp))out.push(['sameMuscle','upper body two days in a row']);
+    else if(any(X,up)&&any(Y,up))out.push(['upperMix','upper body two days in a row']); /* a full-body day next to an upper day: not ideal, not wrong */
+    else if(any(X,legsS)&&any(Y,legsS))out.push(['sameMuscle','legs two days in a row']);
+    if(any(X,legsS)&&any(Y,hardOther))out.push(['legsHard','hard ride the day after legs']);
+    if(any(X,hardOther)&&any(Y,legsS))out.push(['hardLegs','hard ride the day before legs']);
+  };
+  const oneDay=(X,out)=>{
+    const big=X.filter(x=>hardRun(x)||hardOther(x)||legsS(x)).length+Math.max(0,X.filter(isStr).length-1);
+    if(big>=2)out.push(['twoHard','two hard sessions on one day']);
+  };
+  const dayL=(a,k)=>[a[k],pms[k]].filter(x=>!isRest(x));
+  /* rule breaks count only where a day is new (a deliberate plan stays as it is) and the pair touches a free or changed day */
+  const breaks=a=>{
+    const out=[],at=(k,list)=>list.forEach(b=>out.push({k:k,rule:b[0],why:b[1],c:COST[b[0]]}));
     for(let k=0;k+1<n;k++){
-      if(!isFree[k]&&!isFree[k+1]&&k!==i&&k+1!==i)continue;
       if(a[k]===ids[k]&&a[k+1]===ids[k+1])continue;
-      if(has(a[k],'hard')&&has(a[k+1],'hard'))c+=COST.hardHard;
-      if(has(a[k],'legs')&&has(a[k+1],'hard')&&sport(a[k+1],S[a[k+1]])==='run')c+=COST.legsRun;
+      const o=[];pair(dayL(a,k),dayL(a,k+1),o);at(k,o);
     }
+    if(n&&a[0]!==ids[0]){const o=[];pair(before,dayL(a,0),o);at(0,o);}
+    if(n&&a[n-1]!==ids[n-1]){const o=[];pair(dayL(a,n-1),after,o);at(n-1,o);}
+    for(let k=0;k<n;k++)if(a[k]!==ids[k]){const o=[];oneDay(dayL(a,k),o);at(k,o);}
+    return out;
+  };
+  const weekCost=a=>{
+    let c=0;breaks(a).forEach(b=>{c+=b.c;});
+    for(let k=0;k<n;k++)if(isFree[k]&&isRest(ids[k])&&!isRest(a[k]))c+=COST.restTaken; /* a planned rest day stays rest if it can */
     const r=a.filter(x=>isRest(x)||opt(x)).length; /* an optional day counts as rest */if(r<need)c+=COST.noRest*(need-r);
     return c;
   };
@@ -377,9 +418,12 @@ function rebalanceWeek(week,change,rules){
   Object.keys(best.asg).forEach(k=>{const a=best.asg[k];if(a)placed[a.q]=+k;});
   const reason=k=>{
     const why=[];
-    if(k>0&&has(res[k-1],'legs'))why.push('legs the day before');
-    else if(k>0&&has(res[k-1],'hard'))why.push('hard day before');
-    if(k+1<n&&has(res[k+1],'hard'))why.push('hard day after');
+    const P=k>0?dayL(res,k-1):before,N=k+1<n?dayL(res,k+1):after;
+    if(any(P,x=>has(x,'legs')))why.push('legs the day before');
+    else if(any(P,x=>has(x,'hard')))why.push('hard day before');
+    if(any(N,legsS))why.push('legs the day after');
+    else if(any(N,x=>has(x,'hard')))why.push('hard day after');
+    if(pms[k]&&has(pms[k],'hard'))why.push('hard session in the evening');
     return why.length?why.join(', '):'lighter week';
   };
   const changes=[];
@@ -401,7 +445,8 @@ function rebalanceWeek(week,change,rules){
     }
   });
   const dropped=items.filter((it,q)=>placed[q]==null).map(it=>({id:it.id,d:days[it.o].d}));
-  return {ok:true,base:base,result:res,direct:direct,changes:changes,dropped:dropped};
+  const warn=breaks(res).filter(b=>b.c>=NEVER).map(b=>({d:days[b.k].d,rule:b.rule,why:b.why}));
+  return {ok:true,base:base,result:res,direct:direct,changes:changes,dropped:dropped,warn:warn};
 }
 
 const API={

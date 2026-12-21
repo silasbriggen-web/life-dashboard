@@ -326,5 +326,107 @@ test('19 optional days never block a change and dropping them is free', () => {
   ok(r.ok, r.err); eq(r.result[4], 'UK');
 });
 
+/* ---------- the normal week with evening sessions (generic codes, no personal values) ----------
+   Mon lower · Tue upper A + Zwift Z2 pm · Wed A: run intervals / B: easy run + bike intervals pm · Thu upper B + easy run pm · Fri Flex (opt) · Sat/Sun long (opt) */
+const NW = {
+  A: { ids: ['UK', 'OA', 'RI', 'OB', 'FX', 'WE', 'WE'], pm: ['', 'Z2', '', 'RE', '', '', ''] },
+  B: { ids: ['UK', 'OA', 'RE', 'OB', 'FX', 'WE', 'WE'], pm: ['', 'Z2', 'VI', 'RE', '', '', ''] }
+};
+const nwk = (ab, today, o) => {
+  o = o || {};
+  const w = NW[ab], ds = w.ids.map((id, i) => ({ d: P.add('2027-01-11', i), id, pm: (o.pm || w.pm)[i] }));
+  ds.forEach(x => { if (x.d < today) x.lock = true; });
+  return { days: ds, sessions: SA, today, prev: { id: 'WE', pm: '' }, next: { id: 'UK', pm: '' }, late: !!o.late };
+};
+const tg = (id, t) => !!(SA[id] && SA[id].k !== 'r' && SA[id].tags.indexOf(t) >= 0);
+const str = id => !!(SA[id] && SA[id].k === 's');
+const hRun = id => tg(id, 'hard') && P.sport(id, SA[id]) === 'run';
+const dayIds = (w, r, k) => k < 0 ? [w.prev.id] : k > 6 ? [w.next.id] : [r.result[k], w.days[k].pm].filter(x => x && SA[x] && SA[x].k !== 'r');
+/* the rules Silas cares about, checked on main + evening session, including the Sunday before and the Monday after */
+function sane(w, r, label) {
+  const s = r.result.map((id, k) => id + (w.days[k].pm ? '+' + w.days[k].pm : '')).join(' | ');
+  for (let k = -1; k < 7; k++) {
+    const X = dayIds(w, r, k), Y = dayIds(w, r, k + 1);
+    ok(!(X.some(x => str(x) && tg(x, 'upper')) && Y.some(y => str(y) && tg(y, 'upper'))), label + ': upper body two days in a row (' + k + '): ' + s);
+    ok(!(X.some(x => str(x) && tg(x, 'legs')) && Y.some(y => str(y) && tg(y, 'legs'))), label + ': legs two days in a row (' + k + '): ' + s);
+    ok(!(X.some(hRun) && Y.some(y => str(y) && tg(y, 'legs'))), label + ': hard run the day before legs (' + k + '): ' + s);
+    ok(!(X.some(x => tg(x, 'legs')) && Y.some(hRun)), label + ': hard run the day after legs (' + k + '): ' + s);
+  }
+  for (let k = 0; k < 7; k++) {
+    const X = dayIds(w, r, k);
+    ok(X.filter(x => tg(x, 'hard') || (str(x) && tg(x, 'legs'))).length < 2, label + ': two hard efforts on one day (' + k + '): ' + s);
+  }
+  ['UK', 'OA', 'OB'].forEach(id => ok(r.result.indexOf(id) >= 0, label + ': ' + id + ' lost: ' + s));
+  eq(r.warn, [], label + ' warnings');
+}
+test('20 evening sessions count: week B, Mon lower swapped for run intervals → lower body not on Tue (after hard run) nor Wed (bike intervals pm)', () => {
+  const w = nwk('B', '2027-01-11'), r = P.rebalanceWeek(w, { type: 'swap', d: '2027-01-11', id: 'RI' });
+  ok(r.ok, r.err);
+  eq(r.result[0], 'RI');
+  ok(r.result[1] !== 'UK' && r.result[2] !== 'UK', 'UK not Tue/Wed: ' + r.result.join(','));
+  eq(r.result.slice(1, 4), ['OA', 'RE', 'OB'], 'Tue–Thu as planned (moving one session beats moving two)');
+  eq(r.result[4], 'UK', 'lower body takes the optional Flex day');
+  sane(w, r, 'swap');
+});
+test('21 never upper body two days in a row (the QA case: Upper A was moved to Fri right after Upper B)', () => {
+  ['A', 'B'].forEach(ab => ['RI', 'RE', 'Z2'].forEach(id => {
+    const w = nwk(ab, '2027-01-11'), r = P.rebalanceWeek(w, { type: 'swap', d: '2027-01-11', id });
+    ok(r.ok, r.err); sane(w, r, ab + ' swap Mon → ' + id);
+  }));
+});
+test('22 never a hard run the day before leg day, also across the week (Sunday before the Monday lower body)', () => {
+  // week A, Wed intervals skipped: the intervals may not land on Sunday (Mon next week = lower body) nor before Flex legs
+  const w = nwk('A', '2027-01-13'), r = P.rebalanceWeek(w, { type: 'skip', d: '2027-01-13' });
+  ok(r.ok, r.err);
+  ok(r.result[6] !== 'RI', 'no intervals on Sunday: ' + r.result.join(','));
+  sane(w, r, 'skip Wed');
+  // a hard run put on Sunday by hand is allowed, but the preview warns
+  const r2 = P.rebalanceWeek(nwk('A', '2027-01-11'), { type: 'move', d: '2027-01-13', to: '2027-01-17' });
+  ok(r2.ok, r2.err);
+  ok(r2.warn.some(x => x.rule === 'runLegs' && x.d === '2027-01-17'), 'warns: ' + JSON.stringify(r2.warn));
+});
+test('23 scenario «gym today replaced by a run» (Mon, week A, easy run): lower body comes back, week stays sane', () => {
+  const w = nwk('A', '2027-01-11'), r = P.rebalanceWeek(w, { type: 'swap', d: '2027-01-11', id: 'RE' });
+  ok(r.ok, r.err);
+  eq(r.result[0], 'RE');
+  ok(r.result.indexOf('UK') > 0, 'lower body later in the week: ' + r.result.join(','));
+  ok(r.result.indexOf('UK') !== 2, 'not on the intervals day');
+  sane(w, r, 'gym→run');
+  eq(r.dropped.filter(x => !P.isOpt(x.id, SA)), [], 'only optional sessions dropped');
+});
+test('24 scenario «Tue missed» (whole day, also the evening): Upper A finds a day without two upper days in a row', () => {
+  ['A', 'B'].forEach(ab => {
+    const pm = NW[ab].pm.slice(); pm[1] = '';
+    const w = nwk(ab, '2027-01-12', { pm }), r = P.rebalanceWeek(w, { type: 'skip', d: '2027-01-12' });
+    ok(r.ok, r.err);
+    eq(r.result[1], 'REST');
+    ok(r.result.indexOf('OA') > 1, ab + ': Upper A rescheduled: ' + r.result.join(','));
+    sane(w, r, ab + ' Tue missed');
+    eq(r.dropped.filter(x => !P.isOpt(x.id, SA)), [], 'nothing mandatory dropped');
+  });
+});
+test('25 scenario «Thu moved»: Upper B to Fri (Flex gives way), the Thu evening run stays, no rule broken', () => {
+  ['A', 'B'].forEach(ab => {
+    const w = nwk(ab, '2027-01-14'), r = P.rebalanceWeek(w, { type: 'move', d: '2027-01-14', to: '2027-01-15' });
+    ok(r.ok, r.err);
+    eq(r.result[3], 'REST'); eq(r.result[4], 'OB');
+    eq(r.result.slice(0, 3), NW[ab].ids.slice(0, 3), 'past days unchanged');
+    sane(w, r, ab + ' Thu→Fri');
+  });
+  // moved to Wed in week A: intervals and Upper A next to it must make room
+  const w = nwk('A', '2027-01-12'), r = P.rebalanceWeek(w, { type: 'move', d: '2027-01-14', to: '2027-01-13' });
+  ok(r.ok, r.err); eq(r.result[2], 'OB');
+  sane(w, r, 'A Thu→Wed');
+});
+test('26 late in the day: nothing new is planned for today', () => {
+  const w = nwk('B', '2027-01-12', { late: true });
+  const r = P.rebalanceWeek(w, { type: 'skip', d: '2027-01-14' });
+  ok(r.ok, r.err); eq(r.result[1], 'OA', 'today keeps its own session');
+  const r2 = P.rebalanceWeek(nwk('B', '2027-01-12'), { type: 'swap', d: '2027-01-13', id: 'UK' });
+  ok(r2.ok, r2.err);
+  const r3 = P.rebalanceWeek(nwk('B', '2027-01-12', { late: true }), { type: 'swap', d: '2027-01-13', id: 'UK' });
+  ok(r3.result[1] === 'OA', 'late: today not touched: ' + r3.result.join(','));
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);
