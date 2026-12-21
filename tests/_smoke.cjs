@@ -1,0 +1,84 @@
+/* UI smoke test: loads the real app scripts with a tiny fake DOM and clicks through the main flows
+   (all pages render, flexible week swap/apply/undo/move/skip, rest bar, running workout, Claude import keeps data).
+   No browser, no network, synthetic data only. Run: node tests/_smoke.cjs  (exit code 1 on a failure) */
+const fs=require('fs'),vm=require('vm'),path=require('path');
+const els={};
+const mk=()=>({innerHTML:'',textContent:'',value:'',className:'',style:{},dataset:{},children:[],classList:{add(){},remove(){},toggle(){},contains(){return false;}},
+  addEventListener(){},removeEventListener(){},setAttribute(){},getAttribute(){return null;},removeAttribute(){},appendChild(){},remove(){},insertAdjacentHTML(){},
+  querySelector:()=>mk(),querySelectorAll:()=>[],closest:()=>null,focus(){},blur(){},click(){},scrollTo(){},scrollIntoView(){},getBoundingClientRect:()=>({top:0,left:0,width:0,height:0})});
+const el=s=>els[s]||(els[s]=mk());
+const store={};
+global.window=global;
+global.localStorage={getItem:k=>k in store?store[k]:null,setItem:(k,v)=>{store[k]=String(v);},removeItem:k=>{delete store[k];}};
+global.document={querySelector:s=>s[0]==='#'?el(s):null,querySelectorAll:()=>[],getElementById:id=>el('#'+id),addEventListener(){},removeEventListener(){},
+  createElement:()=>mk(),body:mk(),head:mk(),documentElement:mk(),visibilityState:'visible',activeElement:null,title:''};
+Object.defineProperty(global,'navigator',{value:{onLine:false,userAgent:'node',clipboard:null},configurable:true});
+global.location={hostname:'x',protocol:'file:',search:'',hash:'',href:'file:///x'};
+global.innerWidth=400;global.scrollY=0;global.scrollTo=()=>{};global.addEventListener=()=>{};global.matchMedia=()=>({matches:false,addEventListener(){},addListener(){}});
+global.fetch=()=>Promise.reject(new Error('offline'));
+global.setInterval=()=>0;global.requestAnimationFrame=f=>setTimeout(f,0);
+const old={v:1,settings:{theme:'auto',footballEnd:'2026-12-07',fresh:'2026-11-09'},
+  days:{'2026-12-15':{plan:'RIDE',sleep:7.5},'2026-12-18':{note:'x'}},weights:{'2026-12-20':80.1},measures:[],
+  bench:{k5:[{date:'2026-11-15',v:1290}]},sessions:[{id:'s1',date:'2026-12-16',type:'A',sets:{}}],targets:{},weeks:{},gsrc:{},gdel:{},tomb:{},
+  custom:{sessions:{MOB:{t:'Mobility + core',d:'30 min',k:'r'}},focus:{}}};
+store['silas.life.v1']=JSON.stringify(old);
+const root=path.join(__dirname,'..','js');
+let pass=0,fail=0;
+const ok=(v,msg)=>{if(v){pass++;}else{fail++;console.log('FAIL '+msg);}};
+['config','plan','ampel','lift','app','sync','garmin','brief','os','push'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
+const LD=window.LD,view=()=>el('#view').innerHTML,strip=h=>h.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+const go=(a,ds)=>LD.ACT[a]({dataset:ds||{}});
+const sheet=()=>{const h=view(),i=h.indexOf('class="os-sheet"');return i<0?'':strip(h.slice(i));};
+try{
+  const st=LD.state,t=LD.T(),wk=()=>LD.weekDays(LD.monday(t)).map(d=>LD.planFor(d).id+(st.days[d]&&st.days[d].skip?'(skip)':'')).join(',');
+  ok(st.plan&&st.plan.from==='legacy','old state migrated to a plan');
+  ['today','cal','train','prog','more'].forEach(tab=>{LD.ui.tab=tab;LD.render();ok(view().length>500,'page '+tab+' renders ('+view().length+')');ok(!/undefined|NaN/.test(strip(view())),'page '+tab+' has no undefined/NaN: '+(strip(view()).match(/.{0,40}(undefined|NaN).{0,40}/)||[''])[0]);});
+  LD.ui.tab='cal';LD.render();
+  ok(view().includes('os-phl'),'block has a phase legend');
+  const before=wk();
+  go('osSheet',{t:'adjust',d:t});
+  ok(view().includes('os-sw-id')&&view().includes('<optgroup'),'adjust sheet with grouped swap list');
+  ok(/value="" selected disabled/.test(view()),'swap list has no preselected session');
+  el('#os-sw-id').value='RUN_E';go('osSwap');
+  ok(LD.ui.osSheet&&LD.ui.osSheet.t==='rebal','swap opens the rebalance preview');
+  ok(/Rest of the week/.test(sheet()),'preview text');
+  go('osRebApply');
+  ok(LD.planFor(t).id==='RUN_E','apply: today is the easy run');
+  LD.render();ok(view().includes('os-why'),'changed day shows why');
+  go('osUndo');
+  ok(wk()===before,'undo restores the week: '+wk()+' vs '+before);
+  go('osSheet',{t:'adjust',d:LD.add(t,1)});go('osMove',{to:LD.add(t,3)});
+  ok(LD.ui.osSheet&&LD.ui.osSheet.t==='rebal','move opens the preview');
+  go('osRebOnly');
+  ok(wk()!==before,'only this change: week changed');
+  go('osUndo');ok(wk()===before,'undo after move');
+  go('osSheet',{t:'adjust',d:LD.add(t,2)});go('osAdj',{v:'skip'});
+  ok(/skipped/.test(sheet()),'skip preview');go('osClose');
+  // gym log: log a set → rest bar with "Next", finish stops it, a running workout survives a tab change
+  LD.ui.tab='train';LD.ui.date=t;LD.ui.tmode='B';LD.render();
+  ok(view().includes('data-a="setOk"'),'gym log renders sets');
+  go('setOk',{ex:'pu',i:'0'});
+  ok(/rest show/.test(el('#rest').className),'rest bar shows after a set');
+  ok(/Next: /.test(el('#rest').innerHTML),'rest bar says what comes next');
+  ok(LD.activeWorkout()&&LD.activeWorkout().type==='B','workout is running');
+  go('nav',{id:'today'});LD.render();
+  ok(/Workout running/.test(view()),'Today shows the running workout');
+  go('nav',{id:'train'});
+  ok(LD.ui.tmode==='B','back on Training the running workout is still open');
+  LD.render();go('finish');
+  ok(el('#rest').className==='rest','finish stops the rest timer');
+  ok(!LD.activeWorkout(),'finished workout is not running any more');
+  // Claude import keeps the user's data
+  LD.ui.tab='more';LD.render();
+  const n0={s:st.sessions.length,b:st.bench.k5.length,w:Object.keys(st.weights).length};
+  el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"New block","plan":{"sessions":{"TEMPO":{"t":"Tempo run","k":"c","min":40,"tags":["hard"]}},"phases":[{"from":"2027-01-04","to":"2027-01-31","name":"Build 1","week":["A","TEMPO","B","RUN_E","C","RIDE","REST"]}],"tests":{"2027-01-30":{"t":"5 km test","k":"c","tests":["k5"]}}}}\n```';
+  go('clCheck');
+  ok(/New session: Tempo run/.test(strip(view())),'import preview in plain words');
+  ok(/Mon Strength A · Tue Tempo run/.test(strip(view())),'phase week with names, not codes');
+  go('clApply');
+  ok(LD.planFor('2027-01-05').id==='TEMPO','imported phase applies');
+  ok(st.sessions.length===n0.s&&st.bench.k5.length===n0.b&&Object.keys(st.weights).length===n0.w,'import keeps sessions, tests and weights');
+  ok((st.custom.sessions||{}).MOB,'own sessions kept');
+}catch(e){ok(false,'exception '+e.stack);}
+console.log(pass+' passed, '+fail+' failed');
+process.exit(fail?1:0);
