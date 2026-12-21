@@ -876,7 +876,7 @@ const ACT={
  sumBack:()=>{ui.sum=null;render();},
  nav:t=>{
    const n=NAV_PHONE.find(x=>x.id===t.dataset.id);if(!n)return;
-   ui.tab=n.tab;ui.osD=null;
+   ui.tab=n.tab;ui.osD=null;if(n.tab==='cal')ui.osw=null; /* the plan opens on this week */
    if(n.tab==='train'){ /* a running workout stays open until Finish */
      const run=activeWorkout(),p=planFor(T());ui.date=T();
      ui.tmode=run&&!(p.k==='s'&&p.tm===run.type)?run.type:'day';

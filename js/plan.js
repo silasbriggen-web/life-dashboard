@@ -56,9 +56,9 @@ function tagsOf(id,s){
 }
 function sport(id,s){
   const txt=(String(id||'')+' '+((s&&s.t)||'')).toLowerCase();
-  if(/run|lauf|k5|r800|jog/.test(txt))return 'run';
-  if(/ride|zwift|bike|ftp|zw_|vo4|cycl/.test(txt))return 'bike';
-  return 'other';
+  const run=/run|lauf|k5|r800|jog/.test(txt),bike=/ride|zwift|bike|ftp|zw_|vo4|cycl/.test(txt);
+  if(run&&(bike||/\bor\b|\boder\b|ski/.test(txt)))return 'other'; /* "long ride, long run or ski": a choice, not a run */
+  return run?'run':bike?'bike':'other';
 }
 
 /* all session templates: the default ones, overlaid by the plan's own */
@@ -104,9 +104,19 @@ function testOn(plan,s){
 }
 function restId(S){if(S&&S.REST)return 'REST';const k=Object.keys(S||{}).find(x=>S[x]&&S[x].k==='r');return k||'REST';}
 /* the planned session without the day's own override */
+/* before the first phase of an imported plan there was no plan: the neutral default week must not show up there
+   (it would turn past days into "not logged"). Only when the week was never set (weekSet comes with a week from Claude). */
+const NOPLAN={id:'NOPLAN',t:'No plan yet',d:'Before the plan started.',k:'r',tags:[]};
+function beforePlan(plan,s){
+  if(!plan||plan.from==='legacy'||plan.weekSet||!Array.isArray(plan.phases)||!plan.phases.length)return false;
+  if(valid7(plan.week)&&plan.week.join()!==DEFAULT.week.join())return false;
+  const first=plan.phases.map(p=>p&&p.from).filter(isDate).sort()[0];
+  return !!first&&s<first;
+}
 function planAuto(plan,s,S){
   S=S||sessionsOf(plan);
   const t=testOn(plan,s);if(t)return t;
+  if(beforePlan(plan,s))return Object.assign({},NOPLAN);
   const id=weekFor(plan,s)[dow(s)];
   return S[id]||S[DEFAULT.week[dow(s)]]||S[restId(S)];
 }
@@ -257,7 +267,7 @@ function mergePlan(cur,x){
   }
   base.sessions=Object.assign({},base.sessions||{},cp(x.sessions||{}));
   if(x.replace&&cur.templates)base.templates=cp(cur.templates); /* strength templates are never dropped by a plan replace */
-  if(x.week)base.week=x.week.slice();
+  if(x.week){base.week=x.week.slice();base.weekSet=1;}
   ['weekB','pm','pmB'].forEach(f=>{if(x[f])base[f]=x[f].slice();});
   if(x.ab)base.ab=Object.assign({},base.ab||{},x.ab);
   if(x.phases&&x.phases.length){

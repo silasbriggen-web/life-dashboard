@@ -176,7 +176,7 @@ test('15 an empty day keeps its own rest session (deload stays deload)', () => {
 test('planFor: default week, test date, phase and day override', () => {
   const plan = {
     sessions: { FTP: { t: 'FTP test', k: 'c' } },
-    week: ['A', 'RUN_E', 'B', 'RUN_I', 'C', 'RIDE', 'REST'],
+    week: ['A', 'RUN_E', 'B', 'RUN_I', 'C', 'RIDE', 'REST'], weekSet: 1,
     phases: [{ from: '2027-02-01', to: '2027-02-07', name: 'Deload', week: ['REST', 'RUN_E', 'REST', 'RUN_E', 'REST', 'RIDE', 'REST'] }],
     tests: { '2027-01-06': { t: '5 km test', k: 'c' } }
   };
@@ -189,6 +189,16 @@ test('planFor: default week, test date, phase and day override', () => {
   eq(P.planFor(plan, MON, { plan: 'RIDE' }).id, 'RIDE', 'override wins');
   eq(P.planFor(plan, '2027-01-06', { plan: 'B' }).id, 'B', 'override beats test, like before');
   eq(P.planFor({}, MON).id, 'A', 'empty plan: neutral default');
+});
+
+test('planFor: before the first imported phase there is no plan (no built-in week in the past)', () => {
+  const np = P.mergePlan(P.defaultPlan(), P.parsePlan({ sessions: { UK: { t: 'Lower', k: 's' } },
+    phases: [{ from: '2026-12-21', week: ['UK', 'REST', 'UK', 'REST', 'UK', 'REST', 'REST'] }] }, id => !!P.sessionsOf({}).hasOwnProperty(id)).plan);
+  eq(P.planFor(np, '2026-12-14').id, 'NOPLAN'); eq(P.planFor(np, '2026-12-14').k, 'r');
+  eq(P.planFor(np, '2026-12-21').id, 'UK');
+  eq(P.planFor(np, '2026-12-14', { plan: 'UK' }).id, 'UK', 'a day override still wins');
+  const withWeek = P.mergePlan(np, P.parsePlan({ week: ['UK', 'REST', 'REST', 'REST', 'REST', 'REST', 'REST'] }, id => id === 'UK' || id === 'REST').plan);
+  eq(P.planFor(withWeek, '2026-12-14').id, 'UK', 'an explicit week counts before the phases');
 });
 
 /* ---------- migrate ---------- */

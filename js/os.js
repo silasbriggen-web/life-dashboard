@@ -168,10 +168,10 @@ function typeOf(p){
   if(!p||p.k==='r')return {t:'Rest',c:'rest'};
   if(TESTS[p.id])return {t:'Test',c:'test'};
   if(p.k==='s')return {t:'Lift',c:'lift'};
-  const s=(p.id||'')+' '+(p.t||'');
-  if(/RUN|R800|K5|run|lauf/i.test(s))return {t:'Run',c:'run'};
-  if(/ZW|FTP|RIDE|VO4|ride|bike|zwift/i.test(s))return {t:'Bike',c:'bike'};
-  return {t:'Cardio',c:'run'};
+  const sp=window.LDPlan.sport(p.id,p); /* one rule for the sport (js/plan.js): a "ride, run or ski" choice is Endurance */
+  if(sp==='run')return {t:'Run',c:'run'};
+  if(sp==='bike')return {t:'Bike',c:'bike'};
+  return {t:/long|endurance|ski|ausdauer/i.test((p.t||'')+' '+(p.id||''))?'Endurance':'Cardio',c:'endu'};
 }
 
 /* ---------- layout pieces: few surfaces, clear hierarchy (Whoop / Oura / Apple Fitness / Hevy) ---------- */
@@ -379,6 +379,23 @@ function weekInput(d){
   /* evening sessions count for the rules; the Sunday before and the Monday after too; from 16:00 nothing new is put on today */
   return {days:days,sessions:S,today:t,prev:near(LD.add(LD.monday(d),-1)),next:near(LD.add(LD.monday(d),7)),late:new Date().getHours()>=16};
 }
+/* sessions that are in the plan from today on (week, A/B, evening, current and coming phases), grouped for a select.
+   Old built-in sessions the plan does not use any more are left out; with no phases at all the whole list is used. */
+function currentIds(){
+  const pl=LD.state.plan||{},t=LD.T(),ids=new Set(),PT=LD.PT||{};
+  const addAll=a=>(Array.isArray(a)?a:[]).forEach(x=>{if(x&&PT[x])ids.add(x);});
+  const ph=(pl.phases||[]).filter(p=>p&&(!p.to||p.to>=t));
+  ph.forEach(p=>{addAll(p.week);addAll(p.weekB);addAll(p.pm);addAll(p.pmB);});
+  if(!ph.length||pl.weekSet||pl.from==='legacy'){addAll(pl.week);addAll(pl.weekB);addAll(pl.pm);addAll(pl.pmB);}
+  Object.keys(pl.sessions||{}).forEach(k=>{if(PT[k]&&!/^(PREP|TRIP)$/.test(k)&&(pl.sessions[k].tm||pl.sessions[k].opt))ids.add(k);}); /* own strength templates and optional blocks */
+  if(!ids.size)Object.keys(PT).forEach(k=>ids.add(k));
+  return Array.from(ids).filter(k=>!/^(PREP|TRIP|NOPLAN)$/.test(k));
+}
+function sessionOptions(keep,ph){
+  const PT=LD.PT||{},G=[['Strength',p=>p.k==='s'],['Run',p=>p.k==='c'&&typeOf(p).c==='run'],['Bike',p=>p.k==='c'&&typeOf(p).c==='bike'],['Other',p=>p.k==='c'&&['run','bike'].indexOf(typeOf(p).c)<0],['Rest',p=>p.k==='r']];
+  const ids=currentIds().filter(k=>PT[k]&&keep(k));
+  return '<option value="" selected disabled>'+esc(ph)+'</option>'+G.map(g=>{const xs=ids.filter(k=>g[1](PT[k]));return xs.length?'<optgroup label="'+g[0]+'">'+xs.map(k=>'<option value="'+k+'">'+esc(LD.planName(PT[k]))+'</option>').join('')+'</optgroup>':'';}).join('');
+}
 function rebal(change){
   const w=weekInput(change.d),r=window.LDPlan.rebalanceWeek(w,change,{dayName:d=>DAYN[dw(d)]});
   if(!r.ok){LD.toast(r.err);return;}
@@ -452,26 +469,28 @@ function sheet(){
       +'<label class="os-cb"><input type="checkbox" id="os-fb-pain"'+(f.pain?' checked':'')+'> Pain or something felt off</label>'
       +'<div class="os-sheet-b"><button class="btn os-go" data-a="osSaveFb">Save</button></div>';
   }else if(S.t==='adjust'){
-    const d=S.d,x=dayOf(d),p=LD.planFor(d),PT=LD.PT||{};
+    const d=S.d,x=dayOf(d),p=LD.planFor(d),PT=LD.PT||{},isRest=p.k==='r'&&!x.skip,changed=!!(x.mode||x.skip||x.plan||(x.extra||[]).length);
     const opt=(v,t,sub,on)=>'<button class="os-opt'+(on?' on':'')+'" data-a="osAdj" data-v="'+v+'"><b>'+t+'</b><small>'+sub+'</small></button>';
-    h='<h2>Adjust the day</h2><p class="os-muted">'+esc(longDate(d))+' · '+esc(LD.planName(p))+'</p><div class="os-opts">'
-      +opt('orig','Original plan','Undo all changes for this day',!x.mode&&!x.skip&&!x.plan&&!(x.extra||[]).length)
-      +opt('short','Short on time','Shorter version, keep the key part',x.mode==='short')
-      +opt('travel','On the road','20 min without equipment',x.mode==='travel')
-      +opt('easy','Easy instead','Recovery: easy 30 min or a walk',x.mode==='easy')
-      +opt('skip','Skip',x.skip?'Skipped. Tap to bring it back':'Drop it; the app suggests where it can go',!!x.skip)
-      +'</div>';
+    h='<h2>'+(isRest?'Rest day':'Adjust the day')+'</h2><p class="os-muted">'+esc(longDate(d))+' · '+esc(LD.planName(p))+'</p>';
+    if(!isRest||changed){
+      h+='<div class="os-opts">'+opt('orig','Original plan','Undo all changes for this day',!changed);
+      if(!isRest)h+=opt('short','Short on time','Shorter version, keep the key part',x.mode==='short')
+        +opt('travel','On the road','20 min without equipment',x.mode==='travel')
+        +opt('easy','Easy instead','Recovery: easy 30 min or a walk',x.mode==='easy');
+      if(!isRest||x.skip)h+=opt('skip','Skip',x.skip?'Skipped. Tap to bring it back':'Drop it; the app suggests where it can go',!!x.skip);
+      h+='</div>';
+    }
     const t2=LD.T();
     h+=(x.why?'<p class="os-note">'+whyHtml(x)+'</p>':'')
-      +'<label class="os-fl" for="os-sw-id">Swap session</label><div class="os-addx"><select class="sel" id="os-sw-id">'+Object.keys(PT).filter(k=>['PREP','TRIP'].indexOf(k)<0&&k!==p.id).map(k=>'<option value="'+k+'">'+esc(PT[k].t)+'</option>').join('')+'</select><button class="btn ghost" data-a="osSwap">Swap</button></div>';
+      +'<label class="os-fl" for="os-sw-id">'+(isRest?'Add a session':'Swap session')+'</label><div class="os-addx"><select class="sel" id="os-sw-id">'+sessionOptions(k=>k!==p.id,isRest?'Choose a session':'Swap for …')+'</select><button class="btn ghost" data-a="osSwap">'+(isRest?'Add':'Swap')+'</button></div>';
     if(p.k!=='r'&&!x.skip){
       const mv=LD.weekDays(LD.monday(d)).filter(n=>n!==d&&n>=t2);
       h+='<label class="os-fl">Move «'+esc(LD.planName(p))+'» to another day</label>'
         +(mv.length?'<div class="os-movers">'+mv.map(n=>'<button class="os-mv" data-a="osMove" data-to="'+n+'"><b>'+DAYN[dw(n)]+' '+pd(n).getDate()+'.</b><small>'+esc(dayOf(n).skip?'Skipped':LD.planName(LD.planFor(n)))+'</small></button>').join('')+'</div>':'<p class="os-muted">No other day left this week.</p>');
     }
     h+=undoBtn(LD.monday(d));
-    h+='<label class="os-fl">Add a second session</label><div class="os-addx"><select class="sel" id="os-x-id">'+Object.keys(PT).filter(k=>k!=='PREP'&&PT[k].k!=='r').map(k=>'<option value="'+k+'">'+esc(PT[k].t)+'</option>').join('')+'</select><input class="in" id="os-x-at" type="time" value="17:00" aria-label="Time"><button class="btn ghost" data-a="osAddExtra">Add</button></div>'
-      +'<label class="os-fl">Time of the planned session</label><div class="os-addx"><input class="in" id="os-at" type="time" value="'+esc(x.at||timeOf(p)||'')+'" aria-label="Time"><button class="btn ghost" data-a="osSetAt">Set time</button></div>';
+    if(!isRest)h+='<label class="os-fl" for="os-x-id">Add a second session</label><div class="os-addx os-addx2"><select class="sel" id="os-x-id">'+sessionOptions(k=>PT[k].k!=='r','Choose a session')+'</select><input class="in" id="os-x-at" type="time" value="17:00" aria-label="Time"><button class="btn ghost" data-a="osAddExtra">Add</button></div>'
+      +'<label class="os-fl" for="os-at">Time of the planned session</label><div class="os-addx"><input class="in" id="os-at" type="time" value="'+esc(x.at||timeOf(p)||'')+'"><button class="btn ghost" data-a="osSetAt">Set time</button></div>';
   }else if(S.t==='rebal'){
     const L=rebLines(S),any=L.sug.length||L.drop.length;
     h='<h2>Rest of the week</h2><p class="os-muted">'+esc(L.head.join(' · '))+'</p>'
@@ -518,11 +537,13 @@ function blockHtml(t){
     if(l&&l.key===key)l.n++;else seg.push({key:key,name:ph?(ph.name||'Phase'):'Base',m:d,n:1});
   }
   const pos=d=>Math.max(0,Math.min(100,LD.diff(from,d)/span*100));
+  /* labels only in segments wide enough (about 4 weeks); every phase is in the legend below with its dates */
   let h='<div class="os-block"><div class="os-track">';
-  seg.forEach(s=>{h+='<div class="os-seg '+segCls(s.name)+'" style="left:'+pos(s.m).toFixed(2)+'%;width:'+(s.n/span*100).toFixed(2)+'%" title="'+esc(s.name+' · '+LD.fmtS(s.m))+'"><span>'+esc(s.name)+'</span></div>';});
+  seg.forEach(s=>{const wide=s.n>=14&&s.n/span>=Math.min(.3,Math.max(.12,(s.name.length*7+24)/340));h+='<div class="os-seg '+segCls(s.name)+(wide?'':' narrow')+'" style="left:'+pos(s.m).toFixed(2)+'%;width:'+(s.n/span*100).toFixed(2)+'%" title="'+esc(s.name+' · '+LD.fmtS(s.m))+'">'+(wide?'<span>'+esc(s.name)+'</span>':'')+'</div>';});
   h+='<div class="os-now" style="left:'+pos(t).toFixed(2)+'%"><b>Now</b></div></div><div class="os-marks">';
   for(let i=0;i<span;i++){const d=LD.add(from,i),nm=testName(LD.planFor(d));if(nm)h+='<div class="os-mark" style="left:'+pos(d).toFixed(2)+'%"><i></i><b>'+esc(nm)+'</b><small>'+esc(LD.fmtS(d))+'</small></div>';}
-  h+='</div><div class="os-ends"><span>'+esc(LD.fmtS(from))+'</span><span>'+esc(LD.fmtS(to))+'</span></div></div>';
+  h+='</div><div class="os-ends"><span>'+esc(LD.fmtS(from))+'</span><span>'+esc(LD.fmtS(to))+'</span></div>';
+  h+='<ul class="os-phl">'+seg.map(s=>{const e=LD.add(s.m,s.n-1),cur=s.m<=t&&t<=e;return '<li'+(cur?' class="cur"':'')+'><i class="os-seg-dot '+segCls(s.name)+'" aria-hidden="true"></i><b>'+esc(s.name)+'</b><span>'+esc(LD.fmtS(s.m))+' – '+esc(LD.fmtS(e))+' · '+(s.n>=14?Math.round(s.n/7)+' wk':s.n+' d')+'</span></li>';}).join('')+'</ul></div>';
   return h;
 }
 const TEST_BENCH={FTP:'ftp',K5:'k5',VO4:'vo2'};
@@ -539,7 +560,7 @@ function plan(){
   days.forEach(d=>{
     const x=dayOf(d),sls=slots(d),logged=done(d,d),any=sls.some(sl=>isDone(d,sl)),work=sls.some(sl=>sl.p.k!=='r'&&!sl.p.opt); /* skipping an optional session is never "not logged" */
     w+='<div class="os-day'+(d===t?' today':'')+(d<t?' past':'')+(x.why?' chg':'')+'" role="button" tabindex="0" data-a="osDay" data-date="'+d+'"><span class="os-dh"><b>'+DAYN[dw(d)]+'</b><small>'+(d===t?'Today':pd(d).getDate()+' '+MON[pd(d).getMonth()])+'</small>'+(d>=t?wxTile(d):'')+'</span>'
-      +'<span class="os-dsl">'+(sls.length?sls.map(sl=>{const ty=typeOf(sl.p);return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">Skipped</span>')
+      +'<span class="os-dsl">'+(sls.length?sls.map(sl=>{const ty=typeOf(sl.p),op=sl.p.opt&&sl.p.k!=='r';return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+(op?' opt':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(op?'<span class="os-optb">optional</span>':'')+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">Skipped</span>')
       +(x.mode?'<span class="os-chip mode">'+esc(MODE[x.mode])+'</span>':'')+whyHtml(x)
       +(d>=t?'<button class="os-link os-dedit" data-a="osSheet" data-t="adjust" data-d="'+d+'" aria-label="Change '+DAYN[dw(d)]+'">Change</button>':'')+'</span>'
       +(logged.length?'<span class="os-ok">✓ '+logged.map(z=>sessMin(z)+' min').join(' + ')+'</span>':any?'<span class="os-ok">✓ done</span>':x.skip?'<span class="os-miss">skipped</span>':d<t&&work?'<span class="os-miss">not logged</span>':'<span></span>')+'</div>';
@@ -561,12 +582,12 @@ function trainTop(s){
   const t=LD.T(),p=LD.planFor(s),ty=typeOf(p);
   const nav='<span class="os-wnav"><button class="ib" data-a="dprev" aria-label="Previous day">‹</button>'+(s!==t?'<button class="ib t" data-a="osToday">Today</button>':'')+'<button class="ib" data-a="dnext" aria-label="Next day">›</button></span>';
   const w=watchLifts(s,s)[0],x=dayOf(s),sls=slots(s),main=sls.find(q=>q.key==='main'),fb=fbOf(s,'main');
-  let h=hero('Training · '+(s===t?'today':esc(longDate(s))),esc(LD.planName(p))+'.','',['<span class="os-chip '+ty.c+'">'+ty.t+'</span>',p.d&&p.k!=='r'?esc(String(p.d).split(/[.]/)[0].slice(0,90)):null,w?'Watch: <b>'+esc(w.min)+' min</b>'+(w.hr?' · '+esc(w.hr)+' bpm':''):null,LD.planSel?LD.planSel(s):null],nav);
+  let h=hero('Training · '+(s===t?'today':esc(longDate(s))),esc(LD.planName(p))+'.','',[p.k!=='r'?'<span class="os-chip '+ty.c+'">'+ty.t+'</span>':null,p.d&&p.k!=='r'?esc(String(p.d).split(/[.]/)[0].slice(0,90)):null,w?'Watch: <b>'+esc(w.min)+' min</b>'+(w.hr?' · '+esc(w.hr)+' bpm':''):null],nav);
   if(x.mode)h+='<p class="os-intro"><span class="os-chip mode">'+esc(MODE[x.mode])+'</span> '+esc(modeText(p,x.mode))+'</p>';
   if(x.why)h+='<p class="os-intro">'+whyHtml(x)+' '+undoBtn(LD.monday(s))+'</p>';
   const others=sls.filter(q=>q.key!=='main');
   if(others.length)h+='<p class="os-intro">Also today: '+others.map(q=>'<b>'+esc(LD.planName(q.p))+'</b>'+(q.at?' at '+esc(q.at):'')).join(', ')+'.</p>';
-  h+='<div class="os-trainbar"><button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+s+'">Adjust day</button>'
+  h+='<div class="os-trainbar"><button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+s+'">Adjust day</button>'+(LD.planSel?LD.planSel(s):'')
     +(main&&p.k!=='r'?(fb?'<span class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+'</span><button class="os-link" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">Edit</button>':'<button class="btn ghost" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">How did it go?</button>'):'')+'</div>';
   return h+sheet();
 }
@@ -991,7 +1012,7 @@ Object.assign(LD.ACT,{
     else setDay(d,{mode:dayOf(d).mode===v?null:v,skip:null});
     LD.toast('Day adjusted');closeSheet();
   },
-  osSwap:()=>{const d=LD.ui.osSheet.d,id=(document.getElementById('os-sw-id')||{}).value;if(id)rebal({type:'swap',d:d,id:id});},
+  osSwap:()=>{const d=LD.ui.osSheet.d,id=(document.getElementById('os-sw-id')||{}).value;if(id)rebal({type:'swap',d:d,id:id});else LD.toast('Choose a session first');},
   osAB:el=>{const P=window.LDPlan,pl=LD.state.plan,m=el.dataset.d;pl.ab=pl.ab||{};pl.ab[m]=P.abOf(pl,m)==='A'?'B':'A';LD.save();LD.render();},
   osMove:el=>{rebal({type:'move',d:LD.ui.osSheet.d,to:el.dataset.to});},
   osRebApply:()=>applyReb(true),
@@ -1004,6 +1025,7 @@ Object.assign(LD.ACT,{
   },
   osAddExtra:()=>{
     const d=LD.ui.osSheet.d,id=document.getElementById('os-x-id').value,at=document.getElementById('os-x-at').value||null;
+    if(!id){LD.toast('Choose a session first');return;}
     const ex=(dayOf(d).extra||[]).slice();ex.push({id:id,at:at});setDay(d,{extra:ex});
     LD.toast('Session added');closeSheet();
   },
