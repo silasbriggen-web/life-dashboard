@@ -54,6 +54,24 @@ try{
   go('osUndo');ok(wk()===before,'undo after move');
   go('osSheet',{t:'adjust',d:LD.add(t,2)});go('osAdj',{v:'skip'});
   ok(/skipped/.test(sheet()),'skip preview');go('osClose');
+  // evening session: own Change, skip with preview + undo, swap, move to a free evening (QA 2 N1)
+  {const P=window.LDPlan,ph=P.phaseAt(st.plan,t)||st.plan,keep=ph.pm,arr=['','','','','','',''];arr[P.dow(t)]='RUN_E';ph.pm=arr;
+    const pmId=()=>{const q=P.pmOf(st.plan,t,st.days[t]||{},LD.PT);return q?q.id:'';};
+    LD.ui.tab='today';LD.render();
+    ok(/data-k="pm"/.test(view()),'evening session has its own Change');
+    go('osSheet',{t:'adjust',d:t,k:'pm'});
+    ok(/Adjust the evening/.test(sheet())&&/Morning/.test(sheet())&&/Evening/.test(sheet()),'evening adjust sheet with morning | evening');
+    go('osAdjPm',{v:'skip'});
+    ok(/evening: Easy run skipped/.test(sheet()),'evening skip preview: '+sheet().slice(0,120));
+    go('osRebApply');ok(pmId()==='','evening skipped');
+    go('osUndo');ok(pmId()==='RUN_E','undo brings the evening back');
+    go('osSheet',{t:'adjust',d:t,k:'pm'});el('#os-sw-id').value='ZW_SS';go('osSwap');go('osRebApply');
+    ok(pmId()==='ZW_SS','evening swapped');go('osUndo');
+    const nx=LD.add(t,1);
+    if(LD.monday(nx)===LD.monday(t)){go('osSheet',{t:'adjust',d:t,k:'pm'});go('osMove',{to:nx});go('osRebApply');
+      ok(pmId()===''&&(P.pmOf(st.plan,nx,st.days[nx]||{},LD.PT)||{}).id==='RUN_E','evening moved to tomorrow');go('osUndo');}
+    ok(pmId()==='RUN_E','week back to the plan');
+    if(keep)ph.pm=keep;else delete ph.pm;LD.ui.tab='cal';}
   // gym log: log a set → rest bar with "Next", finish stops it, a running workout survives a tab change
   LD.ui.tab='train';LD.ui.date=t;LD.ui.tmode='B';LD.render();
   ok(view().includes('data-a="setOk"'),'gym log renders sets');

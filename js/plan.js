@@ -102,6 +102,14 @@ function pmFor(plan,s,S){
   const ph=phaseAt(plan,s),src=ph||plan||{},a=abOf(plan,s)==='B'&&pm7(src.pmB)?src.pmB:src.pm,id=pm7(a)?a[dow(s)]:'';
   return id&&S[id]&&S[id].k!=='r'?S[id]:null;
 }
+/* the evening session with the day's own change: day.skipPm drops it, day.planPm swaps it (or puts one on a day without) */
+function pmOf(plan,s,day,S){
+  S=S||sessionsOf(plan);
+  if(testOn(plan,s)||(day&&day.skipPm))return null;
+  const o=day&&day.planPm;
+  if(o&&S[o]&&S[o].k!=='r')return S[o];
+  return pmFor(plan,s,S);
+}
 const isOpt=(id,S)=>!!(S&&S[id]&&S[id].opt&&S[id].k!=='r');
 function testOn(plan,s){
   const t=plan&&plan.tests&&plan.tests[s];
@@ -307,6 +315,78 @@ function easyOf(id,S){
   const sp=sport(id,s);
   return Object.keys(S).find(k=>k!==id&&S[k].k==='c'&&tagsOf(k,S[k]).indexOf('easy')>=0&&tagsOf(k,S[k]).indexOf('test')<0&&sport(k,S[k])===sp)||null;
 }
+/* the training rules between sessions, shared by rebalanceWeek and changePm */
+function ruleKit(S){
+  const isRest=id=>!id||!S[id]||S[id].k==='r';
+  const has=(id,t)=>!isRest(id)&&tagsOf(id,S[id]).indexOf(t)>=0;
+  const okId=id=>id&&S[id]&&S[id].k!=='r'?id:'';
+  const ctx=o=>o?[okId(o.id),okId(o.pm)].filter(Boolean):[];
+  const isStr=id=>!isRest(id)&&S[id].k==='s';
+  const hardRun=id=>has(id,'hard')&&S[id].k!=='s'&&sport(id,S[id])==='run';
+  const hardOther=id=>has(id,'hard')&&S[id].k!=='s'&&sport(id,S[id])!=='run';
+  const legsS=id=>isStr(id)&&has(id,'legs');
+  const any=(L,f)=>L.some(f);
+  /* the rule breaks between two days (X then Y), each a list of session ids */
+  const pair=(X,Y,out)=>{
+    if(any(X,x=>has(x,'hard'))&&any(Y,y=>has(y,'hard')))out.push(['hardHard','two hard days in a row']);
+    if(any(X,x=>has(x,'legs'))&&any(Y,hardRun))out.push(['legsRun','hard run the day after legs']);
+    if(any(X,hardRun)&&any(Y,legsS))out.push(['runLegs','hard run the day before legs']);
+    const up=x=>isStr(x)&&has(x,'upper'),pureUp=x=>up(x)&&!has(x,'legs');
+    if(any(X,pureUp)&&any(Y,pureUp))out.push(['sameMuscle','upper body two days in a row']);
+    else if(any(X,up)&&any(Y,up))out.push(['upperMix','upper body two days in a row']); /* a full-body day next to an upper day: not ideal, not wrong */
+    else if(any(X,legsS)&&any(Y,legsS))out.push(['sameMuscle','legs two days in a row']);
+    if(any(X,legsS)&&any(Y,hardOther))out.push(['legsHard','hard ride the day after legs']);
+    if(any(X,hardOther)&&any(Y,legsS))out.push(['hardLegs','hard ride the day before legs']);
+  };
+  const oneDay=(X,out)=>{
+    const big=X.filter(x=>hardRun(x)||hardOther(x)||legsS(x)).length+Math.max(0,X.filter(isStr).length-1);
+    if(big>=2)out.push(['twoHard','two hard sessions on one day']);
+  };
+  return {isRest:isRest,has:has,okId:okId,ctx:ctx,legsS:legsS,any:any,pair:pair,oneDay:oneDay};
+}
+/* a change to an evening session (skip, swap, move to another evening). Nothing else in the week moves:
+   the morning plan stays, only rule breaks the change brings in are reported (warn).
+   week: like rebalanceWeek (days[].pm = the evening id, days[].pmLock = evening done); change: {type, d, id | to} */
+function changePm(week,change,rules){
+  rules=Object.assign({dayName:null},rules||{});
+  const S=(week&&week.sessions)||{},days=(week&&week.days)||[],n=days.length;
+  const today=(week&&week.today)||(days[0]&&days[0].d),name=rules.dayName||(d=>DAY[dow(d)]);
+  const K=ruleKit(S),R=restId(S),fail=e=>({ok:false,err:e}),title=id=>(S[id]&&S[id].t)||id;
+  const ch=change||{},idx=d=>days.findIndex(x=>x.d===d),i=idx(ch.d);
+  if(i<0)return fail('That day is not in this week.');
+  const am=days.map(x=>x.id||R),pm0=days.map(x=>K.okId(x.pm)),pm=pm0.slice(),direct=[];
+  if(days[i].d<today||days[i].pmLock)return fail('This evening is past or done.');
+  if(!pm0[i])return fail('No evening session on this day.');
+  if(ch.type==='skip'){
+    pm[i]='';direct.push({d:days[i].d,from:pm0[i],to:R,kind:'skip',slot:'pm',why:'skipped'});
+  }else if(ch.type==='swap'){
+    if(!S[ch.id])return fail('Unknown session.');
+    if(ch.id===pm0[i])return fail('That is already the plan.');
+    pm[i]=K.okId(ch.id);
+    direct.push(pm[i]?{d:days[i].d,from:pm0[i],to:ch.id,kind:'swap',slot:'pm',why:'swapped for '+title(pm0[i])}:{d:days[i].d,from:pm0[i],to:R,kind:'skip',slot:'pm',why:'skipped'});
+  }else if(ch.type==='move'){
+    const j=idx(ch.to);
+    if(j<0||j===i)return fail('Pick another day of this week.');
+    if(days[j].d<today||K.has(am[j],'test'))return fail('That day is past or a test day.');
+    if(pm0[j])return fail('That evening already has a session.');
+    pm[j]=pm0[i];pm[i]='';
+    direct.push({d:days[i].d,from:pm0[i],to:R,kind:'moveOut',slot:'pm',why:'moved to '+name(days[j].d)});
+    direct.push({d:days[j].d,from:'',to:pm0[i],kind:'moveIn',slot:'pm',why:'moved from '+name(days[i].d)});
+  }else return fail('Unknown change.');
+  const before=K.ctx(week&&week.prev),after=K.ctx(week&&week.next);
+  const dayL=(a,k)=>[am[k],a[k]].filter(x=>!K.isRest(x));
+  const breaks=a=>{
+    const out=[],at=(k,list)=>list.forEach(b=>out.push({k:k,rule:b[0],why:b[1],c:COST[b[0]]}));
+    for(let k=0;k+1<n;k++){const o=[];K.pair(dayL(a,k),dayL(a,k+1),o);at(k,o);}
+    if(n){let o=[];K.pair(before,dayL(a,0),o);at(0,o);o=[];K.pair(dayL(a,n-1),after,o);at(n-1,o);}
+    for(let k=0;k<n;k++){const o=[];K.oneDay(dayL(a,k),o);at(k,o);}
+    return out;
+  };
+  /* a manual change gets no rebalance, so also "two hard days in a row" is worth a heads-up */
+  const key=b=>b.k+'|'+b.rule,old=new Set(breaks(pm0).map(key));
+  const warn=breaks(pm).filter(b=>b.c>=COST.hardHard&&!old.has(key(b))).map(b=>({d:days[b.k].d,rule:b.rule,why:b.why}));
+  return {ok:true,slot:'pm',pm:pm,direct:direct,changes:[],dropped:[],warn:warn};
+}
 function rebalanceWeek(week,change,rules){
   rules=Object.assign({minRest:1,dayName:null,budget:400000},rules||{});
   const S=(week&&week.sessions)||{},days=(week&&week.days)||[],n=days.length;
@@ -314,9 +394,8 @@ function rebalanceWeek(week,change,rules){
   const name=rules.dayName||(d=>DAY[dow(d)]);
   const fail=e=>({ok:false,err:e});
   const R=restId(S);
-  const isRest=id=>!id||!S[id]||S[id].k==='r';
+  const K=ruleKit(S),isRest=K.isRest,has=K.has;
   const opt=id=>isOpt(id,S);
-  const has=(id,t)=>!isRest(id)&&tagsOf(id,S[id]).indexOf(t)>=0;
   const title=id=>(S[id]&&S[id].t)||id;
   const ch=change||{};
   const ids=days.map(x=>x.id||R);
@@ -359,31 +438,9 @@ function rebalanceWeek(week,change,rules){
   const place=(it,k)=>it.disp?COST.dispDay*Math.abs(k-it.o):(k===it.o?0:COST.moveBase+COST.moveDay*Math.abs(k-it.o));
   const drop=it=>opt(it.id)?0:S[it.id]&&S[it.id].k==='s'?COST.dropS:COST.dropC; /* optional sessions (Flex, weekend) are the buffer: dropping them is free */
   /* evening sessions (fixed) and the days around the week */
-  const okId=id=>id&&S[id]&&S[id].k!=='r'?id:'';
-  const pms=days.map(x=>okId(x.pm));
-  const ctx=o=>o?[okId(o.id),okId(o.pm)].filter(Boolean):[];
+  const okId=K.okId,pms=days.map(x=>okId(x.pm)),ctx=K.ctx;
   const before=ctx(week&&week.prev),after=ctx(week&&week.next);
-  const isStr=id=>!isRest(id)&&S[id].k==='s';
-  const hardRun=id=>has(id,'hard')&&S[id].k!=='s'&&sport(id,S[id])==='run';
-  const hardOther=id=>has(id,'hard')&&S[id].k!=='s'&&sport(id,S[id])!=='run';
-  const legsS=id=>isStr(id)&&has(id,'legs');
-  const any=(L,f)=>L.some(f);
-  /* the rule breaks between two days (X then Y), each a list of session ids */
-  const pair=(X,Y,out)=>{
-    if(any(X,x=>has(x,'hard'))&&any(Y,y=>has(y,'hard')))out.push(['hardHard','two hard days in a row']);
-    if(any(X,x=>has(x,'legs'))&&any(Y,hardRun))out.push(['legsRun','hard run the day after legs']);
-    if(any(X,hardRun)&&any(Y,legsS))out.push(['runLegs','hard run the day before legs']);
-    const up=x=>isStr(x)&&has(x,'upper'),pureUp=x=>up(x)&&!has(x,'legs');
-    if(any(X,pureUp)&&any(Y,pureUp))out.push(['sameMuscle','upper body two days in a row']);
-    else if(any(X,up)&&any(Y,up))out.push(['upperMix','upper body two days in a row']); /* a full-body day next to an upper day: not ideal, not wrong */
-    else if(any(X,legsS)&&any(Y,legsS))out.push(['sameMuscle','legs two days in a row']);
-    if(any(X,legsS)&&any(Y,hardOther))out.push(['legsHard','hard ride the day after legs']);
-    if(any(X,hardOther)&&any(Y,legsS))out.push(['hardLegs','hard ride the day before legs']);
-  };
-  const oneDay=(X,out)=>{
-    const big=X.filter(x=>hardRun(x)||hardOther(x)||legsS(x)).length+Math.max(0,X.filter(isStr).length-1);
-    if(big>=2)out.push(['twoHard','two hard sessions on one day']);
-  };
+  const legsS=K.legsS,any=K.any,pair=K.pair,oneDay=K.oneDay;
   const dayL=(a,k)=>[a[k],pms[k]].filter(x=>!isRest(x));
   /* rule breaks count only where a day is new (a deliberate plan stays as it is) and the pair touches a free or changed day */
   const breaks=a=>{
@@ -470,7 +527,7 @@ const API={
   DEFAULT:DEFAULT,LEGACY:LEGACY,TAGS:TAGS,
   add:add,dow:dow,monday:monday,
   defaultPlan:defaultPlan,inferTags:inferTags,tagsOf:tagsOf,sport:sport,sessionsOf:sessionsOf,
-  phaseAt:phaseAt,weekFor:weekFor,abOf:abOf,hasAB:hasAB,isoWeek:isoWeek,pmFor:pmFor,isOpt:isOpt,testOn:testOn,restId:restId,planAuto:planAuto,planFor:planFor,
+  phaseAt:phaseAt,weekFor:weekFor,abOf:abOf,hasAB:hasAB,isoWeek:isoWeek,pmFor:pmFor,pmOf:pmOf,changePm:changePm,isOpt:isOpt,testOn:testOn,restId:restId,planAuto:planAuto,planFor:planFor,
   hasHistory:hasHistory,legacyPlan:legacyPlan,migrateState:migrateState,
   parsePlan:parsePlan,mergePlan:mergePlan,easyOf:easyOf,rebalanceWeek:rebalanceWeek
 };

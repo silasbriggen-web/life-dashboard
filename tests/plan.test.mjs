@@ -443,5 +443,34 @@ test('26 late in the day: nothing new is planned for today', () => {
   ok(r3.result[1] === 'OA', 'late: today not touched: ' + r3.result.join(','));
 });
 
+/* ---------- evening sessions can be skipped, swapped and moved (QA 2 N1) ---------- */
+test('27 pmOf: the day override skips, swaps or adds an evening session', () => {
+  eq(P.pmOf(ABP, '2027-01-12', {}, SA).id, 'Z2', 'no override: the plan');
+  eq(P.pmOf(ABP, '2027-01-12', { skipPm: true }, SA), null, 'skipped');
+  eq(P.pmOf(ABP, '2027-01-12', { planPm: 'RE' }, SA).id, 'RE', 'swapped');
+  eq(P.pmOf(ABP, '2027-01-16', { planPm: 'Z2' }, SA).id, 'Z2', 'moved onto a day without evening');
+  eq(P.pmOf(ABP, '2027-01-12', { planPm: 'REST' }, SA).id, 'Z2', 'a rest id is no evening session');
+  eq(P.pmOf(ABP, '2027-01-27', { planPm: 'Z2' }, SA), null, 'never on a test day');
+});
+test('28 changePm: skip, swap and move an evening session, the mornings stay', () => {
+  const w = nwk('B', '2027-01-11');
+  const s = P.changePm(w, { type: 'skip', d: '2027-01-12' });
+  ok(s.ok, s.err); eq(s.pm[1], ''); eq(s.direct[0].kind, 'skip'); eq(s.direct[0].slot, 'pm');
+  const sw = P.changePm(w, { type: 'swap', d: '2027-01-12', id: 'RE' });
+  ok(sw.ok, sw.err); eq(sw.pm[1], 'RE'); ok(/swapped for/.test(sw.direct[0].why));
+  const mv = P.changePm(w, { type: 'move', d: '2027-01-12', to: '2027-01-16' });
+  ok(mv.ok, mv.err); eq(mv.pm[1], ''); eq(mv.pm[5], 'Z2'); eq(mv.direct.map(c => c.kind), ['moveOut', 'moveIn']);
+  ok(!P.changePm(w, { type: 'move', d: '2027-01-12', to: '2027-01-14' }).ok, 'Thu evening is taken');
+  ok(!P.changePm(w, { type: 'skip', d: '2027-01-11' }).ok, 'Mon has no evening');
+  ok(!P.changePm(nwk('B', '2027-01-13'), { type: 'skip', d: '2027-01-12' }).ok, 'past evening');
+});
+test('29 changePm warns about a rule break it brings in, not about old ones', () => {
+  const w = nwk('A', '2027-01-11');
+  const r = P.changePm(w, { type: 'swap', d: '2027-01-12', id: 'RI' }); // Tue pm intervals, Wed run intervals
+  ok(r.ok, r.err); ok(r.warn.some(x => x.rule === 'hardHard'), 'warns: ' + JSON.stringify(r.warn));
+  const q = P.changePm(w, { type: 'move', d: '2027-01-14', to: '2027-01-16' }); // easy run to Sat evening
+  ok(q.ok, q.err); eq(q.warn, [], 'an easy run on Saturday breaks nothing');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

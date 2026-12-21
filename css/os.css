@@ -542,3 +542,11 @@
   .os-title{font-size:30px}
 }
 :root[data-theme="os"] .rest small{display:block;white-space:nowrap}
+
+/* ---------- evening sessions: morning | evening in the adjust sheet, own Change per session (QA 2) ---------- */
+:root[data-theme="os"] .seg.os-slotpick{margin:12px 0 4px}
+:root[data-theme="os"] .seg.os-slotpick button{display:flex;flex-direction:column;align-items:flex-start;flex:1 1 0;min-width:0;padding:8px 14px;border-radius:14px;white-space:normal;text-align:left}
+.os-slotpick small{font-size:12px;font-weight:500;opacity:.8;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.os-mv small.os-mvpm{color:rgba(244,246,250,.7)}
+.os-mv:disabled{opacity:.45;cursor:default}
+.os-schg{margin-left:auto}
