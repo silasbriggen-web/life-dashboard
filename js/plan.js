@@ -518,7 +518,8 @@ function rebalanceWeek(week,change,rules){
       changes.push({d:d,from:base[k],to:R,kind:'rest',why:why});
     }
   });
-  const dropped=items.filter((it,q)=>placed[q]==null).map(it=>({id:it.id,d:days[it.o].d}));
+  /* opt: an optional session (the buffer); still: the same session is still in the week (e.g. a second weekend day) */
+  const dropped=items.filter((it,q)=>placed[q]==null).map(it=>({id:it.id,d:days[it.o].d,opt:opt(it.id),still:res.indexOf(it.id)>=0||pms.indexOf(it.id)>=0}));
   const warn=breaks(res).filter(b=>b.c>=NEVER).map(b=>({d:days[b.k].d,rule:b.rule,why:b.why}));
   return {ok:true,base:base,result:res,direct:direct,changes:changes,dropped:dropped,warn:warn};
 }

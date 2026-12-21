@@ -472,5 +472,17 @@ test('29 changePm warns about a rule break it brings in, not about old ones', ()
   ok(q.ok, q.err); eq(q.warn, [], 'an easy run on Saturday breaks nothing');
 });
 
+test('30 dropped sessions say if they are optional and if the same session is still in the week (QA 2 N4)', () => {
+  const r = P.rebalanceWeek(nwk('A', '2027-01-14'), { type: 'move', d: '2027-01-14', to: '2027-01-15' });
+  ok(r.ok, r.err);
+  const fx = r.dropped.find(x => x.id === 'FX');
+  ok(!fx || fx.opt, 'Flex that gives way is flagged optional: ' + JSON.stringify(r.dropped));
+  eq(r.direct.find(c => c.kind === 'moveIn').from, 'FX', 'the move names what it replaces');
+  const s = P.rebalanceWeek(nwk('B', '2027-01-11'), { type: 'swap', d: '2027-01-17', id: 'RI' });
+  ok(s.ok, s.err);
+  s.dropped.filter(x => x.id === 'WE').forEach(x => { ok(x.opt && x.still, 'weekend session still on Saturday: ' + JSON.stringify(x)); });
+  ok(s.dropped.every(x => x.opt), 'nothing mandatory drops: ' + JSON.stringify(s.dropped));
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

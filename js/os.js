@@ -410,13 +410,19 @@ function rebLines(sh){
   const nm=id=>S[id]?LD.planName(S[id]):id,isR=id=>!S[id]||S[id].k==='r';
   const lab=d=>d===t?'Today':d===tm?'Tomorrow':DAYN[dw(d)]+' '+pd(d).getDate()+'.';
   const rel=s=>inWk?String(s).replace(new RegExp('\\b'+DAYN[dw(t)]+'\\b'),'today').replace(new RegExp('\\b'+DAYN[dw(tm)]+'\\b'),'tomorrow'):s;
+  /* a morning that becomes free keeps its evening session: say so (no "rest" on a day that still has a run in the evening) */
+  const pmOn=d=>{const x=(sh.w||[]).find(q=>q.d===d);return x&&x.pm&&!isR(x.pm)?x.pm:'';};
+  const stays=c=>c.slot!=='pm'&&pmOn(c.d)?', evening '+nm(pmOn(c.d))+' stays':'';
   const line=c=>{const L=lab(c.d)+(c.slot==='pm'?' evening':'');
-    return c.kind==='skip'?L+': '+nm(c.from)+' skipped'
+    return c.kind==='skip'?L+': '+nm(c.from)+' skipped'+stays(c)
     :c.kind==='swap'?L+': '+nm(c.to)+(isR(c.from)?'':' instead of '+nm(c.from))
     :c.kind==='easy'?L+': '+nm(c.to)+' instead of '+nm(c.src)+(/moved from/.test(c.why)?' ('+rel(c.why.split(',')[0])+')':'')
-    :isR(c.to)?L+': '+(c.slot==='pm'?'free':'rest')+' ('+rel(c.why)+')'
-    :L+': '+nm(c.to)+' ('+rel(c.why)+')';};
-  return {head:r.direct.map(line),sug:r.changes.map(line),drop:r.dropped.map(d=>nm(d.id)),warn:(r.warn||[]).map(w=>lab(w.d)+': '+w.why)};
+    :isR(c.to)?L+': '+(c.slot==='pm'||pmOn(c.d)?'free':'rest')+' ('+rel(c.why)+')'+stays(c)
+    :L+': '+nm(c.to)+(c.kind==='moveIn'&&!isR(c.from)?' instead of '+nm(c.from):'')+' ('+rel(c.why)+')';};
+  /* only what really drops out: an optional session that gave way (named in a line above) or is still in the week is no loss */
+  const named=x=>r.direct.concat(r.changes).some(c=>c.d===x.d&&c.from===x.id);
+  const drop=r.dropped.filter(x=>!x.opt).map(x=>nm(x.id)),optOut=r.dropped.filter(x=>x.opt&&!x.still&&!named(x)).map(x=>nm(x.id));
+  return {head:r.direct.map(line),sug:r.changes.map(line),drop:drop,optOut:optOut,warn:(r.warn||[]).map(w=>lab(w.d)+': '+w.why)};
 }
 /* the day fields a plan change touches (all of them go into the undo snapshot) */
 const PLAN_KEYS=['plan','why','skip','mode','at','skipPm','planPm','modePm','atPm'];
@@ -544,9 +550,10 @@ function sheet(){
       +'<label class="os-fl" for="os-at">Time of the planned session</label><div class="os-addx"><input class="in" id="os-at" type="time" value="'+esc(x.at||timeOf(p)||'')+'"><button class="btn ghost" data-a="osSetAt">Set time</button></div>';
   }else if(S.t==='rebal'){
     const L=rebLines(S),any=L.sug.length||L.drop.length;
-    h='<h2>Rest of the week</h2><p class="os-muted">'+esc(L.head.join(' · '))+'</p>'
-      +(L.sug.length?'<label class="os-fl">Suggested</label><ul class="os-reb">'+L.sug.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p class="os-note">Nothing else needs to change this week.</p>')
-      +(L.drop.length?'<p class="os-note">No good day left for: '+esc(L.drop.join(', '))+'. It drops out this week.</p>':'')
+    h='<h2>'+(S.r.slot==='pm'?'Evening session':'Rest of the week')+'</h2><ul class="os-reb os-reb-h">'+L.head.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'
+      +(L.sug.length?'<label class="os-fl">Suggested</label><ul class="os-reb">'+L.sug.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':!L.drop.length&&!L.optOut.length?'<p class="os-note">'+(S.r.slot==='pm'?'The rest of the week stays as planned.':'Nothing else needs to change this week.')+'</p>':'')
+      +(L.drop.length?'<p class="os-note">No good day left for: '+esc(L.drop.join(', '))+'. '+(L.drop.length>1?'They drop':'It drops')+' out this week.</p>':'')
+      +(L.optOut.length?'<p class="os-note">Optional '+esc(L.optOut.join(', '))+' is left out this week.</p>':'')
       +(L.warn.length?'<p class="os-note os-warn">Heads-up. '+esc(L.warn.join(' · '))+'.</p>':'')
       +'<div class="os-sheet-b"><button class="btn os-go" data-a="osRebApply">Apply</button>'+(any?'<button class="btn ghost" data-a="osRebOnly">Only this change</button>':'')+'<button class="os-link" data-a="osClose">Cancel</button></div>';
   }else if(S.t==='fuel'){
