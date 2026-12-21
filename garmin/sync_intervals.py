@@ -95,9 +95,24 @@ def mins(v) -> list | None:
     return [round((num(x) or 0) / 60, 1) for x in v] if isinstance(v, list) else None
 
 
+RAW: dict[str, dict[str, int]] = {"wellness": {}, "activities": {}}
+
+
+def note_raw(kind: str, records: list) -> None:
+    """Count, per raw field name, how many records have a real value (names only, never values). For --dry-run."""
+    seen = RAW[kind]
+    for rec in records:
+        if isinstance(rec, dict):
+            for k, v in rec.items():
+                if v not in (None, "", [], {}):
+                    seen[k] = seen.get(k, 0) + 1
+
+
 def build(oldest: str, newest: str) -> list[dict]:
     rows: dict[str, dict] = {}
-    for w in get("wellness", {"oldest": oldest, "newest": newest}):
+    wellness = get("wellness", {"oldest": oldest, "newest": newest})
+    note_raw("wellness", wellness)
+    for w in wellness:
         d = str(w.get("id") or "")[:10] if isinstance(w, dict) else ""
         if not d:
             continue
@@ -125,7 +140,9 @@ def build(oldest: str, newest: str) -> list[dict]:
             "source": "intervals.icu",
         }
     # activities take a date-time; a bare date could be read as 00:00 and miss today's rides
-    for a in get("activities", {"oldest": oldest, "newest": f"{newest}T23:59:59"}):
+    acts = get("activities", {"oldest": oldest, "newest": f"{newest}T23:59:59"})
+    note_raw("activities", acts)
+    for a in acts:
         if not isinstance(a, dict):
             continue
         d = str(a.get("start_date_local") or "")[:10]
@@ -202,6 +219,8 @@ def main() -> None:
     rows = build((today - timedelta(days=days - 1)).isoformat(), today.isoformat())
     print(f"{len(rows)} days from intervals.icu")
     if dry:
+        for kind, seen in RAW.items():  # stderr, so stdout stays "N days" + JSON
+            print(f"raw-fields {kind}: " + ", ".join(f"{k}={n}" for k, n in sorted(seen.items())), file=sys.stderr)
         print(json.dumps(rows, indent=2))
         return
     if rows:
