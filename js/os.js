@@ -590,7 +590,11 @@ function actHtml(a,p,s){
     +(a.cad?stat('Cadence',a.cad,run?'spm':'rpm'):'')
     +(a.elev?stat('Climb',a.elev,'m'):'')
     +(a.kcal?stat('Energy',a.kcal,'kcal'):'')
+    +(a.stride?stat('Step length',a.stride,'m'):'')
+    +(a.gct?stat('Ground contact',a.gct,'ms'):'')
+    +(a.vert?stat('Vertical osc.',a.vert,'cm'):'')
     +'</div>';
+  if(a.intv&&a.intv.length)h+='<p class="os-note">Intervals: <b>'+esc(a.intv.join(' · '))+'</b>'+(a.laps?' · '+a.laps+' laps':'')+'</p>';
   h+=zoneBar(a.hrz,'Heart-rate zones')+zoneBar(a.pz,'Power zones');
   if(a.decoup!=null)h+='<p class="os-note">Aerobic decoupling <b>'+esc(a.decoup)+' %</b>'+(Math.abs(a.decoup)<5?' · heart rate stayed steady, solid base.':' · heart rate drifted, the base still needs work.')+'</p>';
   // the one thing to add by hand: how it felt
@@ -663,6 +667,64 @@ function perf(t){
   return '<div class="os-panel os-pad">'+h+'</div>';
 }
 function prRange(){const r=LD.ui.osPR||84;return '<div class="seg os-range">'+[[28,'4 weeks'],[84,'12 weeks'],[182,'6 months']].map(v=>'<button class="'+(r===v[0]?'on':'')+'" data-a="osPRange" data-v="'+v[0]+'">'+v[1]+'</button>').join('')+'</div>';}
+/* ================= PROGRESS: records, form, curves (data from the daily import; every block hides itself without data) ================= */
+const ff=sec2=>{sec2=Math.round(sec2);const h=Math.floor(sec2/3600),m=Math.floor(sec2%3600/60),x=sec2%60;return h?h+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0'):m+':'+String(x).padStart(2,'0');};
+const GX=()=>window.LDGarmin||{};
+function curveAt(set,x){const i=set&&set.x?set.x.indexOf(x):-1;return i<0?null:{v:set.v[i],d:set.d?set.d[i]:null};}
+function recordsHtml(){
+  const g=GX(),cv=(g.curves&&g.curves())||{},rc=(g.records&&g.records())||{},pw=cv.power||{},pc=cv.pace||{},out=[];
+  const best=(c,x)=>curveAt(c.all,x)||curveAt(c.year,x);
+  const add=(lab,val,d,sub)=>out.push(row('<span class="os-when">'+lab+'</span>',(d?esc(LD.fmtS(d))+' · ':'')+'<b>'+val+'</b>',sub||''));
+  [[5000,'5 km'],[10000,'10 km']].forEach(q=>{const b=best(pc,q[0]);if(b&&b.v)add(q[1],ff(b.v),b.d,pace(b.v/60,q[0]/1000)+' /km');});
+  if(rc.ftp&&rc.ftp.w)add('FTP',rc.ftp.w+' W',rc.ftp.since,rc.ftp.since?'current, unchanged since then':'current');
+  [[300,'Best 5 min'],[1200,'Best 20 min'],[3600,'Best 60 min']].forEach(q=>{const b=best(pw,q[0]);if(b&&b.v)add(q[1],b.v+' W',b.d);});
+  if(rc.long_ride&&num(rc.long_ride.km))add('Longest ride',LD.r1(rc.long_ride.km)+' km',rc.long_ride.date,num(rc.long_ride.min)?hm(rc.long_ride.min)+' h':'');
+  if(rc.long_run&&num(rc.long_run.km))add('Longest run',LD.r1(rc.long_run.km)+' km',rc.long_run.date,num(rc.long_run.min)?hm(rc.long_run.min)+' h':'');
+  if(!out.length)return '';
+  return sec('Records','<div class="os-panel os-pad"><div class="os-list">'+out.join('')+'</div><p class="os-note os-foot2">Best efforts: all time. Longest ride and run: last 12 months. FTP: the current setting in intervals.icu.</p></div>');
+}
+function formHtml(t){
+  const C=series('ctl',90,t),A=series('atl',90,t);
+  if(C.filter(p=>p.v!=null).length<14||A.filter(p=>p.v!=null).length<14)return '';
+  const lc=C.filter(p=>p.v!=null).pop().v,la=A.filter(p=>p.v!=null).pop().v,tsb=lc-la;
+  const st=tsb>5?'fresh':tsb>=-10?'neutral':tsb>=-30?'building':'very tired';
+  const chart=lineSvg([{pts:C},{pts:A,dash:1,col:'var(--os-ink2)'}],{label:'Fitness and fatigue, 90 days',h:150,w:420,connect:1});
+  return sec('Fitness, fatigue, form · 90 days','<div class="os-panel os-pad">'+chart
+    +'<div class="os-legend"><span><i class="os-li1"></i>Fitness (CTL)</span><span><i class="os-li2"></i>Fatigue (ATL)</span></div>'
+    +statsGrid([stat('Fitness',Math.round(lc),'CTL'),stat('Fatigue',Math.round(la),'ATL'),stat('Form',(tsb>0?'+':tsb<0?'−':'')+Math.abs(Math.round(tsb)),'TSB',st)])
+    +'<p class="os-note os-foot2">Fitness is your average daily load over about six weeks, fatigue over about one week. Form is fitness minus fatigue: around zero or slightly negative means you are absorbing the training, strongly negative means a rest day is due, clearly positive means fresh.</p></div>');
+}
+/* a curve on a log x axis; o.invert puts the smaller value (faster pace) at the top */
+function curveSvg(sets,o){
+  const W=360,H=170,L=38,R=8,Tp=8,B=22,pts=[].concat.apply([],sets.map(s=>s.x.map((x,i)=>({x:x,v:s.v[i]}))));
+  if(pts.length<3)return '';
+  const xl=Math.log(Math.min.apply(null,pts.map(p=>p.x))),xh=Math.log(Math.max.apply(null,pts.map(p=>p.x)));
+  let lo=Math.min.apply(null,pts.map(p=>p.v)),hi=Math.max.apply(null,pts.map(p=>p.v));const pad=(hi-lo)*.1||1;lo-=pad;hi+=pad;
+  const X=v=>L+(W-L-R)*(Math.log(v)-xl)/Math.max(1e-9,xh-xl),Y=v=>{const f=(v-lo)/(hi-lo);return Tp+(H-Tp-B)*(o.invert?f:1-f);};
+  let s='<svg class="os-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label)+'">';
+  [lo+pad,hi-pad].forEach(v=>{s+='<text x="'+(L-6)+'" y="'+(Y(v)+3).toFixed(1)+'" text-anchor="end">'+esc(o.fy(v))+'</text>';});
+  o.ticks.forEach(q=>{if(Math.log(q[0])<xl-1e-9||Math.log(q[0])>xh+1e-9)return;s+='<text x="'+X(q[0]).toFixed(1)+'" y="'+(H-4)+'" text-anchor="middle">'+q[1]+'</text>';});
+  sets.forEach(st=>{
+    s+='<path d="'+st.x.map((x,i)=>(i?'L':'M')+X(x).toFixed(1)+' '+Y(st.v[i]).toFixed(1)).join(' ')+'" fill="none" stroke="'+(st.col||'var(--os-ink)')+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"'+(st.dash?' stroke-dasharray="4 4"':'')+'/>';
+    st.x.forEach((x,i)=>{s+='<circle cx="'+X(x).toFixed(1)+'" cy="'+Y(st.v[i]).toFixed(1)+'" r="2.4" fill="'+(st.col||'var(--os-ink)')+'"><title>'+esc(o.tip(x,st.v[i]))+'</title></circle>';});
+  });
+  return s+'</svg>';
+}
+function curvesHtml(){
+  const cv=(GX().curves&&GX().curves())||{},out=[];
+  const legend='<div class="os-legend"><span><i class="os-li1"></i>Best of the last 12 months</span><span><i class="os-li2"></i>Last 42 days</span></div>';
+  const mk=(c,xs,fmtV)=>{const yr=c.year||c.all,d42=c.d42;if(!yr||!d42&&!yr)return null;
+    const rows2=xs.map(q=>{const a=curveAt(yr,q[0]),b=curveAt(d42,q[0]);return a||b?[q[1],a?fmtV(a.v,q[0]):'–',b?fmtV(b.v,q[0]):'–']:null;}).filter(Boolean);
+    return {yr:yr,d42:d42,rows:rows2};};
+  const pw=cv.power&&mk(cv.power,[[5,'5 s'],[60,'1 min'],[300,'5 min'],[1200,'20 min'],[3600,'60 min']],v=>v+' W');
+  if(pw&&pw.yr.x.length>2){const sets=[{x:pw.yr.x,v:pw.yr.v}].concat(pw.d42&&pw.d42.x.length?[{x:pw.d42.x,v:pw.d42.v,dash:1,col:'var(--os-ink2)'}]:[]);
+    out.push(sec('Power curve','<div class="os-panel os-pad">'+curveSvg(sets,{label:'Power curve',ticks:[[5,'5 s'],[60,'1 min'],[300,'5 min'],[1200,'20 min'],[3600,'1 h']],fy:v=>Math.round(v)+' W',tip:(x,v)=>(x>=60?Math.round(x/60)+' min':x+' s')+' · '+v+' W'})+legend+(pw.rows.length?tbl(['Duration','12 months','42 days'],pw.rows):'')+'</div>'));}
+  const pc=cv.pace&&mk(cv.pace,[[1000,'1 km'],[5000,'5 km'],[10000,'10 km'],[21097,'Half']],t=>ff(t));
+  if(pc&&pc.yr.x.length>2){const sp=(set)=>({x:set.x,v:set.x.map((x,i)=>set.v[i]/(x/1000))});
+    const a=sp(pc.yr),sets=[a].concat(pc.d42&&pc.d42.x.length?[Object.assign(sp(pc.d42),{dash:1,col:'var(--os-ink2)'})]:[]);
+    out.push(sec('Pace curve','<div class="os-panel os-pad">'+curveSvg(sets,{label:'Pace curve',invert:1,ticks:[[400,'400 m'],[1000,'1 km'],[5000,'5 km'],[10000,'10 km'],[21097,'21 km']],fy:v=>Math.floor(v/60)+':'+String(Math.round(v%60)).padStart(2,'0'),tip:(x,v)=>(x>=1000?x/1000+' km':x+' m')+' · '+Math.floor(v/60)+':'+String(Math.round(v%60)).padStart(2,'0')+' /km'})+legend+(pc.rows.length?tbl(['Distance','12 months','42 days'],pc.rows):'')+'<p class="os-note os-foot2">Table: best time. Faster is higher in the chart. Where the dashed line is above the solid one, you are currently at your best.</p></div>'));}
+  return out.join('');
+}
 function prog(){
   const t=LD.T(),m=morning(t),x=m?m.x:{},r=rows();
   const H28=series('hrv',28,t),R28=series('rhr',28,t);
@@ -678,6 +740,7 @@ function prog(){
   const vo2=(LD.state.bench.vo2||[]).slice(-12).map(e=>({d:e.date,v:e.v}));
   let h=hero('Progress',title,dim,[],null);
   h+=sec('Training',perf(t),prRange());
+  h+=recordsHtml()+formHtml(t)+curvesHtml();
   let tr='';
   tr+=trend('rd','Readiness','',RD,{sub:'your 60-day baseline = 50',fmt:v=>Math.round(v),go:goD('rd')});
   const N=normalRange();

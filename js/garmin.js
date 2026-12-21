@@ -174,6 +174,13 @@ Object.assign(LD.ACT,{
   }
 });
 
-window.LDGarmin={merge:merge,refresh:refresh,hasData:()=>!!latestDate(),latest:latestDate,rows:()=>cache.rows,todayHtml:todayHtml,setupHtml:setupHtml,scaleHtml:scaleHtml};
+/* newest daily extra (curves / records) that the import stored in a row; null when there is none */
+function latestWith(key){
+  const ds=Object.keys(cache.rows).sort();
+  for(let i=ds.length-1;i>=0;i--){const v=(cache.rows[ds[i]]||{})[key];if(v&&typeof v==='object'&&Object.keys(v).length)return v;}
+  return null;
+}
+
+window.LDGarmin={curves:()=>latestWith('curves'),records:()=>latestWith('records'),merge:merge,refresh:refresh,hasData:()=>!!latestDate(),latest:latestDate,rows:()=>cache.rows,todayHtml:todayHtml,setupHtml:setupHtml,scaleHtml:scaleHtml};
 LD.render();
 })();
