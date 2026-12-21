@@ -471,6 +471,28 @@ test('29 changePm warns about a rule break it brings in, not about old ones', ()
   const q = P.changePm(w, { type: 'move', d: '2027-01-14', to: '2027-01-16' }); // easy run to Sat evening
   ok(q.ok, q.err); eq(q.warn, [], 'an easy run on Saturday breaks nothing');
 });
+test('29b QA3 N-M1: a skipped key evening (bike intervals) gets a free evening later in the week that breaks no rule', () => {
+  const w = nwk('B', '2027-01-12'), r = P.changePm(w, { type: 'skip', d: '2027-01-13' });
+  ok(r.ok, r.err); eq(r.direct[0].kind, 'skip');
+  eq(r.changes.length, 1, 'one suggestion: ' + JSON.stringify(r.changes));
+  const c = r.changes[0], k = w.days.findIndex(x => x.d === c.d);
+  eq(c.slot, 'pm'); eq(c.to, 'VI'); ok(c.d > '2027-01-13', 'later in the week: ' + c.d); ok(/moved from/.test(c.why));
+  eq(r.pm[k], 'VI'); eq(r.pm[2], ''); eq(r.warn, [], 'no rule broken');
+  // the whole week (main + evening) stays sane with the suggestion
+  const res = { result: w.days.map(x => x.id), warn: [] }, w2 = Object.assign({}, w, { days: w.days.map((x, i) => Object.assign({}, x, { pm: r.pm[i] })) });
+  sane(w2, res, 'pm skip');
+  // nothing free: every evening taken → no suggestion, it drops out
+  const full = nwk('B', '2027-01-12', { pm: ['Z2', 'Z2', 'VI', 'RE', 'Z2', 'Z2', 'Z2'] });
+  const f = P.changePm(full, { type: 'skip', d: '2027-01-13' });
+  ok(f.ok, f.err); eq(f.changes, []); eq(f.dropped.map(x => x.id), ['VI']);
+});
+test('29c QA3 N-L3/N-L5: a hard evening moved next to a long morning warns; late in the day today is no move target', () => {
+  const w = nwk('B', '2027-01-12'), r = P.changePm(w, { type: 'move', d: '2027-01-13', to: '2027-01-16' });
+  ok(r.ok, r.err); ok(r.warn.some(x => x.rule === 'longHard' && x.d === '2027-01-16'), 'warns: ' + JSON.stringify(r.warn));
+  const pm = NW.B.pm.slice(); pm[1] = '';
+  ok(P.changePm(nwk('B', '2027-01-12', { pm }), { type: 'move', d: '2027-01-13', to: '2027-01-12' }).ok, 'early: today is fine');
+  ok(!P.changePm(nwk('B', '2027-01-12', { pm, late: true }), { type: 'move', d: '2027-01-13', to: '2027-01-12' }).ok, 'late: not today');
+});
 
 test('30 dropped sessions say if they are optional and if the same session is still in the week (QA 2 N4)', () => {
   const r = P.rebalanceWeek(nwk('A', '2027-01-14'), { type: 'move', d: '2027-01-14', to: '2027-01-15' });

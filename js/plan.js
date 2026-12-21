@@ -383,7 +383,7 @@ function changePm(week,change,rules){
   }else if(ch.type==='move'){
     const j=idx(ch.to);
     if(j<0||j===i)return fail('Pick another day of this week.');
-    if(days[j].d<today||K.has(am[j],'test'))return fail('That day is past or a test day.');
+    if(days[j].d<today||(week&&week.late&&days[j].d===today)||K.has(am[j],'test'))return fail('That day is past or a test day.');
     if(pm0[j])return fail('That evening already has a session.');
     pm[j]=pm0[i];pm[i]='';
     direct.push({d:days[i].d,from:pm0[i],to:R,kind:'moveOut',slot:'pm',why:'moved to '+name(days[j].d)});
@@ -399,9 +399,29 @@ function changePm(week,change,rules){
     return out;
   };
   /* a manual change gets no rebalance, so also "two hard days in a row" is worth a heads-up */
-  const key=b=>b.k+'|'+b.rule,old=new Set(breaks(pm0).map(key));
-  const warn=breaks(pm).filter(b=>b.c>=COST.hardHard&&!old.has(key(b))).map(b=>({d:days[b.k].d,rule:b.rule,why:b.why}));
-  return {ok:true,slot:'pm',pm:pm,direct:direct,changes:[],dropped:[],warn:warn};
+  const key=b=>b.k+'|'+b.rule;
+  /* a hard evening on a day whose morning is already endurance (e.g. the long weekend session): worth a heads-up */
+  const longHard=(a,k)=>a[k]&&K.has(a[k],'hard')&&!K.isRest(am[k])&&S[am[k]].k==='c'&&a[k]!==pm0[k];
+  const newBreaks=(a,ref)=>{const old=new Set(breaks(ref).map(key));return breaks(a).filter(b=>!old.has(key(b)));};
+  const warnOf=a=>newBreaks(a,pm0).filter(b=>b.c>=COST.hardHard).map(b=>({d:days[b.k].d,rule:b.rule,why:b.why}))
+    .concat(a.map((x,k)=>longHard(a,k)?{d:days[k].d,rule:'longHard',why:'long or endurance session and a hard one on the same day'}:null).filter(Boolean));
+  /* a skipped session that is not optional: suggest a free evening later this week where it breaks no rule (like the morning rebalance) */
+  const changes=[],dropped=[],warn=warnOf(pm);
+  if(ch.type==='skip'&&!isOpt(pm0[i],S)){
+    const late=!!(week&&week.late),id=pm0[i];let best=-1,bestC=Infinity,bestLong=false;
+    for(let j=0;j<n;j++){
+      if(j===i||pm[j]||days[j].d<today||(late&&days[j].d===today)||days[j].pmLock||K.has(am[j],'test'))continue;
+      const a=pm.slice();a[j]=id;
+      /* next to an endurance morning only when that morning is optional (the buffer: it can be kept short) */
+      const lh=longHard(a,j);if(lh&&!isOpt(am[j],S))continue;
+      const nb=newBreaks(a,pm);if(nb.some(b=>b.c>=COST.hardHard))continue;
+      let c=Math.abs(j-i)+(lh?10:0);nb.forEach(b=>{c+=b.c;});if(j<i)c+=3; /* later in the week reads more natural than earlier */
+      if(c<bestC){bestC=c;best=j;bestLong=lh;}
+    }
+    if(best>=0){pm[best]=id;changes.push({d:days[best].d,from:'',to:id,kind:'moved',slot:'pm',src:id,why:'moved from '+name(days[i].d)+(bestLong?', keep the morning short and easy':'')});}
+    else dropped.push({id:id,d:days[i].d,opt:false,still:false});
+  }
+  return {ok:true,slot:'pm',pm:pm,direct:direct,changes:changes,dropped:dropped,warn:warn};
 }
 function rebalanceWeek(week,change,rules){
   rules=Object.assign({minRest:1,dayName:null,budget:400000},rules||{});
