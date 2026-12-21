@@ -180,8 +180,8 @@ function typeOf(p){
 /* ---------- layout pieces: few surfaces, clear hierarchy (Whoop / Oura / Apple Fitness / Hevy) ---------- */
 function hero(kick,title,dim,sub,act){
   return '<header class="os-hero"><div class="os-hl"><div class="os-kick">'+kick+'</div><h1 class="os-title">'+title+(dim?' <span>'+dim+'</span>':'')+'</h1>'
-    /* the separator sits inside the next item, so a wrapped line never starts with a lone «·» */
-    +(sub&&sub.filter(Boolean).length?'<div class="os-sub">'+sub.filter(Boolean).map((x,i)=>'<span>'+(i?'<i aria-hidden="true">·</i>':'')+x+'</span>').join('')+'</div>':'')+'</div>'
+    /* the separator ends the item before, so a wrapped line never starts with «·» (at most it ends with one) */
+    +(sub&&sub.filter(Boolean).length?'<div class="os-sub">'+sub.filter(Boolean).map((x,i,L)=>'<span>'+x+(i<L.length-1?'<i aria-hidden="true">·</i>':'')+'</span>').join('')+'</div>':'')+'</div>'
     +(act?'<div class="os-act">'+act+'</div>':'')+'</header>';
 }
 const sec=(title,body,right,cls)=>'<section class="os-sec'+(cls?' '+cls:'')+'"><div class="os-sh"><h2 class="os-h2">'+title+'</h2>'+(right||'')+'</div>'+body+'</section>';

@@ -72,7 +72,7 @@
 .os-title{font-size:34px;line-height:1.08;font-weight:600;letter-spacing:-.025em;margin:0;color:#fff;text-shadow:0 2px 30px rgba(0,0,0,.3)}
 .os-title span{color:rgba(244,246,250,.5);font-weight:500}
 .os-sub{margin-top:10px;font-size:14px;color:rgba(244,246,250,.75);display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;line-height:1.4}
-.os-sub i{font-style:normal;opacity:.35;margin-right:10px}
+.os-sub i{font-style:normal;opacity:.35;margin-left:10px}
 .os-sub b{color:#fff}
 .os-act{display:flex;gap:8px;align-items:center;flex:none}
 .os-wnav{display:flex;gap:6px;align-items:center}
@@ -530,8 +530,16 @@
 .os-feel button{width:44px;height:44px}
 .os-opt,.os-mv{min-height:48px}
 .os-sheet-x{width:44px;height:44px;top:12px;right:12px}
-.os-chk{position:relative}
-.os-chk::after{content:"";position:absolute;inset:-8px}
+/* the tick box: a 44 px button, the visible circle (28 px) is drawn inside it */
+.os-chk{position:relative;width:44px;height:44px;margin:-6px -8px -10px;border:0;background:none}
+.os-chk::before{content:"";position:absolute;inset:8px;border-radius:50%;border:1.5px solid rgba(255,255,255,.4);z-index:-1}
+.os-chk{isolation:isolate}
+.os-chk.on{background:none}
+.os-chk.on::before{background:var(--os-acc);border-color:var(--os-acc)}
+.os-chk.rest{border:0}
+.os-chk.rest::before{border-style:dashed}
+:root[data-theme="os"] summary{min-height:44px;padding:12px 0;box-sizing:border-box;cursor:pointer}
+.os-more{min-height:44px}
 .os-x{min-width:44px;min-height:44px}
 :root[data-theme="os"] .ib{min-width:44px;min-height:44px}
 :root[data-theme="os"] .btn{min-height:44px}
