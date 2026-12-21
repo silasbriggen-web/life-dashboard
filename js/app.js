@@ -661,9 +661,14 @@ function clDiff(x){
   if(P){
     const cur=state.plan||{};
     if(P.replace)L.push('Replaces the whole plan (rhythm, phases, test days). Your logged sessions stay.');
-    Object.keys(P.sessions||{}).forEach(k=>{const n=P.sessions[k],o=PT[k];L.push((o?'Session '+k+' changed: ':'New session '+k+': ')+n.t+(o&&o.d!==n.d&&n.d?' – '+n.d:'')+(n.tags?' ['+n.tags.join(', ')+']':''));});
-    if(P.week){const old=LP.weekFor({week:cur.week},'2000-01-03'),d=[];P.week.forEach((k,i)=>{if(k!==old[i])d.push(DAY[i]+' '+old[i]+' → '+k);});L.push('Base week: '+(d.length?d.join(', '):'no change'));}
-    (P.phases||[]).forEach(p=>{const was=(cur.phases||[]).some(q=>q.from===p.from);L.push((was?'Phase changed ':'New phase ')+(p.name?'«'+p.name+'» ':'')+fmtS(p.from)+(p.to?' – '+fmtS(p.to):' on')+': '+p.week.join(', '));});
+    /* plain names: the new title if the block brings the session, else the current one */
+    const nm=k=>{const s=(P.sessions||{})[k]||PT[k];return s?(PNAME[k]||s.t):k;};
+    const wk=w=>w.map((k,i)=>DAY[i]+' '+nm(k)).join(' · ');
+    Object.keys(P.sessions||{}).forEach(k=>{const n=P.sessions[k],o=(cur.sessions||{})[k];
+      if(o&&o.t===n.t&&(o.d||'')===(n.d||''))return; /* same as before: no line */
+      L.push((o?'Changed session: ':'New session: ')+n.t+(o&&o.t!==n.t?' (was '+o.t+')':'')+(o&&o.d!==n.d&&n.d?' – '+n.d:''));});
+    if(P.week){const old=LP.weekFor({week:cur.week},'2000-01-03'),d=[];P.week.forEach((k,i)=>{if(k!==old[i])d.push(DAY[i]+' '+nm(old[i])+' → '+nm(k));});L.push('Base week: '+(d.length?d.join(', '):'no change'));}
+    (P.phases||[]).forEach(p=>{const was=(cur.phases||[]).some(q=>q.from===p.from);L.push((was?'Phase changed ':'New phase ')+(p.name?'«'+p.name+'» ':'')+fmtS(p.from)+(p.to?' – '+fmtS(p.to):' on')+(p.weekB?' · week A: ':': ')+wk(p.week)+(p.weekB?' · week B: '+wk(p.weekB):''));});
     Object.keys(P.tests||{}).sort().forEach(d=>L.push(P.tests[d]?'Test day '+fmtD(d)+': '+P.tests[d].t:'Test day '+fmtD(d)+' removed'));
   }
   Object.keys(x.days||{}).forEach(d=>L.push(fmtD(d)+': '+(planFor(d).id||'')+' → '+x.days[d]));
@@ -671,7 +676,7 @@ function clDiff(x){
   Object.keys(x.focus||{}).forEach(k=>L.push('Week focus '+k+': '+x.focus[k]));
   if(x.goal)L.push('Season goal: '+x.goal.t+(x.goal.date?' · '+x.goal.date:''));
   if(x.runHint!=null)L.push('Run hint: “'+x.runHint+'”');
-  if(x.data)LL.diffLines(state,x.data,fmtS).forEach(l=>L.push(l));
+  if(x.data)LL.diffLines(state,x.data,fmtS,id=>{const b=BMD[id];return b?{n:b.n,f:v=>b.time?fmtT(v):r1(+v)+(b.u&&b.u!=='m:ss'?' '+b.u:'')}:null;}).forEach(l=>L.push(l));
   return L;
 }
 function clApply(x){

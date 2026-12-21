@@ -116,22 +116,24 @@ function row(label,hint,k,extra){
 }
 const tin=(k,f,l)=>'<label class="sm" style="margin-right:12px">'+l+' <input class="in" type="time" step="300" data-chg="pushPref" data-k="'+k+'.'+f+'" value="'+prefs()[k][f]+'" style="width:auto;display:inline-block"></label>';
 function html(){
-  let h='<section class="card"><div class="lab">Reminders</div>';
-  const msg=t=>h+'<p class="muted">'+t+'</p></section>';
-  if(!C.vapidPublicKey)return msg('Not set up yet. Run LifeDashboard-setup/5-push-einrichten.ps1 (see README, “Push”) to get reminders on your phone and PC, even when the app is closed.');
+  let h='<section class="card"><div class="lab">Reminders</div><p class="sm" style="margin:0 0 8px">A morning traffic light, an evening preview of tomorrow and a Sunday nudge, also when the app is closed.</p>';
+  const stat=(on,t)=>'<p class="sm"><span class="sdot'+(on?' ok':'')+'"></span>'+t+'</p>';
+  const msg=t=>h+stat(false,'Off')+'<p class="muted sm">'+t+'</p></section>';
+  if(!C.vapidPublicKey)return h+stat(false,'Off · not available yet')+'<p class="muted sm">Reminders need a one-time setup on the server. Until then the app works as usual, just without notifications.</p>'
+    +'<details class="os-setup"><summary>Setup</summary><p class="muted sm">On the PC: run <code>LifeDashboard-setup/5-push-einrichten.ps1</code> (README, section “Push”), then reload the app and tap “Turn on reminders”.</p></details></section>';
   if(isIOS&&!standalone)return msg('On the iPhone, reminders only work in the app opened from the <b>home-screen icon</b>, not in a Safari tab.');
   if(!supported)return msg('This browser cannot receive notifications. Use Safari on the iPhone (home-screen app) or Edge/Chrome on the PC.');
   if(!user())return msg('Sign in under “Sync between devices” above first; reminders use the same account.');
   if(Notification.permission==='denied')return msg('Notifications are blocked. '+(isIOS?'iPhone Settings → Notifications → Life → Allow Notifications.':'Click the lock icon next to the address (or the app’s ⋯ menu → App settings) and allow notifications.'));
   if(local.endpoint&&Notification.permission==='granted'){
-    h+='<p class="sm"><span class="sdot ok"></span>On for this device ('+LD.esc(device())+'). Times are Europe/Zurich and apply to all your devices.</p>';
+    h+=stat(true,'On for this device ('+LD.esc(device())+'). Times are Europe/Zurich and apply to all your devices.');
     h+=row('Morning traffic light','One message per day as soon as last night’s watch data has arrived, e.g. “🟢 Recovered – train as planned”.','morning',tin('morning','from','not before')+tin('morning','to','not after'));
     h+=row('Evening preview','“Tomorrow: session · duration”. Nothing on rest days.','evening',tin('evening','at','at'));
     h+=row('Sunday: plan your week','A nudge to look at the coming week.','week',tin('week','at','at'));
     if(lastErr)h+='<p class="sm" style="color:var(--bad)">'+LD.esc(lastErr)+'</p>';
     return h+'<div class="btns"><button class="btn ghost" data-a="pushTest">Send test notification</button><button class="btn ghost" data-a="pushOff">Turn off here</button></div></section>';
   }
-  return h+'<p class="muted">A morning traffic light when your watch data is in, an evening preview of tomorrow, and an optional Sunday nudge. Works when the app is closed. Turn it on separately on each device.</p><div class="btns"><button class="btn" data-a="pushOn">Turn on reminders</button></div></section>';
+  return h+stat(false,'Off on this device')+'<p class="muted sm">Turn it on separately on each device. After that you can send yourself a test.</p><div class="btns"><button class="btn" data-a="pushOn">Turn on reminders</button></div></section>';
 }
 Object.assign(LD.ACT,{
   pushOn:async()=>{

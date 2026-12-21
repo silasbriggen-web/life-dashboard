@@ -811,7 +811,7 @@ function prog(){
   const EXA=LD.EXALL||{};let lf='';
   Object.keys(EXA).map(id=>EXA[id]).filter(e=>!e.sec&&!e.bw).map(ex=>({ex:ex,es:LD.e1Entries(ex.id)})).filter(q=>q.es.length)
     .sort((a,b)=>a.es[a.es.length-1].date<b.es[b.es.length-1].date?1:-1).slice(0,8)
-    .forEach(q=>{lf+=trend('lift-'+q.ex.id,esc(q.ex.n),'kg',q.es.map(e=>({d:e.date,v:e.v})),{sub:'estimated 1-rep max',go:goD('lift',q.ex.id)});});
+    .forEach(q=>{const c=e1Clean(q.es).es;lf+=trend('lift-'+q.ex.id,esc(q.ex.n),'kg',c.map(e=>({d:e.date,v:e.v})),{sub:'estimated 1-rep max',go:goD('lift',q.ex.id)});});
   if(lf)h+=sec('Strength',P(lf).replace('os-panel os-pad','os-panel os-trends'));
   return h;
 }
@@ -951,17 +951,34 @@ function actDetail(id,d){
   }
   return h;
 }
+/* e1RM entries without outliers (an entry 60 % above or below the median, e.g. a different unit); needs 3 entries */
+function e1Clean(all){
+  const s=all.map(e=>e.v).sort((x,y)=>x-y),med=s.length?s[Math.floor(s.length/2)]:null;
+  const odd=new Set(all.length>=3?all.filter(e=>e.v>med*1.6||e.v<med/1.6).map(e=>e.date):[]);
+  return {es:all.filter(e=>!odd.has(e.date)),odd:odd};
+}
 function liftDetail(exId){
   const ex=(LD.EXALL||{})[exId];if(!ex)return back+hero('Lift','Not found.','',[],null);
-  const es=LD.e1Entries(exId),ss=LD.state.sessions.filter(z=>z.type!=='cardio'&&((z.sets||{})[exId]||[]).some(x=>x&&x.reps!=null)).sort((a,b)=>a.date<b.date?-1:1);
-  const vol=ss.map(z=>({d:z.date,v:z.sets[exId].reduce((a,x)=>a+((x&&x.reps!=null)?(x.kg||0)*x.reps:0),0)}));
-  let best=null;ss.forEach(z=>z.sets[exId].forEach(x=>{if(x&&x.reps!=null&&(!best||x.kg*(1+x.reps/30)>best.e))best={e:x.kg*(1+x.reps/30),kg:x.kg,r:x.reps,d:z.date};}));
-  const last=es[es.length-1],first=es[0];
-  let h=back+hero('Strength · '+esc(ex.n),last?LD.r1(last.v)+' kg.':'No sets yet.',last?'Estimated 1-rep max.':'',[es.length>1?'<b>'+((last.v-first.v)>=0?'+':'')+LD.r1(last.v-first.v)+' kg</b> since '+LD.fmtS(first.date):null,ss.length+' sessions'],null);
-  h+=sec('Numbers',P(statsGrid([best?stat('Best set',best.kg+'×'+best.r,'',LD.fmtS(best.d)):null,last?stat('Est. max',LD.r1(last.v),'kg'):null,vol.length?stat('Last volume',Math.round(vol[vol.length-1].v),'kg','sets × reps × kg'):null,stat('Plan',ex.s+'×'+ex.r[0]+'–'+ex.r[1],'','rest '+ex.rest)])));
-  if(es.length>1)h+=sec('Estimated max',P(lineSvg([{pts:es.map(e=>({d:e.date,v:e.v}))}],{label:'Estimated max',h:170,w:640,connect:1})));
+  const all=LD.e1Entries(exId),ss=LD.state.sessions.filter(z=>z.type!=='cardio'&&((z.sets||{})[exId]||[]).some(x=>x&&x.reps!=null)).sort((a,b)=>a.date<b.date?-1:1);
+  /* outliers (e.g. an old entry in another unit, twice the weight): far from the median, left out of chart, delta and records */
+  const C=e1Clean(all),odd=C.odd,es=C.es,ok=ss.filter(z=>!odd.has(z.date));
+  const vol=ok.map(z=>({d:z.date,v:z.sets[exId].reduce((a,x)=>a+((x&&x.reps!=null)?(x.kg||0)*x.reps:0),0)}));
+  let best=null;ok.forEach(z=>z.sets[exId].forEach(x=>{if(x&&x.reps!=null&&(!best||x.kg*(1+x.reps/30)>best.e))best={e:x.kg*(1+x.reps/30),kg:x.kg,r:x.reps,d:z.date};}));
+  const last=es[es.length-1],first=es[0],top=es.reduce((a,e)=>!a||e.v>a.v?e:a,null);
+  /* high-rep isolation work: a 1-rep max says little, the best set and the rep record at the top weight do */
+  const iso=ex.r[0]>=10;
+  let repRec=null;if(iso&&best)ok.forEach(z=>z.sets[exId].forEach(x=>{if(x&&x.reps!=null&&x.kg===best.kg&&(!repRec||x.reps>repRec.r))repRec={r:x.reps,d:z.date};}));
+  const bestTxt=b=>(ex.bw?(b.kg?'BW+'+b.kg:'BW'):b.kg)+'×'+b.r;
+  let h=back+(iso
+    ?hero('Strength · '+esc(ex.n),best?esc(bestTxt(best))+'.':'No sets yet.',best?'Best set.':'',[vol.length>1?'Volume <b>'+Math.round(vol[vol.length-1].v)+' kg</b> last time':null,ok.length+' sessions'],null)
+    :hero('Strength · '+esc(ex.n),last?LD.r1(last.v)+' kg.':'No sets yet.',last?'Estimated 1-rep max, latest.':'',[es.length>1?'<b>'+((last.v-first.v)>=0?'+':'')+LD.r1(last.v-first.v)+' kg</b> since '+LD.fmtS(first.date):null,ss.length+' sessions'],null));
+  h+=sec('Numbers',P(statsGrid([best?stat('Best set',bestTxt(best),'',LD.fmtS(best.d)):null,
+    iso?(repRec?stat('Rep record',repRec.r,'reps','at '+(ex.bw?'BW':best.kg+' kg')):null):(last?stat('Est. max (latest)',LD.r1(last.v),'kg',top&&top!==last?'best '+LD.r1(top.v)+' kg':''):null),
+    vol.length?stat('Last volume',Math.round(vol[vol.length-1].v),'kg','sets × reps × kg'):null,stat('Plan',ex.s+'×'+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1]),'','rest '+ex.rest)])
+    +(odd.size?'<p class="os-note">Left out as an outlier (another unit?): '+esc(Array.from(odd).map(d=>LD.fmtS(d)).join(', '))+'.</p>':'')));
+  if(!iso&&es.length>1)h+=sec('Estimated max',P(lineSvg([{pts:es.map(e=>({d:e.date,v:e.v}))}],{label:'Estimated max',h:170,w:640,connect:1})));
   if(vol.length>1)h+=sec('Volume per session',P(barsSvg(vol.slice(-12).map(v=>({l:LD.fmtS(v.d).split(' ')[0],v:v.v,tip:LD.fmtS(v.d)+' · '+Math.round(v.v)+' kg'})),{label:'Volume',h:140,w:640})));
-  if(ss.length)h+=sec('Sessions',P(tbl(['Date','Sets','Volume'],ss.slice(-10).reverse().map(z=>[LD.fmtS(z.date),esc(LD.setsTxt(ex,z.sets[exId])),Math.round(z.sets[exId].reduce((a,x)=>a+((x&&x.reps!=null)?(x.kg||0)*x.reps:0),0))+' kg']))));
+  if(ss.length)h+=sec('Sessions',P(tbl(['Date','Sets','Volume'],ss.slice(-10).reverse().map(z=>[LD.fmtS(z.date)+(odd.has(z.date)?' <em class="os-muted">outlier</em>':''),esc(LD.setsTxt(ex,z.sets[exId])),Math.round(z.sets[exId].reduce((a,x)=>a+((x&&x.reps!=null)?(x.kg||0)*x.reps:0),0))+' kg']))));
   return h;
 }
 function detail(){

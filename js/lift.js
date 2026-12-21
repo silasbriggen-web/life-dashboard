@@ -150,8 +150,10 @@ function applyData(state,x){
   return r;
 }
 /* readable preview lines for the Check step; state is not changed */
-function diffLines(state,x,fmtD){
+function diffLines(state,x,fmtD,bench){
   fmtD=fmtD||(d=>d);
+  /* bench(id) → {n:'Back squat 5RM', f:v=>'100 kg'}: plain names and units instead of test codes */
+  const B=id=>(bench&&bench(id))||{n:id,f:v=>String(v)};
   const L=[],plan=(state&&state.plan)||{},ct=plan.templates||{};
   Object.keys(x.templates||{}).forEach(k=>{
     const n=x.templates[k];
@@ -164,7 +166,8 @@ function diffLines(state,x,fmtD){
   }
   Object.keys(x.bench||{}).forEach(id=>{
     const es=((state&&state.bench)||{})[id]||[];
-    x.bench[id].forEach(n=>{const e=es.find(q=>q.date===n.date);L.push('Test '+id+' '+fmtD(n.date)+': '+n.v+(e&&e.v!==n.v?' (was '+e.v+')':e?' (same)':''));});
+    const b=B(id);
+    x.bench[id].forEach(n=>{const e=es.find(q=>q.date===n.date);L.push(b.n+' · '+fmtD(n.date)+': '+b.f(n.v)+(e&&e.v!==n.v?' (was '+b.f(e.v)+')':e?' (same)':''));});
   });
   if(x.weights){
     const ds=Object.keys(x.weights).sort(),cur=(state&&state.weights)||{};
