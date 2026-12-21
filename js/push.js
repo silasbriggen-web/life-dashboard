@@ -86,7 +86,7 @@ function html(){
     if(lastErr)h+='<p class="sm" style="color:var(--bad)">'+LD.esc(lastErr)+'</p>';
     return h+'<div class="btns"><button class="btn ghost" data-a="pushTest">Send a test</button><button class="btn ghost" data-a="pushOff">Turn off here</button></div></section>';
   }
-  return h+'<p class="muted">Get a notification when something is due and not ticked yet: wake-up, weigh-in, training, water, supplements, lights out. Works when the app is closed. Turn it on separately on each device.</p><div class="btns"><button class="btn" data-a="pushOn">Turn on reminders</button></div></section>';
+  return h+'<p class="muted">Get a notification when something is due and not ticked yet: wake-up, weigh-in, training, water, lights out. Works when the app is closed. Turn it on separately on each device.</p><div class="btns"><button class="btn" data-a="pushOn">Turn on reminders</button></div></section>';
 }
 Object.assign(LD.ACT,{
   pushOn:async()=>{

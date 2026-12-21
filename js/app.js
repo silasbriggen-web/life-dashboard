@@ -27,10 +27,10 @@ const parseT=v=>{const m=String(v).trim().match(/^(\d{1,2}):(\d{2})$/);return m?
 const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 
 const PT={
- A:{t:'Strength A · squat + push',d:'06:00 kfit · about 60 min. Squat, bench, row, split squat, lateral raise, leg raise.',k:'s',tm:'A'},
- B:{t:'Strength B · pull + upper body',d:'06:00 kfit · about 60 min. Pull-ups, incline press, row, shoulder press, face pulls, arms.',k:'s',tm:'B'},
- C:{t:'Strength C · hips + full body',d:'06:00 kfit · about 60 min. RDL, leg press, dips, pulldown, calves, core.',k:'s',tm:'C'},
- FB:{t:'Football training',d:'19:00–20:20. Eat by 18:00, shower and snack after.',k:'c'},
+ A:{t:'Strength A · squat + push',d:'About 60 min. Squat, bench, row, split squat, lateral raise, leg raise.',k:'s',tm:'A'},
+ B:{t:'Strength B · pull + upper body',d:'About 60 min. Pull-ups, incline press, row, shoulder press, face pulls, arms.',k:'s',tm:'B'},
+ C:{t:'Strength C · hips + full body',d:'About 60 min. RDL, leg press, dips, pulldown, calves, core.',k:'s',tm:'C'},
+ FB:{t:'Football training',d:'Eat 1–2 h before, shower and snack after.',k:'c'},
  MATCH:{t:'Match day',d:'Play the match. Next day is rest or a very easy walk.',k:'c'},
  RIDE:{t:'Long easy ride (Zwift / road)',d:'90 min in November, building to 180 min by January. Zone 2. On match weekends: play the match instead.',k:'c'},
  RUN_E:{t:'Easy run',d:'40–60 min, Zone 2: you can speak in full sentences. Then 10 min mobility.',k:'c'},
@@ -38,20 +38,20 @@ const PT={
  ZW_SS:{t:'Zwift sweet spot',d:'15 min warm-up, 3 × 10 min at 88–93 % FTP with 5 min easy between, 10 min cool-down.',k:'c'},
  DELOAD:{t:'Travel / deload',d:'Max. 2–3 short bodyweight sessions (25 min: push-ups, split squats, pull-ups if there is a bar). Walk a lot, keep protein and creatine.',k:'r'},
  REST:{t:'Rest day',d:'Walk, mobility, sleep.',k:'r'},
- PREP:{t:'Prep day',d:'Print the routines, order supplements, set phone limits, pack for Budapest.',k:'r'},
- TRIP:{t:'Budapest · enjoy it',d:'No training pressure. Walk a lot. On the last evening: unpack, wash, set the alarm for Saturday.',k:'r'}
+ PREP:{t:'Prep day',d:'Get everything ready for the first week.',k:'r'},
+ TRIP:{t:'Before the plan starts',d:'No training pressure. Walk a lot, get ready for the start.',k:'r'}
 };
 Object.keys(PT).forEach(k=>{PT[k].id=k;});
 const TEST={
- '2026-11-07':{t:'Easy ride · Zwift 60 min',d:'Zone 2. Roll out after Budapest.',k:'c'},
+ '2026-11-07':{t:'Easy ride · Zwift 60 min',d:'Zone 2. Roll out gently.',k:'c'},
  '2026-11-08':{t:'Easy run · 30 min',d:'Zone 2. Gentle start.',k:'c'},
- '2026-11-09':{t:'Test day 1 · body + strength',d:'Fasted at home: weight, circumferences, 3 photos, Garmin values. 06:00 kfit: squat 5RM, bench 5RM, push-ups max. Stop a set at RPE 9, never grind.',k:'s',tests:['rhr','vo2','sq5','bp5','pushups']},
- '2026-11-10':{t:'Football + job interview',d:'Training 19:00 as normal. No test.',k:'c'},
- '2026-11-11':{t:'Test day 2 · pull + hinge',d:'06:00 kfit: pull-ups max, RDL 8RM, shoulder press 8RM, cable row 10RM, plank.',k:'s',tests:['pullups','rdl8','sp8','row10','plank']},
- '2026-11-12':{t:'Football (+ Python block)',d:'19:00–20:20. No test.',k:'c'},
- '2026-11-13':{t:'Test day 3 · athletics + FTP',d:'06:00: mobility check (table in the Training week doc) and standing jump. Evening: Zwift ramp test for your FTP.',k:'s',tests:['sj','ftp']},
+ '2026-11-09':{t:'Test day 1 · body + strength',d:'Fasted at home: weight, circumferences, 3 photos, watch values. Gym: squat 5RM, bench 5RM, push-ups max. Stop a set at RPE 9, never grind.',k:'s',tests:['rhr','vo2','sq5','bp5','pushups']},
+ '2026-11-10':{t:'Football',d:'Training as normal. No test.',k:'c'},
+ '2026-11-11':{t:'Test day 2 · pull + hinge',d:'Gym: pull-ups max, RDL 8RM, shoulder press 8RM, cable row 10RM, plank.',k:'s',tests:['pullups','rdl8','sp8','row10','plank']},
+ '2026-11-12':{t:'Football',d:'Training as normal. No test.',k:'c'},
+ '2026-11-13':{t:'Test day 3 · athletics + FTP',d:'Mobility check (table in the Training week doc) and standing jump. Later: Zwift ramp test for your FTP.',k:'s',tests:['sj','ftp']},
  '2026-11-14':{t:'Match, or very easy 30 min',d:'If you play a match, move the 5 km test to Sat 21 Nov.',k:'c'},
- '2026-11-15':{t:'5 km test + check-in',d:'Morning: 5 km on time (flat, 15 min warm-up). 17:00: weekly check-in with all test results.',k:'c',tests:['k5']}
+ '2026-11-15':{t:'5 km test + check-in',d:'Morning: 5 km on time (flat, 15 min warm-up). Later: weekly check-in with all test results.',k:'c',tests:['k5']}
 };
 Object.keys(TEST).forEach(k=>{TEST[k].id='T'+k;});
 const EX={
@@ -138,33 +138,16 @@ const ICONS={
  gear:'<circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2M10 15.5v2M17.5 10h-2M4.5 10h-2M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4M15.3 15.3l-1.4-1.4M6.1 6.1L4.7 4.7"/>'
 };
 
-const RW_DEF=[['w1','What went well this week?'],['w2','What should change next week?']];
-const RM_DEF=[['m1','What went well this month?'],['m2','What should change next month?']];
 /* ================= state ================= */
 let storageOK=true;
 function defaults(){return{
  v:1,
- settings:{theme:'auto',footballEnd:'2026-12-07',startWeight:74,lastExport:null,schedOpen:true,revW:RW_DEF.map(x=>({id:x[0],q:x[1]})),revM:RM_DEF.map(x=>({id:x[0],q:x[1]})),work:{on:false,start:'08:00',end:'17:00'}},
- events:[],hiddenFixed:{},reviews:{},
- supp:[{id:'cr',n:'Creatine',unit:'g',stock:1000,use:5,date:'2026-11-07'},{id:'wh',n:'Whey and protein powders',unit:'g',stock:4048,use:40,date:'2026-11-07'},{id:'om',n:'Omega-3',unit:'capsules',stock:240,use:2,date:'2026-11-07'},{id:'mg',n:'Magnesium',unit:'capsules',stock:240,use:2,date:'2026-11-07'},{id:'d3',n:'Vitamin D3 + K2',unit:'drops',stock:null,use:null,date:'2026-11-07'}],
- days:{},weights:{},measures:[],
- bench:{vo2:[{date:'2026-10-31',v:57,note:'Garmin value, before the plan'}]},
+ settings:{theme:'auto',footballEnd:'2026-12-07',startWeight:null,lastExport:null,schedOpen:true,work:{on:false,start:'08:00',end:'17:00'}},
+  days:{},weights:{},measures:[],
+ bench:{},
  sessions:[],targets:{},weeks:{},
- learn:{days:{},projects:{}},
- /* Personal balances are not part of the public code: they come from your backup or the cloud sync. */
- money:{shown:false,snaps:[],calc:{net:null,life:400,tax:7,study:150},accounts:[
-  {name:'Private account',bal:null,target:null},
-  {name:'Savings · travel',bal:null,target:4000},
-  {name:'Savings · emergency fund',bal:null,target:3000},
-  {name:'Study start fund',bal:null,target:1500},
-  {name:'ETF · equities',bal:null,target:null},
-  {name:'ETF · bonds',bal:null,target:null}
- ]},
- countdowns:[],
- todos:[],
- goals:[],
  gsrc:{},gdel:{},
- tomb:{} // ids of deleted to-dos, appointments and sessions, so a sync merge does not bring them back
+ tomb:{} // ids of deleted sessions, so a sync merge does not bring them back
 };}
 function load(){
   try{localStorage.setItem(KEY+'.probe','1');localStorage.removeItem(KEY+'.probe');}catch(e){storageOK=false;return null;}
@@ -178,17 +161,18 @@ let state=load()||defaults();
 function migrate(){
   const d=defaults();
   Object.keys(d).forEach(k=>{if(state[k]==null)state[k]=d[k];});
-  ['settings','learn','money'].forEach(k=>{Object.keys(d[k]).forEach(kk=>{if(state[k][kk]==null)state[k][kk]=d[k][kk];});});
+  ['settings'].forEach(k=>{Object.keys(d[k]).forEach(kk=>{if(state[k][kk]==null)state[k][kk]=d[k][kk];});});
   freshStart();
-  // done to-dos older than 30 days are removed for good (they are hidden after one day anyway)
-  if(Array.isArray(state.todos))state.todos=state.todos.filter(x=>!x.done||x.done>=add(T(),-30));
+  // areas that no longer exist in the app: drop them from saved states (training data stays)
+  ['todos','events','hiddenFixed','reviews','supp','learn','money','countdowns','goals'].forEach(k=>{delete state[k];});
+  ['revW','revM'].forEach(k=>{delete state.settings[k];});
   Object.keys(state.tomb||{}).forEach(k=>{if(state.tomb[k]<add(T(),-120))delete state.tomb[k];});
   applyCustom();
 }
 const tombstone=id=>{state.tomb=state.tomb||{};state.tomb[id]=T();};
-/* One-time fresh start: everything entered before TRACK goes (checks, notes, sessions, tests, reviews, measurements),
+/* One-time fresh start: everything entered before TRACK goes (notes, sessions, tests, measurements),
    while values that Garmin or the scale filled in stay. Runs once per data set; the flag travels with the sync,
-   so the other device does the same when it loads the old copy. Money, stock, appointments, goals and to-dos are kept. */
+   so the other device does the same when it loads the old copy. */
 function freshStart(){
   if(state.settings.fresh===TRACK)return;
   const g=state.gsrc||{};
@@ -202,7 +186,6 @@ function freshStart(){
   Object.keys(state.bench).forEach(id=>{state.bench[id]=(state.bench[id]||[]).filter(e=>e.date>=TRACK||e.g||/garmin/i.test(e.note||''));});
   state.measures=state.measures.filter(x=>x.date>=TRACK);
   Object.keys(state.weeks).forEach(k=>{if(k<TRACK)delete state.weeks[k];});
-  Object.keys(state.reviews).forEach(k=>{const dt=k.slice(2);if(k[0]==='w'?dt<TRACK:dt<TRACK.slice(0,7))delete state.reviews[k];});
   state.settings.fresh=TRACK;
 }
 migrate();
@@ -281,11 +264,6 @@ function testsHtml(p,s){
     return '<label class="trow"><span>'+esc(b.n)+'<small>'+esc(b.u)+'</small></span><input class="in" inputmode="'+(b.time?'text':'decimal')+'" placeholder="'+(b.time?'m:ss':(b.u||'value'))+'" data-chg="testin" data-id="'+id+'" data-date="'+s+'" value="'+esc(v)+'"></label>';
   }).join('')+'</div>';
 }
-/* ---------- to-dos ----------
-   state.todos: {id, t, due: 'YYYY-MM-DD' | null, time: 'HH:MM' | null, on: true = fixed date (an event, e.g. lunch at grandma's),
-   otherwise a deadline ("by …"), month: true = only the month is known, done: 'YYYY-MM-DD' | null}.
-   Sorted by urgency. Today shows what is overdue or due today, plus deadlines in the next 3 days.
-   Done items stay visible for the rest of the day and the next, then they disappear. */
 function buildCheckin(m){
   const days=weekDays(m),e=days[6],L=[];
   L.push('Check-in week '+isoWeek(m)+' ('+fmtS(m)+' – '+fmtS(e)+' '+pd(e).getFullYear()+')');
@@ -450,7 +428,7 @@ function setupHtml(){
   return h;
 }
 
-const PNAME={A:'Strength A',B:'Strength B',C:'Strength C',FB:'Football',MATCH:'Match day',RIDE:'Long ride',RUN_E:'Easy run',RUN_I:'Run intervals',ZW_SS:'Zwift session',DELOAD:'Travel week',REST:'Rest day',PREP:'Prep day',TRIP:'Budapest','T2026-11-07':'Easy ride','T2026-11-08':'Easy run','T2026-11-09':'Test day 1','T2026-11-10':'Football','T2026-11-11':'Test day 2','T2026-11-12':'Football','T2026-11-13':'Test day 3','T2026-11-14':'Match or rest','T2026-11-15':'5 km test'};
+const PNAME={A:'Strength A',B:'Strength B',C:'Strength C',FB:'Football',MATCH:'Match day',RIDE:'Long ride',RUN_E:'Easy run',RUN_I:'Run intervals',ZW_SS:'Zwift session',DELOAD:'Travel week',REST:'Rest day',PREP:'Prep day',TRIP:'Before the start','T2026-11-07':'Easy ride','T2026-11-08':'Easy run','T2026-11-09':'Test day 1','T2026-11-10':'Football','T2026-11-11':'Test day 2','T2026-11-12':'Football','T2026-11-13':'Test day 3','T2026-11-14':'Match or rest','T2026-11-15':'5 km test'};
 const planName=p=>PNAME[p.id]||p.t;
 
 /* strength: e1RM, PR, warm-ups, curves */
@@ -512,7 +490,7 @@ Format (alle Felder optional ausser "lifedash"):
   "week": ["A", "RUN_I", "B", "ZW_SS", "C", "RIDE", "RUN_E"],
   "phases": [{"from": "2027-01-04", "week": ["A", "RUN_I", "B", "ZW_SS", "C", "RIDE", "RUN_E"]}],
   "days": {"2027-01-06": "FTP"},
-  "normal": {"rhr": [42, 44], "hrv": [84, 97]},
+  "normal": {"rhr": [50, 56], "hrv": [60, 90]},
   "runHint": "Kurzer Hinweis für Lauftage bei Kälte",
   "goal": {"t": "5 km under 21:00", "date": "2027-01-27", "b": "k5"},
   "focus": {"2026-12-21": "Short text: what this week is about"}
