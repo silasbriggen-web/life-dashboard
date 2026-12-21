@@ -296,7 +296,7 @@ function weekFrame(m){
   const t=LD.T(),days=LD.weekDays(m),c=(LD.state.custom||{}).focus||{},kind=weekKind(m);
   let mins=0,doneN=0,allN=0;const n={Lift:0,Run:0,Bike:0,Rest:0},keys=[];
   days.forEach(d=>{const sls=slots(d);if(!sls.length||sls.every(sl=>sl.p.k==='r'))n.Rest++;
-    sls.forEach(sl=>{const p=sl.p;if(p.k==='r')return;allN++;if(isDone(d,sl))doneN++;mins+=planMins(p);const ty=typeOf(p).t;if(n[ty]!=null)n[ty]++;
+    sls.forEach(sl=>{const p=sl.p;if(p.k==='r')return;if(p.opt&&!isDone(d,sl))return;allN++;if(isDone(d,sl))doneN++;mins+=planMins(p);const ty=typeOf(p).t;if(n[ty]!=null)n[ty]++;
       if(testName(p)||/interval|sweet|threshold|vo2|×|long|test/i.test((p.t||'')+' '+(p.id||'')))keys.push(DAYN[dw(d)]+' · '+LD.planName(p));});});
   const own=c[m];
   const st=statsGrid([stat('Planned',(mins/60).toFixed(1),'h'),stat('Sessions',doneN+' / '+allN,'done'),stat('Lift · Run · Bike',n.Lift+' · '+n.Run+' · '+n.Bike,''),stat('Rest days',n.Rest,'')]);
@@ -314,8 +314,9 @@ function setDay(d,patch){
 function timeOf(p){const m=String((p&&p.d)||'').match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);return m?m[0].padStart(5,'0'):null;}
 /* every session of a day: the planned one (unless skipped) plus added ones, by time */
 function slots(d){
-  const x=dayOf(d),PT=LD.PT||{},out=[];
-  if(!x.skip)out.push({key:'main',p:LD.planFor(d),at:x.at||timeOf(LD.planFor(d))});
+  const x=dayOf(d),PT=LD.PT||{},out=[],pm=window.LDPlan.pmFor(LD.state.plan,d,PT);
+  if(!x.skip)out.push({key:'main',p:LD.planFor(d),at:x.at||timeOf(LD.planFor(d))||(pm?'06:00':null)});
+  if(pm&&!x.skipPm)out.push({key:'pm',p:pm,at:x.atPm||timeOf(pm)||'18:00'}); /* evening session from the plan (pm) */
   (x.extra||[]).forEach((e,i)=>{const q=PT[e.id];if(q)out.push({key:'x'+i,p:q,at:e.at||timeOf(q),extra:i});});
   return out.sort((a,b)=>(a.at||'99')<(b.at||'99')?-1:1);
 }
@@ -510,7 +511,7 @@ function plan(){
   h+=sec('Block',blockHtml(t),'<span class="os-muted">'+Math.round(blockSpan(t).span/7)+' weeks</span>','os-flat');
   let w='<div class="os-days">';
   days.forEach(d=>{
-    const x=dayOf(d),sls=slots(d),logged=done(d,d),any=sls.some(sl=>isDone(d,sl)),work=sls.some(sl=>sl.p.k!=='r');
+    const x=dayOf(d),sls=slots(d),logged=done(d,d),any=sls.some(sl=>isDone(d,sl)),work=sls.some(sl=>sl.p.k!=='r'&&!sl.p.opt); /* skipping an optional session is never "not logged" */
     w+='<div class="os-day'+(d===t?' today':'')+(d<t?' past':'')+(x.why?' chg':'')+'" role="button" tabindex="0" data-a="osDay" data-date="'+d+'"><span class="os-dh"><b>'+DAYN[dw(d)]+'</b><small>'+(d===t?'Today':pd(d).getDate()+' '+MON[pd(d).getMonth()])+'</small>'+(d>=t?wxTile(d):'')+'</span>'
       +'<span class="os-dsl">'+(sls.length?sls.map(sl=>{const ty=typeOf(sl.p);return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">Skipped</span>')
       +(x.mode?'<span class="os-chip mode">'+esc(MODE[x.mode])+'</span>':'')+whyHtml(x)
@@ -520,7 +521,7 @@ function plan(){
   w+='</div>'+(undoBtn(m)?'<div class="os-undo">'+undoBtn(m)+'</div>':'');
   const nav='<span class="os-wnav"><button class="ib" data-a="osWeekPrev" aria-label="Previous week">‹</button>'+(m!==LD.monday(t)?'<button class="ib t" data-a="osWeekNow">This week</button>':'')+'<button class="ib" data-a="osWeekNext" aria-label="Next week">›</button></span>';
   h+=sec(m===LD.monday(t)?'This week':'Week '+isoWeek(m),w,'<span class="os-wnav"><button class="os-link" '+goD('week',null,m)+'>Week stats →</button>'+nav.replace('<span class="os-wnav">',''),'os-flat');
-  h+=sec('Week focus',weekFrame(m));
+  h+=sec('Week focus',weekFrame(m)+(window.LDPlan.hasAB(st.plan,m)?'<div class="os-undo"><button class="os-link" data-a="osAB" data-d="'+m+'">Week '+window.LDPlan.abOf(st.plan,m)+' · switch to '+(window.LDPlan.abOf(st.plan,m)==='A'?'B':'A')+'</button></div>':''));
   // tests: date, countdown and the last result
   let tl='';
   tests.forEach(q=>{const bid=TEST_BENCH[q.p.id],b=(LD.BM||[]).find(x=>x.id===bid),es=bid?(st.bench[bid]||[]):[],l=es[es.length-1];
@@ -898,6 +899,7 @@ Object.assign(LD.ACT,{
     LD.toast('Day adjusted');closeSheet();
   },
   osSwap:()=>{const d=LD.ui.osSheet.d,id=(document.getElementById('os-sw-id')||{}).value;if(id)rebal({type:'swap',d:d,id:id});},
+  osAB:el=>{const P=window.LDPlan,pl=LD.state.plan,m=el.dataset.d;pl.ab=pl.ab||{};pl.ab[m]=P.abOf(pl,m)==='A'?'B':'A';LD.save();LD.render();},
   osMove:el=>{rebal({type:'move',d:LD.ui.osSheet.d,to:el.dataset.to});},
   osRebApply:()=>applyReb(true),
   osRebOnly:()=>applyReb(false),

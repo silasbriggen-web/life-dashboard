@@ -283,7 +283,7 @@ function liveList(tm,sess){
 }
 function budgetHtml(tm,s){
   const sess=state.sessions.find(z=>z.date===s&&z.type===tm),max=(state.plan.templates&&state.plan.templates[tm]&&state.plan.templates[tm].max)||(PT[tm]&&PT[tm].min)||0;
-  if(!max||s!==T())return '';
+  if(!max||s!==T()||dow(s)>=5)return ''; /* time limit only Mon–Fri, none at the weekend */
   const b=LL.budget(sess,liveList(tm,sess),max,Date.now());
   if(!b.started)return '<b>'+max+' min</b> budget · main sets ≈ '+b.main+' min'+(b.opt?', optional ≈ '+b.opt+' min':'');
   const over=b.left<0,tight=b.main>b.left;
