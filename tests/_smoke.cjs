@@ -96,6 +96,15 @@ try{
   go('sumDone');LD.render();
   ok(/Strength B[^✓]*✓ · \d+ min · \d+ sets/.test(strip(view())),'Today says what was done: '+(strip(view()).match(/NOW.{0,160}/i)||[''])[0]);
   ok(!/<span><i aria-hidden="true">·<\/i><\/span>/.test(view()),'no lone separator in the headline');
+  // a week before the plan is a logbook: names, trained time and counts, not "No plan yet / 0 / 0" (QA 8)
+  {const keep=st.plan,P=window.LDPlan,nm=LD.add(LD.monday(t),7);
+    st.plan={v:1,auto:true,sessions:{},week:P.DEFAULT.week.slice(),phases:[{from:nm,to:LD.add(nm,27),name:'Build 1',week:P.DEFAULT.week.slice()}],tests:{}};
+    LD.ui.tab='cal';LD.ui.osw=LD.monday(t);LD.render();const v=strip(view());
+    ok(LD.planFor(t).id==='NOPLAN','test setup: no plan this week');
+    ok(/Before the plan/.test(v)&&/Strength B/.test(v),'past week shows what was trained: '+(v.match(/This week.{0,200}/)||[''])[0]);
+    ok(/Trained/.test(v)&&/Sessions 1 \/ 1/.test(v),'week stats count the logged session');
+    go('osD',{t:'week',d:LD.monday(t)});ok(/No plan this week/.test(strip(view()))&&!/0\.0 h planned/.test(strip(view())),'week detail without "0.0 h planned"');
+    go('osBack');st.plan=keep;LD.ui.osw=null;}
   // Claude import keeps the user's data
   LD.ui.tab='more';LD.render();
   const n0={s:st.sessions.length,b:st.bench.k5.length,w:Object.keys(st.weights).length};

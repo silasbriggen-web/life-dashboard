@@ -105,7 +105,7 @@ function lineSvg(sets,o){
 }
 function barsSvg(items,o){
   o=o||{};
-  const W=o.w||260,H=o.h||96,B=18,Tp=6,n=items.length,gap=n>10?4:10,bw=(W-gap*(n-1))/n;
+  const W=o.w||260,H=o.h||96,B=o.fs?o.fs+8:18,Tp=6,n=items.length,gap=n>10?4:10,bw=(W-gap*(n-1))/n;
   const mx=Math.max(o.min||1,Math.max.apply(null,items.map(i=>i.v||0)));
   const y=v=>Tp+(H-Tp-B)*(1-v/mx);
   let s='<svg class="os-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'')+'">';
@@ -113,7 +113,8 @@ function barsSvg(items,o){
   items.forEach((it,i)=>{
     const x0=i*(bw+gap),v=it.v||0,top=y(v);
     s+='<rect x="'+x0.toFixed(1)+'" y="'+(v?top:H-B-4).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+(v?Math.max(4,H-B-top):4).toFixed(1)+'" rx="'+Math.min(6,bw/2).toFixed(1)+'" fill="var(--os-ink)" opacity="'+(v?(it.dim?.38:.92):.18)+'"><title>'+esc(it.tip||'')+'</title></rect>';
-    if(it.l)s+='<text x="'+(x0+bw/2).toFixed(1)+'" y="'+(H-3)+'" text-anchor="middle">'+esc(it.l)+'</text>';
+    /* o.every: only every n-th label (and the last), o.fs: label size in viewBox units */
+    if(it.l&&(!o.every||i%o.every===(n-1)%o.every))s+='<text x="'+(x0+bw/2).toFixed(1)+'" y="'+(H-3)+'" text-anchor="middle"'+(o.fs?' style="font-size:'+o.fs+'px"':'')+'>'+esc(it.l)+'</text>';
   });
   return s+'</svg>';
 }
@@ -156,6 +157,8 @@ function sessTitle(z){
   if(z.type==='cardio')return z.kind||'Cardio';
   return (LD.TNAME&&LD.TNAME[z.type])||z.type;
 }
+/* the name of a logged session as the plan calls it ("Upper body A"), else the short title */
+const logName=z=>z.type!=='cardio'&&!z.watch&&LD.PT&&LD.PT[z.type]?LD.planName(LD.PT[z.type]):sessTitle(z);
 function sessMeta(z){
   if(z.watch)return [z.min?z.min+' min':null,z.hr?z.hr+' bpm':null,'sets not logged'].filter(Boolean).join(' · ');
   if(z.type==='cardio')return [z.dist?z.dist+' km':null,z.min?z.min+' min':null,z.hr?z.hr+' bpm':null,z.w?z.w+' W':null].filter(Boolean).join(' · ');
@@ -211,7 +214,7 @@ function today(){
     +(sl.p.k==='s'?'<button class="os-link" data-a="nav" data-id="train">Log</button>':'<button class="os-link" data-a="osDone" data-d="'+t+'" data-k="'+sl.key+'">Done</button>')
     +'<button class="os-link" data-a="osSheet" data-t="adjust" data-d="'+t+'" data-k="'+(sl.key==='pm'?'pm':'main')+'">Move</button></span>').join('');
   /* what was done today: logged sessions and watch activities, with name and length */
-  const dnList=done(t,t).filter(z=>!(z.type==='cardio'&&z.gid)).map(z=>(z.type==='cardio'?(z.kind||'Cardio'):LD.PT[z.type]?LD.planName(LD.PT[z.type]):sessTitle(z))+' ✓'+(z.min?' · '+z.min+' min':'')+(z.type!=='cardio'&&!z.watch?' · '+sessMeta(z).split(' · ')[1]:''))
+  const dnList=done(t,t).filter(z=>!(z.type==='cardio'&&z.gid)).map(z=>logName(z)+' ✓'+(z.min?' · '+z.min+' min':'')+(z.type!=='cardio'&&!z.watch?' · '+sessMeta(z).split(' · ')[1]:''))
     .concat(acts(t).map(a=>actName(a)+' ✓ · '+hm(a.min)+(a.km?' · '+LD.r1(a.km)+' km':'')));
   h+='<section class="os-nowb" aria-label="Now"><div class="os-nowl"><span class="os-nowt">Now</span><span class="os-muted">'+(m?'Watch data from '+(m.d===t?'today':esc(LD.fmtD(m.d))):'No watch data yet')+'</span></div>';
   if(run){const ns=Object.keys(run.sets||{}).reduce((s,k)=>s+(run.sets[k]||[]).filter(q=>q&&q.reps!=null).length,0),rl=LD.restLeft?LD.restLeft():0;
@@ -316,15 +319,22 @@ function wxTile(d){
 function weekKind(m){
   const ps=LD.weekDays(m).map(d=>LD.planFor(d)||{}),ph=window.LDPlan.phaseAt(LD.state.plan,m)||{};
   const real=ps.filter(p=>p.k!=='r'&&!p.opt).length;
+  if(ps.every(p=>p.id==='NOPLAN'))return 'Log'; /* a week before the plan: a logbook of what was trained */
   return ps.some(p=>p.id==='DELOAD')||/deload/i.test(ph.name||'')?'Deload':ps.some(p=>testName(p))?'Tests':real===0?'Rest':real<=3&&ps.filter(p=>p.k==='r').length>=4?'Light':'Build';
 }
-const KIND_LAB={Build:'Build week',Deload:'Deload',Tests:'Test week',Rest:'Rest week',Light:'Light week'};
-const FOCUS_DEF={Build:'Build week. Easy days really easy, the key sessions done properly. Sleep before 22:00.',Deload:'Deload. Less volume, keep a little intensity, walk a lot. You come back fresher.',Tests:'Test week. Rested legs before each test, same conditions as last time.',Rest:'Rest week. Move every day, no training pressure.',Light:'Light week. Do the few planned sessions well, move easy on the other days.'};
+const KIND_LAB={Build:'Build week',Deload:'Deload',Tests:'Test week',Rest:'Rest week',Light:'Light week',Log:'Before the plan'};
+const FOCUS_DEF={Log:'Before the plan started. The days show what you trained.',Build:'Build week. Easy days really easy, the key sessions done properly. Sleep before 22:00.',Deload:'Deload. Less volume, keep a little intensity, walk a lot. You come back fresher.',Tests:'Test week. Rested legs before each test, same conditions as last time.',Rest:'Rest week. Move every day, no training pressure.',Light:'Light week. Do the few planned sessions well, move easy on the other days.'};
 /* the one count of a week, used by Today (dial) and Plan (week stats): all slots incl. evening sessions;
    optional sessions are counted apart (an optional one that was done counts as done) */
 function weekStats(m){
-  const o={mins:0,optMins:0,doneN:0,allN:0,optN:0,n:{Lift:0,Run:0,Bike:0,Rest:0},keys:[]};
-  LD.weekDays(m).forEach(d=>{const sls=slots(d);if(!sls.length||sls.every(sl=>sl.p.k==='r'||sl.p.opt))o.n.Rest++;
+  const o={mins:0,optMins:0,doneN:0,allN:0,optN:0,n:{Lift:0,Run:0,Bike:0,Rest:0},keys:[],log:true};
+  const KN={Strength:'Lift',Run:'Run',Ride:'Bike'};
+  LD.weekDays(m).forEach(d=>{const sls=slots(d);
+    /* a day before the plan: what was logged counts (time, sessions, kinds), so a past week is a logbook, not "0 / 0" */
+    if(sls.length&&sls.every(sl=>sl.p.id==='NOPLAN')){const ds=done(d,d);if(!ds.length)o.n.Rest++;
+      ds.forEach(z=>{o.allN++;o.doneN++;o.mins+=sessMin(z);const k=KN[kindOf(z)];if(k)o.n[k]++;});return;}
+    o.log=false;
+    if(!sls.length||sls.every(sl=>sl.p.k==='r'||sl.p.opt))o.n.Rest++;
     sls.forEach(sl=>{const p=sl.p,dn=isDone(d,sl);if(p.k==='r')return;
       if(p.opt&&!dn){o.optN++;o.optMins+=planMins(p);return;}
       o.allN++;if(dn)o.doneN++;o.mins+=planMins(p);const ty=typeOf(p).t;if(o.n[ty]!=null)o.n[ty]++;
@@ -334,7 +344,7 @@ function weekStats(m){
 function weekFrame(m){
   const c=(LD.state.custom||{}).focus||{},kind=weekKind(m),W=weekStats(m),n=W.n,ph=window.LDPlan.phaseAt(LD.state.plan,m);
   const own=c[m];
-  const st=statsGrid([stat('Planned',(W.mins/60).toFixed(1),'h'+(W.optMins?' + '+(W.optMins/60).toFixed(1)+' optional':'')),stat('Sessions',W.doneN+' / '+W.allN,'done'+(W.optN?' · +'+W.optN+' optional':'')),stat('Lift · Run · Bike',n.Lift+' · '+n.Run+' · '+n.Bike,''),stat('Rest days',n.Rest,'')]);
+  const st=statsGrid([stat(W.log?'Trained':'Planned',(W.mins/60).toFixed(1),'h'+(W.optMins?' + '+(W.optMins/60).toFixed(1)+' optional':'')),stat('Sessions',W.doneN+' / '+W.allN,'done'+(W.optN?' · +'+W.optN+' optional':'')),stat('Lift · Run · Bike',n.Lift+' · '+n.Run+' · '+n.Bike,''),stat('Rest days',n.Rest,'')]);
   return '<div class="os-panel os-pad os-focus"><div class="os-focus-t"><span class="os-goal-k">'+esc(KIND_LAB[kind]+(ph&&ph.name&&!/^REST$/i.test(ph.name)?' · '+ph.name:''))+'</span><p>'+esc(own||FOCUS_DEF[kind])+'</p><button class="os-link" data-a="osSheet" data-t="focus" data-d="'+m+'">Edit focus</button></div>'
     +st+(W.keys.length?'<div class="os-subh">Key sessions</div><div class="os-keys">'+W.keys.slice(0,5).map(k=>'<span>'+esc(k)+'</span>').join('')+'</div>':'')+'</div>';
 }
@@ -635,12 +645,16 @@ function plan(){
   h+=sec('Block',blockHtml(t),'<span class="os-muted">'+Math.round(blockSpan(t).span/7)+' weeks</span>','os-flat');
   let w='<div class="os-days">';
   days.forEach(d=>{
-    const x=dayOf(d),sls=slots(d),logged=done(d,d),any=sls.some(sl=>isDone(d,sl)),work=sls.some(sl=>sl.p.k!=='r'&&!sl.p.opt); /* skipping an optional session is never "not logged" */
+    const x=dayOf(d),logged=done(d,d),any=slots(d).some(sl=>isDone(d,sl)),work=slots(d).some(sl=>sl.p.k!=='r'&&!sl.p.opt); /* skipping an optional session is never "not logged" */
+    /* before the plan: the day shows what was logged, by name, instead of "No plan yet" */
+    const KC={Strength:['lift','Lift'],Run:['run','Run'],Ride:['bike','Bike'],Other:['endu','Cardio']};
+    const sls=slots(d).every(sl=>sl.p.id==='NOPLAN')&&logged.length?logged.map(z=>({key:'log',p:{k:'x',t:logName(z)},log:KC[kindOf(z)]||KC.Other,min:sessMin(z)})):slots(d);
     w+='<div class="os-day'+(d===t?' today':'')+(d<t?' past':'')+(x.why?' chg':'')+'" role="button" tabindex="0" data-a="osDay" data-date="'+d+'"><span class="os-dh"><b>'+DAYN[dw(d)]+'</b><small>'+(d===t?'Today':pd(d).getDate()+' '+MON[pd(d).getMonth()])+'</small>'+(d>=t?wxTile(d):'')+'</span>'
-      +'<span class="os-dsl">'+(sls.length?sls.map(sl=>{const ty=typeOf(sl.p),op=sl.p.opt&&sl.p.k!=='r';return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+(op?' opt':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(op?'<span class="os-optb">optional</span>':'')+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">Skipped</span>')
+      +'<span class="os-dsl">'+(sls.length?sls.map(sl=>{if(sl.log)return '<span class="os-dsi ok"><span class="os-chip '+sl.log[0]+'">'+sl.log[1]+'</span><span class="os-dt">'+esc(sl.p.t)+'</span><small>'+sl.min+' min</small></span>';
+        const ty=typeOf(sl.p),op=sl.p.opt&&sl.p.k!=='r';return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+(op?' opt':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(op?'<span class="os-optb">optional</span>':'')+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">Skipped</span>')
       +(x.mode?'<span class="os-chip mode">'+esc(MODE[x.mode])+'</span>':'')+whyHtml(x)
       +(d>=t?'<button class="os-link os-dedit" data-a="osSheet" data-t="adjust" data-d="'+d+'" aria-label="Change '+DAYN[dw(d)]+'">Change</button>':'')+'</span>'
-      +(logged.length?'<span class="os-ok">✓ '+logged.map(z=>sessMin(z)+' min').join(' + ')+'</span>':any?'<span class="os-ok">✓ done</span>':x.skip?'<span class="os-miss">skipped</span>':d<t&&work?'<span class="os-miss">not logged</span>':'<span></span>')+'</div>';
+      +(logged.length?'<span class="os-ok">✓'+(sls[0]&&sls[0].log?'':' '+logged.map(z=>sessMin(z)+' min').join(' + '))+'</span>':any?'<span class="os-ok">✓ done</span>':x.skip?'<span class="os-miss">skipped</span>':d<t&&work?'<span class="os-miss">not logged</span>':'<span></span>')+'</div>';
   });
   w+='</div>'+(undoBtn(m)?'<div class="os-undo">'+undoBtn(m)+'</div>':'');
   const nav='<span class="os-wnav"><button class="ib" data-a="osWeekPrev" aria-label="Previous week">‹</button>'+(m!==LD.monday(t)?'<button class="ib t" data-a="osWeekNow">This week</button>':'')+'<button class="ib" data-a="osWeekNext" aria-label="Next week">›</button></span>';
@@ -888,7 +902,11 @@ function prog(){
   const EXA=LD.EXALL||{};let lf='';
   Object.keys(EXA).map(id=>EXA[id]).filter(e=>!e.sec&&!e.bw).map(ex=>({ex:ex,es:LD.e1Entries(ex.id)})).filter(q=>q.es.length)
     .sort((a,b)=>a.es[a.es.length-1].date<b.es[b.es.length-1].date?1:-1).slice(0,8)
-    .forEach(q=>{const c=e1Clean(q.es).es;lf+=trend('lift-'+q.ex.id,esc(q.ex.n),'kg',c.map(e=>({d:e.date,v:e.v})),{sub:'estimated 1-rep max',go:goD('lift',q.ex.id)});});
+    .forEach(q=>{const c=e1Clean(q.es),iso=q.ex.r&&q.ex.r[0]>=10;
+      /* isolation work (10+ reps): the top weight per session, a 1-rep max says little there (same rule as the lift detail) */
+      const pts=iso?LD.state.sessions.filter(z=>z.type!=='cardio'&&!c.odd.has(z.date)).map(z=>({d:z.date,v:((z.sets||{})[q.ex.id]||[]).reduce((a,x)=>x&&x.reps!=null&&x.kg!=null&&x.kg>(a||0)?x.kg:a,null)})).filter(p=>p.v!=null).sort((a,b)=>a.d<b.d?-1:1)
+        :c.es.map(e=>({d:e.date,v:e.v}));
+      lf+=trend('lift-'+q.ex.id,esc(q.ex.n),'kg',pts,{sub:iso?'top weight per session':'estimated 1-rep max',go:goD('lift',q.ex.id)});});
   if(lf)h+=sec('Strength',P(lf).replace('os-panel os-pad','os-panel os-trends'));
   return h;
 }
@@ -981,14 +999,15 @@ function sleepDetail(){
 function weekDetail(mon){
   const t=LD.T(),days=LD.weekDays(mon),r=rows();
   let list='',tot=0,load=0,plan=0;const mix={};
-  days.forEach(d=>{const p=LD.planFor(d),ty=typeOf(p),ds=done(d,d),mins=ds.reduce((a,z)=>a+sessMin(z),0);tot+=mins;plan+=planMins(p);
+  days.forEach(d=>{const p=LD.planFor(d),ty=typeOf(p),ds=done(d,d),mins=ds.reduce((a,z)=>a+sessMin(z),0),np=p.id==='NOPLAN';tot+=mins;plan+=slots(d).reduce((a,sl)=>a+(sl.p.opt?0:planMins(sl.p)),0);
     ds.forEach(z=>{const k=kindOf(z);mix[k]=(mix[k]||0)+sessMin(z);});
     ((r[d]||{}).activities||[]).forEach(a=>{if(a.load)load+=a.load;});
-    list+=row('<span class="os-when">'+DAYN[dw(d)]+' '+pd(d).getDate()+'.</span><span class="os-chip '+ty.c+'">'+ty.t+'</span><span>'+esc(LD.planName(p))+'</span>',ds.length?'✓ '+mins+' min':d<t&&p.k!=='r'?'<em>not logged</em>':'<em>–</em>','',ds.length?'':'os-dim');});
+    /* before the plan: the logged sessions by name instead of "No plan yet" */
+    list+=row('<span class="os-when">'+DAYN[dw(d)]+' '+pd(d).getDate()+'.</span>'+(np&&ds.length?'<span>'+esc(ds.map(logName).join(' + '))+'</span>':'<span class="os-chip '+ty.c+'">'+ty.t+'</span><span>'+esc(LD.planName(p))+'</span>'),ds.length?'✓ '+mins+' min':d<t&&p.k!=='r'?'<em>not logged</em>':'<em>–</em>','',ds.length?'':'os-dim');});
   const prev=[1,2,3,4].map(i=>{const mo=LD.add(mon,-7*i);let L=0;LD.weekDays(mo).forEach(d=>((r[d]||{}).activities||[]).forEach(a=>{if(a.load)L+=a.load;}));return L;});
   const pavg=mean(prev),strN=done(mon,LD.add(mon,6)).filter(z=>z.type!=='cardio'),sets=strN.reduce((a,z)=>a+Object.keys(z.sets||{}).reduce((b,k)=>b+(z.sets[k]||[]).filter(x=>x&&x.reps!=null).length,0),0);
   const nav='<span class="os-wnav"><button class="ib" data-a="osD" data-t="week" data-d="'+LD.add(mon,-7)+'" aria-label="Previous week">‹</button><button class="ib" data-a="osD" data-t="week" data-d="'+LD.add(mon,7)+'" aria-label="Next week">›</button></span>';
-  let h=back+hero('Week '+isoWeek(mon)+' · '+LD.fmtS(mon)+' – '+LD.fmtS(LD.add(mon,6)),(tot/60).toFixed(1)+' h trained.','of about '+(plan/60).toFixed(1)+' h planned.',[],nav);
+  let h=back+hero('Week '+isoWeek(mon)+' · '+LD.fmtS(mon)+' – '+LD.fmtS(LD.add(mon,6)),(tot/60).toFixed(1)+' h trained.',plan?'of about '+(plan/60).toFixed(1)+' h planned.':'No plan this week.',[],nav);
   h+=sec('Numbers',P(statsGrid([stat('Time',(tot/60).toFixed(1),'h'),stat('Sessions',done(mon,LD.add(mon,6)).length,''),stat('Load',Math.round(load),'TSS',pavg?'4-week avg '+Math.round(pavg):''),
     stat('Strength sets',sets,'',strN.length+(strN.length===1?' session':' sessions')),...['Run','Ride','Other'].filter(k=>mix[k]).map(k=>stat(k,Math.round(mix[k]),'min'))])));
   h+=sec('Day by day',P('<div class="os-list">'+list+'</div>'));
@@ -1054,7 +1073,7 @@ function liftDetail(exId){
     vol.length?stat('Last volume',Math.round(vol[vol.length-1].v),'kg','sets × reps × kg'):null,stat('Plan',ex.s+'×'+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1]),'','rest '+ex.rest)])
     +(odd.size?'<p class="os-note">Left out as an outlier (another unit?): '+esc(Array.from(odd).map(d=>LD.fmtS(d)).join(', '))+'.</p>':'')));
   if(!iso&&es.length>1)h+=sec('Estimated max',P(lineSvg([{pts:es.map(e=>({d:e.date,v:e.v}))}],{label:'Estimated max',h:170,w:640,connect:1})));
-  if(vol.length>1)h+=sec('Volume per session',P(barsSvg(vol.slice(-12).map(v=>({l:LD.fmtS(v.d).split(' ')[0],v:v.v,tip:LD.fmtS(v.d)+' · '+Math.round(v.v)+' kg'})),{label:'Volume',h:140,w:640})));
+  if(vol.length>1){const vs=vol.slice(-12);h+=sec('Volume per session',P(barsSvg(vs.map(v=>({l:LD.fmtS(v.d),v:v.v,tip:LD.fmtS(v.d)+' · '+Math.round(v.v)+' kg'})),{label:'Volume',h:130,w:420,fs:13,every:vs.length>6?2:1})));}
   if(ss.length)h+=sec('Sessions',P(tbl(['Date','Sets','Volume'],ss.slice(-10).reverse().map(z=>[LD.fmtS(z.date)+(odd.has(z.date)?' <em class="os-muted">outlier</em>':''),esc(LD.setsTxt(ex,z.sets[exId])),Math.round(z.sets[exId].reduce((a,x)=>a+((x&&x.reps!=null)?(x.kg||0)*x.reps:0),0))+' kg']))));
   return h;
 }
