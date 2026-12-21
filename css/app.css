@@ -78,6 +78,8 @@ table{border-collapse:collapse;width:100%}
 .tb.on{color:var(--accent)}
 .toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;max-width:90%}
 .toast.show{opacity:1}
+.toast.act{pointer-events:auto;display:flex;align-items:center;gap:14px;padding-right:6px}
+.toast-a{background:none;border:0;color:inherit;font:inherit;font-weight:700;text-decoration:underline;min-height:44px;padding:0 12px;cursor:pointer}
 .tb{font-size:11px}
 .prb{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;border:1px solid var(--ok);color:var(--ok);font-size:11px;font-weight:700}
 .e1{margin-left:8px;color:var(--muted);font-size:12px;font-weight:500}

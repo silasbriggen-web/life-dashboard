@@ -423,7 +423,7 @@ function applyReb(full){
     if(c.kind==='skip'||(c.kind==='moveOut'&&isR))setDay(c.d,{skip:true,mode:null,why:c.why});
     else{const a=LD.planAuto(c.d);setDay(c.d,{plan:a&&a.id===c.to?null:c.to,skip:null,mode:null,why:c.why});}
   });
-  LD.toast(full&&r.changes.length?'Week updated':'Day changed');closeSheet();
+  LD.toast(full&&r.changes.length?'Week updated':'Day changed',{a:'osUndo',l:'Undo'});closeSheet();
 }
 const whyHtml=x=>x&&x.why?'<span class="os-why" title="Changed: '+esc(x.why)+'"><i aria-hidden="true"></i>'+esc(x.why)+'</span>':'';
 const undoBtn=m=>{const u=LD.state.planUndo;return u&&u.w===m?'<button class="os-link" data-a="osUndo">Undo last change</button>':'';};

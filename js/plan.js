@@ -80,7 +80,14 @@ function phaseAt(plan,s){
 }
 /* week A / B: with plan.weekB (or a phase's weekB) the weeks alternate. Default: odd ISO week = A. plan.ab[mondayDate]='A'|'B' overrides one week (the switch in the plan). */
 function isoWeek(s){const d=pd(s);d.setDate(d.getDate()+3-dow(s));const w1=new Date(d.getFullYear(),0,4);return 1+Math.round(((d-w1)/864e5-3+((w1.getDay()+6)%7))/7);}
-function abOf(plan,s){const o=plan&&plan.ab&&plan.ab[monday(s)];return o==='A'||o==='B'?o:(isoWeek(monday(s))%2?'A':'B');}
+/* counted on from one Monday (4 Jan 2027 = A), not by ISO week parity: years with 53 ISO weeks would give two A weeks in a row.
+   Same result as "odd ISO week = A" until the end of 2032. */
+const AB0='2027-01-04';
+function abOf(plan,s){
+  const m=monday(s),o=plan&&plan.ab&&plan.ab[m];if(o==='A'||o==='B')return o;
+  const w=Math.round((pd(m)-pd(AB0))/(7*864e5));
+  return ((w%2)+2)%2===0?'A':'B';
+}
 function hasAB(plan,s){const ph=phaseAt(plan,s);return valid7((ph||plan||{}).weekB);}
 function weekFor(plan,s){
   const ph=phaseAt(plan,s),src=ph||plan||{};

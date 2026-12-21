@@ -301,6 +301,11 @@ test('12 week A / B: odd ISO week = A, even = B, Wednesday differs', () => {
   eq(P.planFor(ABP, '2027-01-20').id, 'RI', 'week A Wed = intervals');
   eq(P.weekFor(ABP, '2027-01-12')[0], 'UK');
 });
+test('12b week A / B alternate across a 53-week year (W53 2026 → W1 2027) and match ISO parity in 2027–2028', () => {
+  eq(P.abOf(ABP, '2026-12-28'), 'B', 'W53 2026'); eq(P.abOf(ABP, '2027-01-04'), 'A', 'W1 2027');
+  eq(P.abOf(ABP, '2026-12-21'), 'A');
+  ['2027-03-01', '2027-12-27', '2028-01-03', '2028-06-12'].forEach(d => eq(P.abOf(ABP, d), P.isoWeek(d) % 2 ? 'A' : 'B', d));
+});
 test('13 week switch with one tap (plan.ab) flips only that week', () => {
   const p = JSON.parse(JSON.stringify(ABP)); p.ab = { '2027-01-11': 'A' };
   eq(P.abOf(p, '2027-01-14'), 'A'); eq(P.planFor(p, '2027-01-13').id, 'RI'); eq(P.planFor(p, '2027-01-20').id, 'RI'); eq(P.abOf(p, '2027-01-25'), 'B');
