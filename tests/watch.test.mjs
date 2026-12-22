@@ -67,5 +67,13 @@ test('an undone activity is skipped and ticks nothing', () => {
   const r = W.matchWatch({ slots: [{ key: 'main', sport: 'run', at: '07:00' }], acts: [act(1, 'running', '07:00', 30)], skip: { 1: true } });
   eq(r.ticks, {}); eq(r.shown, []);
 });
+test('one mapping for import and auto-tick: WeightTraining is strength, VirtualRide is Zwift', () => {
+  for (const t of ['WeightTraining', 'strength_training', 'weight_training']) { eq(W.sportOfActivity(t), 'strength'); eq(W.kindOfActivity(t, 50, D), null); }
+  for (const t of ['VirtualRide', 'virtual_ride', 'indoor_cycling']) { eq(W.sportOfActivity(t), 'ride'); eq(W.kindOfActivity(t, 60, D), 'Zwift ride'); }
+  eq(W.kindOfActivity('Ride', 60, D), 'Road ride'); eq(W.kindOfActivity('road_biking', 60, D), 'Road ride');
+  eq(W.kindOfActivity('running', 30, D), 'Run'); eq(W.kindOfActivity('yoga', 60, D), null);
+  eq(W.kindOfActivity('walking', 30, D), null); eq(W.kindOfActivity('hiking', 60, D), 'Walk / hike');
+  eq(W.kindOfActivity('rowing', 30, D), 'Other'); eq(W.kindOfActivity('rowing', 10, D), null);
+});
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

@@ -12,17 +12,7 @@ const saveCache=()=>{try{localStorage.setItem(CACHE,JSON.stringify(cache));}catc
 const num=v=>(v==null||v===''||isNaN(+v))?null:+v;
 
 /* Garmin activity type → the app's cardio kinds. null = not imported (strength is logged in the app). */
-function kindFor(a,date){
-  const t=String(a.type||'').toLowerCase(),min=num(a.min)||0;
-  if(/strength|yoga|pilates|breath|meditation|stretch|mobility/.test(t))return null;
-  if(/virtual_ride|indoor_cycling|virtual_cycling/.test(t))return 'Zwift ride';
-  if(/cycl|biking|ride/.test(t))return 'Road ride';
-  if(/run/.test(t))return 'Run';
-  if(/swim/.test(t))return 'Swim';
-  if(/soccer|football/.test(t)){const d=new Date(date+'T12:00:00').getDay();return (d===0||d===6)?'Match':'Football training';}
-  if(/hik|walk/.test(t))return min>=45?'Walk / hike':null;
-  return min>=20?'Other':null;
-}
+function kindFor(a,date){return window.LDWatch.kindOfActivity(a.type,a.min,date);} /* the same mapping as the auto-tick (js/watch.js) */
 
 /* Copy Garmin rows into the app state. Returns true when something changed. */
 function merge(){

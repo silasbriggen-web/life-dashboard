@@ -15,6 +15,21 @@ function sportOfActivity(type){
   if(/run/.test(t))return 'run';
   return 'other';
 }
+/* indoor / virtual ride (Zwift): virtual_ride, VirtualRide, indoor_cycling … */
+const isIndoorRide=type=>/virtual|indoor/.test(String(type||'').toLowerCase())&&sportOfActivity(type)==='ride';
+/* Garmin type → the app's cardio kind for the training list; null = not imported (strength is logged in the app, walking only from 45 min).
+   The one mapping for the import (js/garmin.js) and the auto-tick here. */
+function kindOfActivity(type,min,date){
+  const t=String(type||'').toLowerCase(),sp=sportOfActivity(t),m=num(min)||0;
+  if(sp==='strength')return null;
+  if(sp==='ride')return isIndoorRide(t)?'Zwift ride':'Road ride';
+  if(sp==='run')return 'Run';
+  if(/swim/.test(t))return 'Swim';
+  if(/soccer|football/.test(t)){const d=new Date(date+'T12:00:00').getDay();return (d===0||d===6)?'Match':'Football training';}
+  if(/hik|walk/.test(t))return m>=45?'Walk / hike':null;
+  if(sp===null)return null;
+  return m>=20?'Other':null;
+}
 /* the sport a planned session asks for: strength | run | ride | ski | any (a choice or a mixed session) | null (rest). sportFn = LDPlan.sport */
 function sportOfSlot(p,sportFn){
   if(!p||p.k==='r')return null;
@@ -55,7 +70,7 @@ function matchWatch(o){
   return {ticks:ticks,shown:shown};
 }
 
-const API={sportOfActivity:sportOfActivity,sportOfSlot:sportOfSlot,periodOf:periodOf,matchWatch:matchWatch};
+const API={sportOfActivity:sportOfActivity,isIndoorRide:isIndoorRide,kindOfActivity:kindOfActivity,sportOfSlot:sportOfSlot,periodOf:periodOf,matchWatch:matchWatch};
 root.LDWatch=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 })(typeof window!=='undefined'?window:globalThis);

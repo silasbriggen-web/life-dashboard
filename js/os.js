@@ -131,7 +131,7 @@ function sessMin(z){return z.type==='cardio'?(num(z.min)||0):(num(z.min)||50);}
 function watchLifts(from,to){
   const r=rows(),out=[];
   Object.keys(r).forEach(d=>{if(d<from||d>to)return;(r[d].activities||[]).forEach(a=>{
-    if(/strength|weight/i.test(String(a.type||''))&&!((LD.state.days[d]||{}).unauto||{})[String(a.id)])out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
+    if(window.LDWatch.sportOfActivity(a.type)==='strength'&&!((LD.state.days[d]||{}).unauto||{})[String(a.id)])out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
   return out;
 }
 function done(from,to){
