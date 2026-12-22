@@ -118,7 +118,7 @@ function defaults(){return{
  settings:{theme:'auto',footballEnd:'2026-12-07',startWeight:null,lastExport:null,schedOpen:true,work:{on:false,start:'08:00',end:'17:00'}},
   days:{},weights:{},measures:[],
  bench:{},
- sessions:[],targets:{},weeks:{},
+ sessions:[],targets:{},weeks:{},wreviews:{},
  gsrc:{},gdel:{},
  tomb:{} // ids of deleted sessions, so a sync merge does not bring them back
 };}

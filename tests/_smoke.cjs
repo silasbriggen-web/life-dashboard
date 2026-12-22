@@ -25,7 +25,7 @@ store['silas.life.v1']=JSON.stringify(old);
 const root=path.join(__dirname,'..','js');
 let pass=0,fail=0;
 const ok=(v,msg)=>{if(v){pass++;}else{fail++;console.log('FAIL '+msg);}};
-['config','plan','ampel','watch','lift','app','sync','garmin','brief','os','push'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
+['config','plan','ampel','watch','review','lift','app','sync','garmin','brief','os','push'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
 const LD=window.LD,view=()=>el('#view').innerHTML,strip=h=>h.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
 const go=(a,ds)=>LD.ACT[a]({dataset:ds||{}});
 const sheet=()=>{const h=view(),i=h.indexOf('class="os-sheet"');return i<0?'':strip(h.slice(i));};
@@ -35,6 +35,8 @@ try{
   ['today','cal','train','prog','more'].forEach(tab=>{LD.ui.tab=tab;LD.render();ok(view().length>500,'page '+tab+' renders ('+view().length+')');ok(!/undefined|NaN/.test(strip(view())),'page '+tab+' has no undefined/NaN: '+(strip(view()).match(/.{0,40}(undefined|NaN).{0,40}/)||[''])[0]);});
   LD.ui.tab='cal';LD.render();
   ok(view().includes('os-phl'),'block has a phase legend');
+  ok(/Week review/.test(view())&&/Copy for Claude/.test(view()),'plan shows the week review');
+  go('osRevNote',{m:LD.monday(LD.T()),v:'8'});ok(((LD.state.wreviews||{})[LDReview.weekKey(LD.monday(LD.T()))]||{}).note===8,'week grade is saved per ISO week');
   const before=wk();
   go('osSheet',{t:'adjust',d:t});
   ok(view().includes('os-sw-id')&&view().includes('<optgroup'),'adjust sheet with grouped swap list');

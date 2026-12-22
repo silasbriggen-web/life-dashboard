@@ -258,7 +258,7 @@ function today(){
       it.at?'<span class="os-muted">'+esc(LD.fmtS(String(it.at).slice(0,10)))+'</span>':'');
   }
   const gc=goalCard(t);
-  h+='<div class="os-main"><div>'+sec('Today','<div class="os-panel os-hero-panel">'+tp+'</div>')+br+'</div><div>'+(gc?sec('Season goal',gc):'')+sec('Coming up','<div class="os-panel">'+cu+'</div>')
+  h+='<div class="os-main"><div>'+sec('Today','<div class="os-panel os-hero-panel">'+tp+'</div>')+(dw(t)===6?sec('Week review',reviewHtml(mon)):'')+br+'</div><div>'+(gc?sec('Season goal',gc):'')+sec('Coming up','<div class="os-panel">'+cu+'</div>')
     +(!gc?'<button class="os-link os-addgoal" data-a="osSheet" data-t="goal">+ Set a season goal</button>':'')+'</div></div>';
   return h+sheet();
 }
@@ -646,6 +646,49 @@ function blockHtml(t){
   return h;
 }
 const TEST_BENCH={FTP:'ftp',K5:'k5',VO4:'vo2'};
+/* ================= WEEK REVIEW (js/review.js): numbers of the week + three quick inputs, saved per ISO week in state.wreviews ================= */
+function reviewInput(m){
+  const t=LD.T(),days=LD.weekDays(m),RV=window.LDReview,r=rows(),ci=LD.state.checkins||{};
+  const code=p=>/^[A-Za-z0-9]{1,4}$/.test(String(p.id||''))?String(p.id):LD.planName(p);
+  const rdays=days.map(d=>{
+    const x=dayOf(d),auto=LD.planAuto(d),out=[];
+    if(x.skip&&auto&&auto.k!=='r')out.push({code:code(auto),plannedCode:code(auto),state:'skipped',opt:!!auto.opt});
+    slots(d).forEach(sl=>{
+      if(sl.p.k==='r')return;
+      const planned=sl.key==='main'&&auto&&auto.k!=='r'?code(auto):code(sl.p);
+      const st=isDone(d,sl)?'done':d>t?'open':d===t&&!lateNow(sl.key)?'open':'missed';
+      out.push({code:code(sl.p),plannedCode:planned,state:st,opt:!!sl.p.opt});
+    });
+    return {d:d,slots:out};
+  });
+  const mins={Strength:0,Run:0,Ride:0,Other:0};
+  done(m,LD.add(m,6)).forEach(z=>{mins[kindOf(z)]+=sessMin(z);});
+  const amp={};
+  days.forEach(d=>{if(d>t)return;const x=r[d];let a=x?ampelFor(x,d):null;if((ci[d]||{}).sick)a='sick';if(a)amp[d]=a;});
+  const hb=baseline('hrv',m);
+  return {mon:m,days:rdays,mins:mins,rows:r,hrvBase:hb.m!=null?{mean:hb.m}:null,ampel:amp,weights:LD.state.weights,checkins:ci};
+}
+function reviewHtml(m){
+  const RV=window.LDReview;if(!RV)return '';
+  const R=RV.weekReview(reviewInput(m)),k=RV.weekKey(m),sv=(LD.state.wreviews||{})[k]||{};
+  const dot=(c,n)=>n?'<span class="os-ad '+c+'"><i></i>'+n+'</span>':'';
+  const sg=v=>(v>=0?'+':'')+String(v).replace('.',',');
+  const st=statsGrid([
+    stat('Sessions',R.done+' / '+R.planned,'done',(R.swapped?R.swapped+' swapped':'')+(R.swapped&&R.skipped?' · ':'')+(R.skipped?R.skipped+' skipped':'')||(R.optDone?'+'+R.optDone+' optional':'')),
+    stat('Time',(R.mins.total/60).toFixed(1),'h','Lift '+Math.round(R.mins.Strength)+' · Run '+Math.round(R.mins.Run)+' · Bike '+Math.round(R.mins.Ride)+' min'),
+    stat('Sleep',R.sleepAvg!=null?fmtH(R.sleepAvg).replace(' ',''):'–','','average'),
+    stat('HRV',R.hrvAvg!=null?R.hrvAvg:'–','ms',R.hrvPct!=null?sg(R.hrvPct)+' % vs your baseline':'average'),
+    stat('Traffic light',{h:R.ampelN?dot('g',R.ampel.green)+dot('y',R.ampel.yellow)+dot('r',R.ampel.red)+dot('s',R.ampel.sick):'–'},'',R.ampelN+' days'),
+    stat('Weight',R.weight!=null?String(R.weight):'–','kg',R.weightDelta!=null?sg(R.weightDelta)+' kg vs last week':'average'),
+    stat('Check-in',R.feelAvg!=null?String(R.feelAvg):'–','/10','average')]);
+  const mk='data-m="'+m+'"';
+  return '<div class="os-panel os-pad os-rev">'+st
+    +'<div class="os-subh">How was the week? <small>1–10</small></div><div class="os-scale" role="group" aria-label="Week grade">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<button class="'+(+sv.note===n?'on':'')+'" data-a="osRevNote" '+mk+' data-v="'+n+'">'+n+'</button>').join('')+'</div>'
+    +'<label class="os-fl" for="os-rv-g">Good</label><input class="in" id="os-rv-g" data-bind="wreviews|'+k+'|good" value="'+esc(sv.good||'')+'" placeholder="What went well?" maxlength="200">'
+    +'<label class="os-fl" for="os-rv-c">Change</label><input class="in" id="os-rv-c" data-bind="wreviews|'+k+'|change" value="'+esc(sv.change||'')+'" placeholder="What to change next week?" maxlength="200">'
+    +'<div class="btns"><button class="btn" data-a="osRevCopy" '+mk+'>Copy for Claude</button></div></div>';
+}
+
 function plan(){
   const t=LD.T(),ui=LD.ui,st=LD.state;
   if(!ui.osw)ui.osw=LD.monday(t);
@@ -673,6 +716,7 @@ function plan(){
   const nav='<span class="os-wnav"><button class="ib" data-a="osWeekPrev" aria-label="Previous week">‹</button>'+(m!==LD.monday(t)?'<button class="ib t" data-a="osWeekNow">This week</button>':'')+'<button class="ib" data-a="osWeekNext" aria-label="Next week">›</button></span>';
   h+=sec(m===LD.monday(t)?'This week':'Week '+isoWeek(m),w,nav,'os-flat');
   h+=sec('Week focus',weekFrame(m)+(window.LDPlan.hasAB(st.plan,m)?'<div class="os-undo"><button class="os-link" data-a="osAB" data-d="'+m+'">Week '+window.LDPlan.abOf(st.plan,m)+' · switch to '+(window.LDPlan.abOf(st.plan,m)==='A'?'B':'A')+'</button></div>':''));
+  h+=sec('Week review',reviewHtml(m));
   // tests: date, countdown and the last result
   let tl='';
   tests.forEach(q=>{const bid=TEST_BENCH[q.p.id],b=(LD.BM||[]).find(x=>x.id===bid),es=bid?(st.bench[bid]||[]):[],l=es[es.length-1];
@@ -1123,6 +1167,11 @@ Object.assign(LD.ACT,{
     st.fb[S.d+'|'+S.k]={feel:feel,note:(document.getElementById('os-fb-note')||{}).value||'',pain:!!(document.getElementById('os-fb-pain')||{}).checked,at:new Date().toISOString()};
     const x=dayOf(S.d),dn=Object.assign({},x.done||{});dn[S.k]=true;setDay(S.d,{done:dn});
     LD.toast('Saved');closeSheet();
+  },
+  osRevNote:el=>{const k=window.LDReview.weekKey(el.dataset.m),st=LD.state;st.wreviews=st.wreviews||{};const o=st.wreviews[k]=st.wreviews[k]||{};o.note=+el.dataset.v;o.at=new Date().toISOString();LD.save();LD.render();},
+  osRevCopy:async el=>{
+    const RV=window.LDReview,m=el.dataset.m,txt=RV.reviewText(m,RV.weekReview(reviewInput(m)),(LD.state.wreviews||{})[RV.weekKey(m)]);
+    try{await navigator.clipboard.writeText(txt);LD.toast('Copied. Paste it into your chat with Claude.');}catch(e){prompt('Copy this:',txt);}
   },
   osUnwatch:el=>{const d=el.dataset.d,id=el.dataset.id;if(!d||!id)return;setDay(d,{unauto:Object.assign({},dayOf(d).unauto,{[id]:true})});LD.toast('Watch tick undone. Tap the circle to tick by hand.');LD.render();},
   osDone:el=>{
