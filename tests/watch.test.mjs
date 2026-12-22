@@ -1,0 +1,71 @@
+/* Watch ↔ plan matching tests. Run: node tests/watch.test.mjs */
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const W = require('../js/watch.js'), P = require('../js/plan.js');
+let pass = 0, fail = 0;
+function test(name, fn) { try { fn(); pass++; console.log('ok   ' + name); } catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.message)); } }
+function eq(a, b) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error('expected ' + JSON.stringify(b) + ', got ' + JSON.stringify(a)); }
+const D = '2027-01-05';
+const act = (id, type, hm, min) => ({ id, type, start: D + ' ' + hm + ':00', min });
+const keys = r => Object.keys(r.ticks).sort();
+
+test('sport of an activity', () => {
+  eq(['strength_training', 'virtual_ride', 'indoor_cycling', 'road_biking', 'running', 'treadmill_running', 'resort_skiing_snowboarding', 'cross_country_skiing', 'walking', 'yoga', 'tennis'].map(W.sportOfActivity),
+    ['strength', 'ride', 'ride', 'ride', 'run', 'run', 'ski', 'ski', null, null, 'other']);
+});
+test('sport of a planned session', () => {
+  const sf = P.sport;
+  eq([{ k: 's', id: 'OA' }, { k: 'r', id: 'REST' }, { k: 'c', id: 'RUN_E', t: 'Easy run' }, { k: 'c', id: 'ZW2', t: 'Zwift endurance' }, { k: 'c', id: 'X', t: 'Long ride, run or ski' }, { k: 'c', id: 'SKI', t: 'Ski tour' }, { k: 'c', id: 'FB', t: 'Football' }].map(p => W.sportOfSlot(p, sf)),
+    ['strength', null, 'run', 'ride', 'any', 'ski', 'any']);
+});
+test('period from the start time', () => { eq([W.periodOf(D + ' 07:15:00'), W.periodOf(D + 'T12:59'), W.periodOf(D + ' 13:00:00'), W.periodOf(null)], ['am', 'am', 'pm', null]); });
+test('a run ticks the run session of the day', () => {
+  const r = W.matchWatch({ slots: [{ key: 'main', sport: 'run', at: '07:00' }], acts: [act(1, 'running', '07:10', 40)] });
+  eq(keys(r), ['main']); eq(r.ticks.main.id, '1'); eq(r.shown, []);
+});
+test('morning ride + evening run: each ticks its own slot, whatever the order', () => {
+  const slots = [{ key: 'main', sport: 'ride', at: '06:00' }, { key: 'pm', sport: 'run', at: '18:00' }];
+  const r = W.matchWatch({ slots, acts: [act(2, 'running', '18:20', 40), act(1, 'cycling', '06:30', 60)] });
+  eq([r.ticks.main.id, r.ticks.pm.id], ['1', '2']);
+});
+test('two activities of the same sport on one day: start time decides morning vs evening', () => {
+  const slots = [{ key: 'main', sport: 'run', at: '06:00' }, { key: 'pm', sport: 'run', at: '18:00' }];
+  const r = W.matchWatch({ slots, acts: [act('b', 'running', '18:05', 30), act('a', 'running', '06:45', 30)] });
+  eq([r.ticks.main.id, r.ticks.pm.id], ['a', 'b']);
+  const evening = W.matchWatch({ slots, acts: [act('b', 'running', '18:05', 30)] });
+  eq(keys(evening), ['pm']);
+});
+test('two activities, one session: the second is only shown, nothing else ticks', () => {
+  const r = W.matchWatch({ slots: [{ key: 'main', sport: 'run', at: '07:00' }, { key: 'x0', sport: 'strength', at: '12:00' }], acts: [act(1, 'running', '07:00', 30), act(2, 'running', '17:00', 20)] });
+  eq(keys(r), ['main']); eq(r.shown.map(a => a.id), [2]);
+});
+test('an activity without a plan session is only shown (no slot, nothing moved)', () => {
+  const r = W.matchWatch({ slots: [], acts: [act(1, 'cycling', '10:00', 90)] });
+  eq(r.ticks, {}); eq(r.shown.length, 1);
+  const rest = W.matchWatch({ slots: [{ key: 'main', sport: null }], acts: [act(1, 'running', '10:00', 30)] });
+  eq(rest.ticks, {}); eq(rest.shown.length, 1);
+});
+test('the wrong sport does not tick (a ride does not tick a run)', () => {
+  const r = W.matchWatch({ slots: [{ key: 'main', sport: 'run', at: '07:00' }], acts: [act(1, 'cycling', '07:00', 60)] });
+  eq(r.ticks, {}); eq(r.shown.length, 1);
+});
+test('a choice session ("ride, run or ski") accepts any endurance sport, but exact sport wins', () => {
+  const any = W.matchWatch({ slots: [{ key: 'main', sport: 'any', at: '09:00' }], acts: [act(1, 'cross_country_skiing', '09:30', 90)] });
+  eq(keys(any), ['main']);
+  const both = W.matchWatch({ slots: [{ key: 'main', sport: 'any', at: '09:00' }, { key: 'pm', sport: 'run', at: '18:00' }], acts: [act(1, 'running', '09:10', 30)] });
+  eq(keys(both), ['pm']);
+});
+test('watch strength ticks a gym session only without a gym log', () => {
+  const slots = [{ key: 'main', sport: 'strength', at: '07:00' }];
+  eq(keys(W.matchWatch({ slots, acts: [act(1, 'strength_training', '07:00', 50)], lifted: false })), ['main']);
+  const lifted = W.matchWatch({ slots, acts: [act(1, 'strength_training', '07:00', 50)], lifted: true });
+  eq(lifted.ticks, {}); eq(lifted.shown.length, 1);
+  const own = W.matchWatch({ slots, acts: [act(1, 'strength_training', '07:00', 50), { id: 's9', type: 'strength', own: true }], lifted: true });
+  eq(own.ticks.main.id, 's9'); eq(own.ticks.main.own, true);
+});
+test('an undone activity is skipped and ticks nothing', () => {
+  const r = W.matchWatch({ slots: [{ key: 'main', sport: 'run', at: '07:00' }], acts: [act(1, 'running', '07:00', 30)], skip: { 1: true } });
+  eq(r.ticks, {}); eq(r.shown, []);
+});
+console.log('\n' + pass + ' passed, ' + fail + ' failed');
+if (fail) process.exit(1);

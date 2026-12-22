@@ -10,6 +10,7 @@ const CORE = [
   'js/config.js',
   'js/plan.js',
   'js/ampel.js',
+  'js/watch.js',
   'js/lift.js',
   'js/app.js',
   'js/sync.js',

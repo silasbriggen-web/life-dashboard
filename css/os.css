@@ -584,3 +584,8 @@
 .bmh{min-height:44px}
 :root[data-theme="os"] .card p.muted:not(.sm){font-size:12.5px}
 .os-undo{gap:8px;align-items:center}
+
+/* auto-tick from the watch */
+.os-chk .os-wico{position:absolute;right:5px;bottom:6px;width:12px;height:12px;border-radius:50%;padding:1px;color:var(--os-acc-d);background:var(--os-acc)}
+.os-chk.on .os-wico{background:var(--os-acc-d);color:var(--os-acc)}
+.os-from{display:inline-flex;align-items:center;gap:4px;font-size:11px;opacity:.7}

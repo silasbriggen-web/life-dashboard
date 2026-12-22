@@ -131,7 +131,7 @@ function sessMin(z){return z.type==='cardio'?(num(z.min)||0):(num(z.min)||50);}
 function watchLifts(from,to){
   const r=rows(),out=[];
   Object.keys(r).forEach(d=>{if(d<from||d>to)return;(r[d].activities||[]).forEach(a=>{
-    if(/strength|weight/i.test(String(a.type||'')))out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
+    if(/strength|weight/i.test(String(a.type||''))&&!((LD.state.days[d]||{}).unauto||{})[String(a.id)])out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
   return out;
 }
 function done(from,to){
@@ -368,17 +368,17 @@ function slots(d){
   (x.extra||[]).forEach((e,i)=>{const q=PT[e.id];if(q)out.push({key:'x'+i,p:q,at:e.at||timeOf(q),extra:i});});
   const k=s=>s.at||(s.key==='main'?'00':'99');return out.sort((a,b)=>k(a)<k(b)?-1:1);
 }
-/* which sessions of a day are done by data: each logged session or watch activity ticks off one slot, matching run/ride where possible */
+/* which sessions of a day are done by data (js/watch.js): each logged session or watch activity ticks off one slot of its sport;
+   the start time decides morning or evening. A tick from the watch can be undone (days[d].unauto, by activity id); nothing is ever moved. */
 function autoMap(d){
-  const sls=slots(d),own=done(d,d);
-  let lift=own.filter(z=>z.type!=='cardio').length;
-  const car=acts(d).map(a=>actKind(a)).concat(own.filter(z=>z.type==='cardio'&&!(z.gid&&acts(d).some(a=>String(a.id)===String(z.gid)))).map(z=>/ride|zwift|bike/i.test(z.kind||'')?'Ride':/run/i.test(z.kind||'')?'Run':'Other'));
-  const out=new Set();
-  sls.forEach(sl=>{if(sl.p.k==='s'&&lift>0){lift--;out.add(sl.key);}});
-  const want=sl=>{const c=typeOf(sl.p).c;return c==='bike'?'Ride':c==='run'?'Run':'Other';};
-  const cs=sls.filter(sl=>sl.p.k!=='s'&&sl.p.k!=='r');
-  cs.forEach(sl=>{const i=car.indexOf(want(sl));if(i>=0){car.splice(i,1);out.add(sl.key);}});
-  cs.forEach(sl=>{if(!out.has(sl.key)&&car.length){car.shift();out.add(sl.key);}});
+  const sls=slots(d),W=window.LDWatch,PL=window.LDPlan,x=dayOf(d);
+  const own=LD.state.sessions.filter(z=>z.date===d&&LD.sessHasData(z)),lifts=own.filter(z=>z.type!=='cardio'&&!z.watch);
+  const acts=(rows()[d]||{}).activities||[];
+  const list=acts.map(a=>({id:a.id,type:a.type,start:a.start,min:a.min}))
+    .concat(lifts.map(z=>({id:'s'+z.id,type:'strength',own:true,min:z.min})))
+    .concat(own.filter(z=>z.type==='cardio'&&!(z.gid&&acts.some(a=>String(a.id)===String(z.gid)))).map(z=>({id:'s'+z.id,type:/ride|zwift|bike/i.test(z.kind||'')?'cycling':/run/i.test(z.kind||'')?'running':'other',own:true,min:z.min})));
+  const r=W.matchWatch({slots:sls.map(sl=>({key:sl.key,at:sl.at,sport:W.sportOfSlot(sl.p,PL.sport)})),acts:list,lifted:lifts.length>0,skip:x.unauto});
+  const out=new Map();Object.keys(r.ticks).forEach(k=>out.set(k,r.ticks[k]));
   return out;
 }
 const autoDone=(d,sl)=>autoMap(d).has(sl.key);
@@ -490,14 +490,15 @@ function goalCard(t){
   return '<button class="os-panel os-goal" data-a="osSheet" data-t="goal"><span class="os-goal-k">Season goal</span><span class="os-goal-t">'+esc(g.t)+'</span>'
     +'<span class="os-goal-m">'+(g.date?esc(LD.fmtS(g.date))+(left!=null&&left>=0?' · <b>'+left+'</b> days to go':''):'')+(now?' · now '+esc(now):'')+'</span></button>';
 }
+const WATCH_ICO='<svg class="os-wico" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><rect x="3" y="2.5" width="6" height="7" rx="2"/><path d="M4.5 2.5L5 .8h2l.5 1.7M4.5 9.5L5 11.2h2l.5-1.7M6 4.7V6l1 .7"/></svg>';
 function slotHtml(d,sl,big){
-  const p=sl.p,ty=typeOf(p),x=dayOf(d),dn=isDone(d,sl),auto=autoDone(d,sl),fb=fbOf(d,sl.key),mode=sl.key==='main'?x.mode:sl.key==='pm'?x.modePm:null;
+  const p=sl.p,ty=typeOf(p),x=dayOf(d),dn=isDone(d,sl),tk=autoMap(d).get(sl.key),auto=!!tk,wt=tk&&!tk.own?tk:null,fb=fbOf(d,sl.key),mode=sl.key==='main'?x.mode:sl.key==='pm'?x.modePm:null;
   /* each planned session of the day has its own Change (morning and evening) */
   const chg=(sl.key==='main'||sl.key==='pm')&&p.k!=='r'&&!dn&&d>=LD.T()?'<button class="os-link os-schg" data-a="osSheet" data-t="adjust" data-d="'+d+'" data-k="'+sl.key+'" aria-label="Change this session">Change</button>':'';
   const desc=mode?modeText(p,mode):(p.d&&p.k!=='r'?String(p.d).slice(0,160):p.k==='r'?(p.d?String(p.d).slice(0,160):'Sleep, walk, stretch.'):'');
   return '<div class="os-slot'+(dn?' done':'')+'">'
-    +(p.k!=='r'?'<button class="os-chk'+(dn?' on':'')+'" data-a="osDone" data-d="'+d+'" data-k="'+sl.key+'" aria-label="'+(dn?'Done':'Mark as done')+'"'+(auto?' disabled title="Done: logged"':'')+'>'+(dn?'✓':'')+'</button>':'<span class="os-chk rest" aria-hidden="true"></span>')
-    +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+chg+'</div>'
+    +(p.k!=='r'?'<button class="os-chk'+(dn?' on':'')+(wt?' wt':'')+'" '+(wt?'data-a="osUnwatch" data-d="'+d+'" data-id="'+esc(wt.id)+'" aria-label="Done from the watch. Tap to undo" title="From watch. Tap to undo"':'data-a="osDone" data-d="'+d+'" data-k="'+sl.key+'" aria-label="'+(dn?'Done':'Mark as done')+'"'+(auto?' disabled title="Done: logged"':''))+'>'+(dn?'✓':'')+(wt?WATCH_ICO:'')+'</button>':'<span class="os-chk rest" aria-hidden="true"></span>')
+    +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')+(wt?'<span class="os-from">'+WATCH_ICO+' from watch</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+chg+'</div>'
     +(p.k==='r'&&/^rest/i.test(LD.planName(p))?'':'<div class="'+(big?'os-big':'os-mid')+'">'+esc(LD.planName(p))+'</div>')+ /* a rest day: the headline says it already, the card only says what to do */(!mode&&stepsOf(p).length?stepsHtml(p):desc?'<p class="os-desc">'+esc(desc)+'</p>':'')+(!mode&&!dn?fuelHtml(p,d,sl.key):'')
     +(fb?'<p class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+(fb.note?' · '+esc(fb.note):'')+'</p>':dn&&p.k!=='r'?'<button class="os-link" data-a="osSheet" data-t="after" data-d="'+d+'" data-k="'+sl.key+'">How did it go? →</button>':'')
     +'</div></div>';
@@ -1123,6 +1124,7 @@ Object.assign(LD.ACT,{
     const x=dayOf(S.d),dn=Object.assign({},x.done||{});dn[S.k]=true;setDay(S.d,{done:dn});
     LD.toast('Saved');closeSheet();
   },
+  osUnwatch:el=>{const d=el.dataset.d,id=el.dataset.id;if(!d||!id)return;setDay(d,{unauto:Object.assign({},dayOf(d).unauto,{[id]:true})});LD.toast('Watch tick undone. Tap the circle to tick by hand.');LD.render();},
   osDone:el=>{
     const d=el.dataset.d,k=el.dataset.k,dn=Object.assign({},dayOf(d).done||{});
     if(dn[k])delete dn[k];else dn[k]=true;
