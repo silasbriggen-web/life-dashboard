@@ -230,7 +230,7 @@ async function syncOnce(){
         res.spares.forEach(x=>keepSpare(clone(x[0]),x[1]));
         if(res.adopt){adopt(remote);LD.toast(res.msg);ok=true;continue;}
         // from here on the merged state contains the cloud copy: it is the new base
-        setState(res.state);setBase(remote.state);meta.remoteAt=remote.updated_at;saveMeta();
+        setBase(remote.state);setState(clone(res.state));meta.remoteAt=remote.updated_at;saveMeta();
         ok=await pushNow(remote.updated_at);
         if(ok)LD.toast(res.msg);
         continue;
