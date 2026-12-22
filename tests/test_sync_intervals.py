@@ -91,6 +91,25 @@ class Curves(unittest.TestCase):
         pts = si.curve_points(c, "secs", si.POWER_SECS, {}, False)
         self.assertEqual(dict(zip(pts["x"], pts["v"])), {1: 900, 60: 400, 1200: 250})
 
+    def test_power_curve_full_answer_virtual_ride(self):
+        # Ride has no power at all (empty list), VirtualRide answers like the documented DataCurveSet
+        full = {"list": [self.curve("42 days", 43, "secs", [1, 5, 60, 300, 1200], [900, 800, 400, 300, 250]),
+                         self.curve("1 year", 366, "secs", [1, 5, 60, 300, 1200], [950, 850, 420, 310, 260]),
+                         self.curve("All time", 400, "secs", [1, 5, 60, 300, 1200], [980, 870, 430, 320, 270], ["a9"] * 5)],
+                "activities": {"a9": {"start_date_local": "2026-02-03T07:00:00"}}}
+        seen = []
+
+        def answer(params):
+            seen.append(params["type"])
+            return full if params["type"] == "VirtualRide" else {"list": [], "activities": {}}
+
+        with mock.patch.object(si, "get_json", fake_get_json({"power-curves": answer})):
+            res = si.read_curves("power-curves", ("Ride", "VirtualRide"), "secs", si.POWER_SECS)
+        self.assertEqual(seen, ["Ride", "VirtualRide"])
+        self.assertEqual(set(res), {"d42", "year", "all"})
+        self.assertEqual(res["all"]["v"][res["all"]["x"].index(300)], 320)
+        self.assertEqual(res["all"]["d"][0], "2026-02-03")
+
     def test_empty_and_broken_answers(self):
         for answer in ([], {}, {"list": None}, {"list": [None, "x", {}]}, {"list": [{"label": "42 days", "days": 42}]}):
             with mock.patch.object(si, "get_json", fake_get_json({"power-curves": answer})):

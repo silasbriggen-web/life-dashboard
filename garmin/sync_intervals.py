@@ -287,6 +287,21 @@ def curve_points(curve, xkey: str, targets: list, acts: dict, with_dates: bool) 
     return out
 
 
+def probe_empty(path: str, kind: str) -> None:
+    """Empty power curve: say whether intervals.icu even holds a watts stream for these rides (counts only, to the log).
+    Garmin Connect often passes a ride on without power (e.g. Zwift on a watch that only records heart rate)."""
+    try:
+        acts = get("activities", {"oldest": (date.today() - timedelta(days=365)).isoformat(), "newest": date.today().isoformat(),
+                                   "fields": "type,stream_types"})
+    except SystemExit as e:
+        print(f"extras {path} {kind}: no explanation ({e})", file=sys.stderr)
+        return
+    rides = [a for a in acts if isinstance(a, dict) and a.get("type") == kind]
+    with_watts = [a for a in rides if isinstance(a.get("stream_types"), list) and "watts" in a["stream_types"]]
+    print(f"extras {path} {kind}: empty answer is correct if no activity has power: {len(rides)} activities in 365 days, "
+          f"{len(with_watts)} with a watts stream", file=sys.stderr)
+
+
 def read_curves(path: str, kinds: tuple, xkey: str, targets: list, params: dict | None = None) -> dict | None:
     """First sport type that has data wins. Returns {d42, year, all} (only the windows that have data)."""
     for kind in kinds:
@@ -294,6 +309,8 @@ def read_curves(path: str, kinds: tuple, xkey: str, targets: list, params: dict 
         lst = data.get("list") if isinstance(data, dict) else None
         if not isinstance(lst, list):
             continue
+        if not lst:
+            probe_empty(path, kind)
         acts = data.get("activities") or {}
         print(f"extras {path} {kind}: {len(lst)} curves, points in the raw curves "
               + str([len(c.get('values') or []) if isinstance(c, dict) else 0 for c in lst])
