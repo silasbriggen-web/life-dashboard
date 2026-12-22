@@ -49,11 +49,17 @@ function setPref(k,v){
 }
 
 /* ---------- upload: settings + the next days of the plan ---------- */
+/* 14 days, so the server still knows the plan when the app has not been opened for a while.
+   sick: today's morning check-in says ill or pain, so the server sends "rest" instead of a green light. */
 function planDays(){
-  const out=[],t=LD.T();
-  for(let i=0;i<5;i++){
-    const d=LD.add(t,i),p=LD.planFor(d);
-    if(p)out.push({d:d,t:String(p.t||'').slice(0,80),desc:String(p.d||'').slice(0,160),k:p.k||'c'});
+  const out=[],t=LD.T(),ci=LD.state.checkins||{};
+  for(let i=0;i<14;i++){
+    const d=LD.add(t,i),p=LD.planFor(d),sick=!!(ci[d]&&ci[d].sick);
+    if(p||sick){
+      const o=p?{d:d,t:String(p.t||'').slice(0,80),desc:String(p.d||'').slice(0,160),k:p.k||'c'}:{d:d,t:'',desc:'',k:'r'};
+      if(sick)o.sick=true;
+      out.push(o);
+    }
   }
   return out;
 }
@@ -155,7 +161,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('messag
 if(/[?&]tab=today\b/.test(location.search))setTimeout(goToday,0);
 
 /* ---------- wiring ---------- */
-window.LDPush={html:html,upload:upload,prefs:prefs};
+window.LDPush={html:html,upload:upload,prefs:prefs,planDays:planDays};
 LD.hooks.save.push(schedule);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')schedule();});
 setInterval(()=>{if(document.visibilityState==='visible')upload(false).catch(()=>{});},10*60000);

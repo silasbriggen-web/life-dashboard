@@ -50,6 +50,7 @@ const isRest = (d) => !d || d.k === "r";
 
 export function morningText(ampel, day) {
   const rest = isRest(day), name = day && day.t ? shortTitle(day.t) : null;
+  if (ampel === "sick") return "🤒 Rest today – you feel ill or have pain, no hard training";
   if (ampel === "green") return rest && day ? "🟢 Recovered – enjoy the rest day" : "🟢 Recovered – train as planned" + (name ? `: ${name}` : "");
   if (ampel === "yellow") return "🟡 Take it a bit easier today";
   if (ampel === "red") return "🔴 Recovery first – easy 30 min or rest";
@@ -67,7 +68,7 @@ export function morningOpen(prefs, z, sent) {
 
 /**
  * What to send now.
- *  prefs: merged prefs · days: [{d,t,desc,k}] from the app · rows: {date: garmin data} · sent: Set of keys done
+ *  prefs: merged prefs · days: [{d,t,desc,k,sick?}] from the app (sick: the morning check-in of that day says ill or pain) · rows: {date: garmin data} · sent: Set of keys done
  *  returns [{key, title, body, tag}]
  */
 export function decide({ now, prefs, days, rows, sent }) {
@@ -76,8 +77,11 @@ export function decide({ now, prefs, days, rows, sent }) {
   const m = prefs.morning;
 
   if (morningOpen(prefs, z, sent)) {
-    const row = (rows || {})[z.date];
-    if (hasWatchData(row)) {
+    const row = (rows || {})[z.date], today = byDate(z.date);
+    if (today && today.sick) {
+      // the morning check-in says ill or pain: like the app, this overrides the traffic light (no "🟢 train as planned")
+      out.push({ key: `morning|${z.date}`, title: morningText("sick", today), body: "", tag: "ld-morning" });
+    } else if (hasWatchData(row)) {
       const ampel = A.ampelFor(rows, row, z.date);
       // sleep arrived but HRV not yet: wait for it, unless the last hour of the window has begun
       const waitForHrv = ampel == null && A.num(row.hrv) == null && z.min < toMin(m.to) - 60;

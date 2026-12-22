@@ -1,6 +1,7 @@
 /* Push logic tests. Run: node tests/push.test.mjs (no framework, no dependencies). */
 import { readFileSync } from 'fs';
 import { createRequire } from 'module';
+import vm from 'vm';
 const require = createRequire(import.meta.url);
 const A = require('../js/ampel.js');
 const L = await import('../supabase/functions/push-reminders/logic.js');
@@ -10,6 +11,7 @@ function test(name, fn) {
   try { fn(); pass++; console.log('ok   ' + name); }
   catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.message)); }
 }
+function ok(c, msg) { if (!c) throw new Error(msg || 'expected true'); }
 function eq(a, b, msg) {
   const x = JSON.stringify(a), y = JSON.stringify(b);
   if (x !== y) throw new Error((msg ? msg + ': ' : '') + 'expected ' + y + ', got ' + x);
@@ -124,6 +126,48 @@ test('mergePrefs: bad values fall back to defaults', () => {
 test('durationOf / shortTitle', () => {
   eq(L.durationOf('About 60 min. Squat'), '60 min'); eq(L.durationOf('Eat 1–2 h before'), null);
   eq(L.shortTitle('Strength B · pull + upper body'), 'Strength B');
+});
+
+/* ---- "ill or pain" check-in: never a green light ---- */
+const green = { ...history(), [T]: { hrv: 70, rhr: 50, sleep_score: 85, sleep_h: 7.5 } };
+const sickDays = [{ ...days[0], sick: true }, days[1], days[2]];
+test('sick: the server sends "rest" instead of 🟢, also with green watch data', () => {
+  eq(run('07:00', green).map(x => x.title), ['🟢 Recovered – train as planned: Strength A']); // without check-in
+  const out = run('07:00', green, { days: sickDays });
+  eq(out.length, 1); eq(out[0].key, 'morning|' + T);
+  ok(out[0].title.startsWith('🤒') && !/train as planned|🟢/.test(out[0].title), out[0].title);
+});
+test('sick: sent without waiting for watch data, but still only once and only in the window', () => {
+  eq(run('07:00', history(), { days: sickDays }).length, 1);
+  eq(run('07:00', history(), { days: sickDays, sent: new Set(['morning|' + T]) }), []);
+  eq(run('04:30', history(), { days: sickDays }), []);
+});
+test('sick on a day without a plan entry still counts', () => {
+  const out = run('07:00', green, { days: [{ d: T, t: '', desc: '', k: 'r', sick: true }] });
+  ok(out[0].title.startsWith('🤒'));
+});
+
+/* ---- the app side (js/push.js) uploads the flag ---- */
+test('js/push.js: planDays() marks today as sick after the check-in, 14 days ahead', () => {
+  const src = readFileSync(new URL('../js/push.js', import.meta.url), 'utf8');
+  const add = (d, n) => A.add(d, n);
+  const LD = {
+    KEY: 'k', hooks: { save: [] }, ACT: {}, CHG: {}, ui: {}, render() {}, toast() {}, esc: s => s,
+    state: { settings: {}, checkins: { [T]: { feel: 3, sick: true } } },
+    T: () => T, add, planFor: d => (d === add(T, 2) ? null : { t: 'Easy run', d: '40 min', k: 'c' })
+  };
+  const ctx = {
+    LD, LD_CONFIG: {}, navigator: { userAgent: 'node' }, localStorage: { getItem: () => null, setItem() {} },
+    document: { addEventListener() {}, visibilityState: 'hidden' }, location: { search: '' },
+    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx); vm.runInContext(src, ctx);
+  const d = JSON.parse(JSON.stringify(ctx.LDPush.planDays()));
+  eq(d.length, 13); // 14 days, one without a plan
+  eq(d[0].sick, true); ok(!('sick' in d[1]));
+  LD.planFor = () => null;
+  eq(JSON.parse(JSON.stringify(ctx.LDPush.planDays())), [{ d: T, t: '', desc: '', k: 'r', sick: true }]);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);
