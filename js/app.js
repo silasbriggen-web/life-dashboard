@@ -462,7 +462,7 @@ function setupHtml(){
   if(window.LDSync)h+=window.LDSync.html();
   if(window.LDPush)h+=window.LDPush.html();
   if(window.LDGarmin)h+=window.LDGarmin.setupHtml()+window.LDGarmin.scaleHtml();
-  h+='<section class="card"><div class="lab">Body weight goal</div><p class="muted sm">Target change per month in kg (for example 0.8 to 1.2; negative to lose). It draws a band in the weight chart. Leave both empty for no band.</p><div class="fgrid"><label>From<input class="in" inputmode="decimal" data-bind="settings|wrMin" data-t="n" value="'+(state.settings.wrMin!=null?state.settings.wrMin:'')+'" placeholder="kg / month"></label><label>To<input class="in" inputmode="decimal" data-bind="settings|wrMax" data-t="n" value="'+(state.settings.wrMax!=null?state.settings.wrMax:'')+'" placeholder="kg / month"></label></div></section>';
+  h+='<section class="card"><div class="lab">Body weight goal</div><p class="muted sm">Target change per month in kg (for example 0.8 to 1.2; negative to lose). It draws a band in the weight chart. Leave both empty for no band.</p><p class="muted sm" id="wr-hint" role="status"></p><div class="fgrid"><label>From<input class="in" inputmode="decimal" data-bind="settings|wrMin" data-t="n" value="'+(state.settings.wrMin!=null?state.settings.wrMin:'')+'" placeholder="kg / month"></label><label>To<input class="in" inputmode="decimal" data-bind="settings|wrMax" data-t="n" value="'+(state.settings.wrMax!=null?state.settings.wrMax:'')+'" placeholder="kg / month"></label></div></section>';
   h+='<section class="card"><div class="lab">Backup</div><p class="muted sm">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p><div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
   if(ui.bk)h+='<textarea id="bk" class="in full" readonly>'+esc(ui.bk)+'</textarea><div class="btns"><button class="btn ghost" data-a="copy" data-target="bk">Copy backup text</button></div>';
   h+='<div class="lab" style="margin-top:16px">Restore</div><p class="muted sm">Paste the backup text, or choose the backup file. This replaces what is on this device.</p><textarea id="imp" class="in" placeholder="Paste backup text here"></textarea><div class="btns"><button class="btn ghost" data-a="importText">Restore from text</button><label class="btn ghost filebtn">Choose backup file<input type="file" id="impf" accept=".json,application/json" data-chg="importFile"></label></div>';
@@ -974,6 +974,7 @@ document.addEventListener('input',e=>{
   if(t.dataset&&t.dataset.bind){
     const p=t.dataset.bind;let v=t.value;
     if(t.dataset.t==='n')v=pnum(v);
+    if(/^settings\|wr(Min|Max)$/.test(p)){const hn=document.getElementById('wr-hint');if(hn)hn.textContent=t.value.trim()!==''&&v==null?'Not a number. Enter kg per month, for example 0.8 or -0.5. It is not saved.':'';}
     if(state.gsrc&&state.gsrc[p])delete state.gsrc[p]; // typed by hand: Garmin no longer overwrites it
     if(p.indexOf('weights|')===0&&v==null){delete state.weights[p.split('|')[1]];}
     else setPath(p,v);

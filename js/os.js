@@ -200,7 +200,7 @@ function ampelOffer(t,a,sls){
   if(a!=='red'&&a!=='yellow')return '';
   const sl=sls.find(q=>q.key==='main'&&q.p.k!=='r'&&!isDone(t,q));
   if(!sl)return '';
-  if(dayOf(t).mode)return '<div class="os-ao"><span class="os-muted">'+esc(MODE[dayOf(t).mode])+' is on for today.</span></div>';
+  if(dayOf(t).mode)return '<div class="os-ao"><span class="os-muted">'+(a==='yellow'&&dayOf(t).mode==='short'?'Shorter session for today, as you are a bit tired.':esc(MODE[dayOf(t).mode])+' is on for today.')+'</span></div>';
   const b=(v,l)=>'<button class="btn ghost" data-a="osAmpel" data-v="'+v+'">'+l+'</button>';
   return '<div class="os-ao"><span class="os-muted">'+(a==='red'?'Recovery is low. Make '+esc(LD.planName(sl.p))+' easier?':'A bit tired. Shorten '+esc(LD.planName(sl.p))+'?')+'</span><span class="os-aob">'+(a==='red'?b('easy','Easy')+b('rest','Rest'):b('short','Short'))+'</span></div>';
 }
@@ -347,7 +347,7 @@ function weekStats(m){
     if(sls.length&&sls.every(sl=>sl.p.id==='NOPLAN')){const ds=done(d,d);if(!ds.length)o.n.Rest++;
       ds.forEach(z=>{o.allN++;o.doneN++;o.mins+=sessMin(z);const k=KN[kindOf(z)];if(k)o.n[k]++;});return;}
     o.log=false;
-    if(!sls.length||sls.every(sl=>sl.p.k==='r'||sl.p.opt))o.n.Rest++;
+    if(!sls.length||sls.every(sl=>sl.p.k==='r'||(sl.p.opt&&!isDone(d,sl))))o.n.Rest++; /* a done optional session makes it no rest day */
     sls.forEach(sl=>{const p=sl.p,dn=isDone(d,sl);if(p.k==='r')return;
       if(p.opt&&!dn){o.optN++;o.optMins+=planMins(p);return;}
       o.allN++;if(dn)o.doneN++;o.mins+=planMins(p);const ty=typeOf(p).t;if(o.n[ty]!=null)o.n[ty]++;
@@ -358,7 +358,7 @@ function weekFrame(m){
   const c=(LD.state.custom||{}).focus||{},kind=weekKind(m),W=weekStats(m),n=W.n,ph=window.LDPlan.phaseAt(LD.state.plan,m);
   const own=c[m];
   const st=statsGrid([stat(W.log?'Trained':'Planned',(W.mins/60).toFixed(1),'h'+(W.optMins?' + '+(W.optMins/60).toFixed(1)+' optional':'')),stat('Sessions',W.doneN+' / '+W.allN,'done'+(W.optN?' · +'+W.optN+' optional':'')),stat('Lift · Run · Bike',n.Lift+' · '+n.Run+' · '+n.Bike,''),stat('Rest days',n.Rest,'')]);
-  return '<div class="os-panel os-pad os-focus"><div class="os-focus-t"><span class="os-goal-k">'+esc(KIND_LAB[kind]+(ph&&ph.name&&!/^REST$/i.test(ph.name)?' · '+ph.name:''))+'</span><p>'+esc(own||FOCUS_DEF[kind])+'</p>'+(m>=LD.monday(LD.T())?'<button class="os-link" data-a="osSheet" data-t="focus" data-d="'+m+'">Edit focus</button>':'')+'</div>' /* a past week is a record, its focus is not edited */
+  return '<div class="os-panel os-pad os-focus"><div class="os-focus-t"><span class="os-goal-k">'+esc(KIND_LAB[kind]+(ph&&ph.name&&!/^REST$/i.test(ph.name)&&!new RegExp(kind,'i').test(ph.name)?' · '+ph.name:''))+'</span><p>'+esc(own||FOCUS_DEF[kind])+'</p>'+(m>=LD.monday(LD.T())?'<button class="os-link" data-a="osSheet" data-t="focus" data-d="'+m+'">Edit focus</button>':'')+'</div>' /* a past week is a record, its focus is not edited */
     +st+(W.keys.length?'<div class="os-subh">Key sessions</div><div class="os-keys">'+W.keys.slice(0,5).map(k=>'<span>'+esc(k)+'</span>').join('')+'</div>':'')+'</div>';
 }
 
@@ -683,14 +683,14 @@ function reviewHtml(m){
   const RV=window.LDReview;if(!RV)return '';
   const R=RV.weekReview(reviewInput(m)),k=RV.weekKey(m),sv=(LD.state.wreviews||{})[k]||{};
   const dot=(c,n)=>n?'<span class="os-ad '+c+'"><i></i>'+n+'</span>':'';
-  const sg=v=>(v>=0?'+':'')+String(v).replace('.',',');
+  const sg=v=>(v>=0?'+':'')+String(v),sgk=v=>(v>=0?'+':'')+v.toFixed(1); /* decimal point in the English screen; weight with one decimal */
   const st=statsGrid([
     stat('Sessions',R.done+' / '+R.planned,'done',(R.swapped?R.swapped+' swapped':'')+(R.swapped&&R.skipped?' · ':'')+(R.skipped?R.skipped+' skipped':'')||(R.optDone?R.optDone+' optional':'')),
     stat('Time',(R.mins.total/60).toFixed(1),'h','Lift '+Math.round(R.mins.Strength)+' · Run '+Math.round(R.mins.Run)+' · Bike '+Math.round(R.mins.Ride)+' min'),
     stat('Sleep',R.sleepAvg!=null?fmtH(R.sleepAvg).replace(' ',''):'–','','average'),
     stat('HRV',R.hrvAvg!=null?R.hrvAvg:'–','ms',R.hrvPct!=null?sg(R.hrvPct)+' % vs your baseline':'average'),
     stat('Traffic light',{h:R.ampelN?dot('g',R.ampel.green)+dot('y',R.ampel.yellow)+dot('r',R.ampel.red)+dot('s',R.ampel.sick):'–'},'',R.ampelN+' days'),
-    stat('Weight',R.weight!=null?String(R.weight):'–','kg',R.weightDelta!=null?sg(R.weightDelta)+' kg vs last week':'average'),
+    stat('Weight',R.weight!=null?String(R.weight):'–','kg',R.weightDelta!=null?sgk(R.weightDelta)+' kg vs last week':'average'),
     stat('Check-in',R.feelAvg!=null?String(R.feelAvg):'–','/10','average')]);
   const mk='data-m="'+m+'"';
   return '<div class="os-panel os-pad os-rev">'+st
@@ -1192,7 +1192,7 @@ Object.assign(LD.ACT,{
     if(v==='rest'){rebal({type:'skip',d:d});return;} /* the usual preview: nothing is moved before you confirm */
     if(!MODE[v]||x.mode===v)return;
     snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,{mode:v,skip:null});
-    LD.toast(MODE[v]+' for today',{a:'osUndo',l:'Undo'});LD.render();},
+    LD.toast(v==='short'?'Shorter session for today (a bit tired)':MODE[v]+' for today',{a:'osUndo',l:'Undo'});LD.render();},
   osUnwatch:el=>{const d=el.dataset.d,id=el.dataset.id;if(!d||!id)return;setDay(d,{unauto:Object.assign({},dayOf(d).unauto,{[id]:true})});LD.toast('Watch tick undone. Tap the circle to tick by hand.');LD.render();},
   osDone:el=>{
     const d=el.dataset.d,k=el.dataset.k,dn=Object.assign({},dayOf(d).done||{});

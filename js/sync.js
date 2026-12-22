@@ -271,7 +271,8 @@ function choose(keep){
 function creds(){
   const m=((document.getElementById('sync-mail')||{}).value||'').trim();
   const p=(document.getElementById('sync-pw')||{}).value||'';
-  if(!/^\S+@\S+\.\S+$/.test(m)){LD.toast('Enter your e-mail');return null;}
+  if(!m){LD.toast('Enter your e-mail');return null;}
+  if(!/^\S+@\S+\.\S+$/.test(m)){LD.toast('Enter a valid e-mail, like name@example.com');return null;}
   lastMail=m;
   if(p.length<8){LD.toast('Password: at least 8 characters');return null;}
   return {email:m,password:p};

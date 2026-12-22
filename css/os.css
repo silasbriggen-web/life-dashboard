@@ -198,6 +198,7 @@
 /* gym log: one block per set: − kg + · − reps + / set number · RIR 0 1 2 3+ · ✓ */
 .setb{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .setb .r1{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (max-width:400px){.setb .r1{grid-template-columns:1fr}} /* kg and reps one under the other: the field stays 44 px wide or more */
 .stp{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;gap:4px;align-items:center}
 .stp .ib{width:44px;height:44px;min-width:44px;padding:0;font-size:22px}
 .stp .in{min-height:44px;padding:4px 2px;text-align:center;font-size:17px;font-weight:600;min-width:0}
