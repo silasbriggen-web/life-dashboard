@@ -310,7 +310,7 @@ function mergePlan(cur,x){
    Rules (a day = its main + evening session): never upper body on two days in a row, never legs on two days in a row,
    never a hard run the day before or after legs, no two hard days in a row, not two hard efforts on one day
    (hard cardio or legs strength), legs before/after hard bike only if nothing else fits. */
-const COST={restTaken:3,dispDay:4,moveBase:6,moveDay:1,easy:6,dropS:40,dropC:30,hardHard:30,legsRun:80,runLegs:80,sameMuscle:80,upperMix:5,legsHard:20,hardLegs:15,twoHard:40,noRest:60};
+const COST={restTaken:3,dispDay:4,moveBase:6,moveDay:1,easy:6,dropS:40,dropC:30,hardHard:30,legsRun:80,runLegs:80,sameMuscle:80,upperMix:5,legsHard:20,hardLegs:15,twoHard:40,noRest:60,strLong:25};
 const NEVER=60; /* rule breaks at or above this cost are reported in warn */
 function easyOf(id,S){
   const s=S[id];if(!s)return null;
@@ -340,6 +340,7 @@ function ruleKit(S){
   const isStr=id=>!isRest(id)&&S[id].k==='s';
   const hardRun=id=>has(id,'hard')&&S[id].k!=='s'&&sport(id,S[id])==='run';
   const hardOther=id=>has(id,'hard')&&S[id].k!=='s'&&sport(id,S[id])!=='run';
+  const longC=id=>!isRest(id)&&S[id].k!=='s'&&/\blong\b|\blang\b/i.test(String(S[id].t||'')+' '+id);
   const legsS=id=>isStr(id)&&has(id,'legs');
   const any=(L,f)=>L.some(f);
   /* the rule breaks between two days (X then Y), each a list of session ids */
@@ -357,6 +358,7 @@ function ruleKit(S){
   const oneDay=(X,out)=>{
     const big=X.filter(x=>hardRun(x)||hardOther(x)||legsS(x)).length+Math.max(0,X.filter(isStr).length-1);
     if(big>=2)out.push(['twoHard','two hard sessions on one day']);
+    else if(X.some(isStr)&&X.some(longC))out.push(['strLong','strength on a day with a long session']); /* not a hard rule, but the suggestion avoids it */
   };
   return {isRest:isRest,has:has,okId:okId,ctx:ctx,legsS:legsS,any:any,pair:pair,oneDay:oneDay};
 }

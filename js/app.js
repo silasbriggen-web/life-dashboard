@@ -231,7 +231,7 @@ function arm(key){
 function toast(msg,act){
   const t=$('#toast');t.textContent=msg;
   if(act){const b=document.createElement('button');b.className='toast-a';b.dataset.a=act.a;b.textContent=act.l;t.appendChild(b);}
-  t.classList.toggle('act',!!act);t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show','act'),act?5000:2200);
+  t.classList.toggle('act',!!act);t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show','act'),act?5000:4000);
 }
 function storageBanner(){return storageOK?'':'<section class="card warn"><b>Storage is blocked in this browser.</b><p class="muted">Your entries only live until you close the page. Use More → Export backup often, or open the dashboard in your normal browser.</p></section>';}
 

@@ -17,7 +17,8 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected true'); }
 /* ---------- helpers ---------- */
 const S = P.sessionsOf({ sessions: {
   ZW_SS: { t: 'Zwift sweet spot', k: 'c', easy: 'RIDE' },
-  FB: { t: 'Football training', k: 'c' }
+  FB: { t: 'Football training', k: 'c' },
+  LR: { t: 'Long ride, long run or ski', k: 'c' }
 } });
 const MON = '2027-01-04'; // a Monday
 const days = ids => ids.map((id, i) => ({ d: P.add(MON, i), id }));
@@ -42,6 +43,12 @@ function noLegsThenRunHard(r) {
 const count = (a, f) => a.filter(f).length;
 
 /* ---------- rebalanceWeek ---------- */
+test('0 a skipped strength session is not put on the day of a long session when another day is free', () => {
+  const r = P.rebalanceWeek(week(['REST', 'REST', 'REST', 'A', 'REST', 'REST', 'LR'], D(3)), { type: 'skip', d: D(3) });
+  ok(r.ok, r.err);
+  const a = r.result.indexOf('A');
+  ok(a < 0 || a !== r.result.indexOf('LR'), 'A not with LR: ' + r.result.join(','));
+});
 test('1 swap gym today for a run: gym comes back tomorrow, intervals move or get easy', () => {
   const r = P.rebalanceWeek(week(['A', 'RUN_I', 'B', 'RUN_E', 'C', 'RIDE', 'REST']), { type: 'swap', d: D(0), id: 'RUN_E' });
   ok(r.ok, r.err);
