@@ -597,3 +597,9 @@
 .os-ad{display:inline-flex;align-items:center;gap:4px;margin-right:10px;font-size:20px}
 .os-ad i{width:10px;height:10px;border-radius:50%;background:#7fd6c2}
 .os-ad.y i{background:#e9c46a}.os-ad.r i{background:#ef7b7b}.os-ad.s i{background:#a9c1ff}
+
+/* quick weight input on Today */
+.os-wq{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.05)}
+.os-wq label{flex:1 1 140px;min-width:0}.os-wq label b{display:block}.os-wq label small{display:block;font-size:12px;color:var(--muted)}
+.os-wq .in{flex:0 1 96px;min-width:0;min-height:44px}
+.os-wq .btn,.os-wq .os-link{min-height:44px}

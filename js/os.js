@@ -229,6 +229,7 @@ function today(){
   if(!run&&miss.length)h+='<div class="os-nowms">'+missHtml+'</div>';
   h+='</section>';
   if(!ci&&new Date().getHours()<12)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
+  if(new Date().getHours()<12&&!window.LDReview.hasWeightThisWeek(LD.state.weights,t)&&LD.state.settings.wDismiss!==mon)h+='<div class="os-wq"><label for="os-wq-i"><b>Weight</b><small>None logged this week. Fasted, if you can.</small></label><input class="in" id="os-wq-i" inputmode="decimal" placeholder="kg" aria-label="Weight in kg"><button class="btn" data-a="osWSave">Save</button><button class="os-link" data-a="osWSkip">Not now</button></div>';
   // three dials
   h+='<div class="os-dials">'
     +dial(rd?rd.v/100:null,rd?rd.v:'–','','Readiness',m?'HRV '+hrv+' · RHR '+rhr:'no data',a?(COLS[a]||COLS.red):'var(--os-ink)',goD('rd'))
@@ -1173,6 +1174,10 @@ Object.assign(LD.ACT,{
     const RV=window.LDReview,m=el.dataset.m,txt=RV.reviewText(m,RV.weekReview(reviewInput(m)),(LD.state.wreviews||{})[RV.weekKey(m)]);
     try{await navigator.clipboard.writeText(txt);LD.toast('Copied. Paste it into your chat with Claude.');}catch(e){prompt('Copy this:',txt);}
   },
+  osWSave:()=>{const el=document.getElementById('os-wq-i'),v=el?parseFloat(String(el.value).trim().replace(',','.')):NaN,t=LD.T();
+    if(!(v>=30&&v<=250)){LD.toast('Enter your weight in kg, for example 78.4');return;}
+    LD.state.weights[t]=LD.r1(v);if(LD.state.gsrc)delete LD.state.gsrc['weights|'+t];LD.save();LD.toast('Weight saved');LD.render();},
+  osWSkip:()=>{LD.state.settings.wDismiss=LD.monday(LD.T());LD.save();LD.render();},
   osUnwatch:el=>{const d=el.dataset.d,id=el.dataset.id;if(!d||!id)return;setDay(d,{unauto:Object.assign({},dayOf(d).unauto,{[id]:true})});LD.toast('Watch tick undone. Tap the circle to tick by hand.');LD.render();},
   osDone:el=>{
     const d=el.dataset.d,k=el.dataset.k,dn=Object.assign({},dayOf(d).done||{});

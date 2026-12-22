@@ -115,7 +115,7 @@ const ICONS={
 let storageOK=true;
 function defaults(){return{
  v:1,
- settings:{theme:'auto',footballEnd:'2026-12-07',startWeight:null,lastExport:null,schedOpen:true,work:{on:false,start:'08:00',end:'17:00'}},
+ settings:{theme:'auto',footballEnd:'2026-12-07',startWeight:null,wrMin:null,wrMax:null,wDismiss:null,lastExport:null,schedOpen:true,work:{on:false,start:'08:00',end:'17:00'}},
   days:{},weights:{},measures:[],
  bench:{},
  sessions:[],targets:{},weeks:{},wreviews:{},
@@ -391,28 +391,34 @@ function vTrain(){
 
 /* ================= BODY ================= */
 function wChartInner(){
-  const ks=Object.keys(state.weights).filter(k=>state.weights[k]!=null).sort();
-  if(!ks.length)return '<p class="muted">Log your weight three times a week (Mon, Wed, Fri, fasted). The trend line appears here.'+(state.settings.startWeight?' Start: about '+state.settings.startWeight+' kg.':'')+'</p>';
-  const vals=ks.map(k=>state.weights[k]);
-  const av=ks.map(k=>{const lo=add(k,-6);return avg(ks.filter(x=>x>=lo&&x<=k).map(x=>state.weights[x]));});
-  const span=Math.max(14,diff(ks[0],ks[ks.length-1]));
-  const all=vals.concat(av);let mn=Math.min.apply(null,all)-.6,mx=Math.max.apply(null,all)+.6;
+  const RV=window.LDReview,st=state.settings,t=T();
+  const all=RV.weightSeries(state.weights);
+  if(!all.length)return '<p class="muted">Log your weight now and then (fasted). Dots, the 7-day line and your target band appear here.'+(st.startWeight?' Start: about '+st.startWeight+' kg.':'')+'</p>';
+  const from=add(t,-90),ser=all.filter(x=>x.d>=from),vis=ser.length?ser:all.slice(-1);
+  const rate=st.wrMin!=null&&st.wrMax!=null?[st.wrMin,st.wrMax]:null;
+  const first=vis[0].d,lastD=vis[vis.length-1].d,end=add(lastD>t?lastD:t,rate?14:0);
+  const band=rate?RV.targetBand(all,rate,first,end):null;
+  const wk=RV.weekAverages(state.weights).filter(x=>add(x.m,6)>=first);
+  const vals=vis.map(x=>x.v).concat(vis.map(x=>x.avg));
+  if(band)vals.push(band.lo[1].v,band.hi[1].v);
+  let mn=Math.min.apply(null,vals)-.4,mx=Math.max.apply(null,vals)+.4;
   if(mx-mn<2){const c=(mx+mn)/2;mn=c-1;mx=c+1;}
-  const W=340,H=150,L=32,R=8,Tp=8,B=20;
-  const X=k=>L+(diff(ks[0],k)/span)*(W-L-R),Y=v=>Tp+(1-(v-mn)/(mx-mn))*(H-Tp-B);
+  const span=Math.max(14,diff(first,end));
+  const W=340,H=160,L=32,R=8,Tp=8,B=20;
+  const X=k=>L+(diff(first,k)/span)*(W-L-R),Y=v=>Tp+(1-(v-mn)/(mx-mn))*(H-Tp-B),P=(k,v)=>X(k).toFixed(1)+' '+Y(v).toFixed(1);
   let g='';
   [mn,(mn+mx)/2,mx].forEach(v=>{g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(v).toFixed(1)+'" y2="'+Y(v).toFixed(1)+'" stroke="var(--line)"/><text x="'+(L-4)+'" y="'+(Y(v)+3).toFixed(1)+'" text-anchor="end">'+r1(v)+'</text>';});
-  const sw=state.settings.startWeight;
-  if(sw&&sw>mn&&sw<mx)g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(sw).toFixed(1)+'" y2="'+Y(sw).toFixed(1)+'" stroke="var(--muted)" stroke-dasharray="3 4"/>';
-  const line=ks.map((k,i)=>(i?'L':'M')+X(k).toFixed(1)+' '+Y(av[i]).toFixed(1)).join(' ');
-  g+='<path d="'+line+'" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>';
-  ks.forEach((k,i)=>{g+='<circle cx="'+X(k).toFixed(1)+'" cy="'+Y(vals[i]).toFixed(1)+'" r="2.6" fill="var(--accent)" fill-opacity=".35"/>';});
-  g+='<text x="'+L+'" y="'+(H-5)+'">'+fmtS(ks[0])+'</text><text x="'+(W-R)+'" y="'+(H-5)+'" text-anchor="end">'+fmtS(ks[ks.length-1])+'</text>';
-  let rows='';
-  const mons={};ks.forEach(k=>{mons[monday(k)]=1;});
-  const ms=Object.keys(mons).sort().slice(-6).reverse();
-  ms.forEach(m=>{const a=wAvg(m),p=wAvg(add(m,-7));rows+='<div class="q"><span>Week '+isoWeek(m)+' · '+fmtS(m)+'</span><b>'+r1(a)+' kg'+(p!=null?' <span class="d '+(a-p>=0?'up':'dn')+'">'+(a-p>=0?'+':'')+r1(a-p)+'</span>':'')+'</b></div>';});
-  return '<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Weight trend">'+g+'</svg><p class="muted sm">Dots: single weigh-ins · line: 7-day average · dashed: start weight. Target for the build phase: +0.2 to +0.25 kg per week.</p><div style="margin-top:6px">'+rows+'</div>';
+  if(band)g+='<path d="M'+P(band.lo[0].d,band.lo[0].v)+' L'+P(band.lo[1].d,band.lo[1].v)+' L'+P(band.hi[1].d,band.hi[1].v)+' Z" fill="var(--accent)" fill-opacity=".16" stroke="none"><title>Target band</title></path>'
+    +'<path d="M'+P(band.lo[0].d,band.lo[0].v)+' L'+P(band.lo[1].d,band.lo[1].v)+' M'+P(band.hi[0].d,band.hi[0].v)+' L'+P(band.hi[1].d,band.hi[1].v)+'" stroke="var(--accent)" stroke-opacity=".5" stroke-dasharray="3 4" fill="none"/>';
+  if(wk.length>1)g+='<path d="'+wk.map((x,i)=>(i?'L':'M')+P(add(x.m,3)<first?first:add(x.m,3),x.avg)).join(' ')+'" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/>';
+  g+='<path d="'+vis.map((x,i)=>(i?'L':'M')+P(x.d,x.avg)).join(' ')+'" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>';
+  vis.forEach(x=>{g+='<circle cx="'+X(x.d).toFixed(1)+'" cy="'+Y(x.v).toFixed(1)+'" r="2.8" fill="var(--accent)" fill-opacity=".4"/>';});
+  g+='<text x="'+L+'" y="'+(H-5)+'">'+fmtS(first)+'</text><text x="'+(W-R)+'" y="'+(H-5)+'" text-anchor="end">'+fmtS(end)+'</text>';
+  const wa=RV.weekAverages(state.weights).slice(-6).reverse();let rows='';
+  wa.forEach((x,i,arr)=>{const p=arr[i+1];rows+='<div class="q"><span>Week '+isoWeek(x.m)+' · '+fmtS(x.m)+'</span><b>'+r1(x.avg)+' kg'+(p&&diff(p.m,x.m)===7?' <span class="d">'+(x.avg-p.avg>=0?'+':'')+r1(x.avg-p.avg)+'</span>':'')+'</b></div>';});
+  const rt=RV.ratePerMonth(all,28);
+  const goal=rate?'Target '+Math.min(rate[0],rate[1])+' to '+Math.max(rate[0],rate[1])+' kg per month'+(rt!=null?' · last 4 weeks '+(rt>=0?'+':'')+r1(rt)+' kg per month':'')+'.':(rt!=null?'Last 4 weeks: '+(rt>=0?'+':'')+r1(rt)+' kg per month. Set a target rate in Settings to see a band.':'Set a target rate in Settings to see a band.');
+  return '<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Weight trend">'+g+'</svg><p class="muted sm">Dots: weigh-ins · line: 7-day average · dashed grey: week average'+(band?' · shaded: target band':'')+'. '+goal+'</p><div style="margin-top:6px">'+rows+'</div>';
 }
 function spark(vals){
   if(vals.length<2)return '';
@@ -456,6 +462,7 @@ function setupHtml(){
   if(window.LDSync)h+=window.LDSync.html();
   if(window.LDPush)h+=window.LDPush.html();
   if(window.LDGarmin)h+=window.LDGarmin.setupHtml()+window.LDGarmin.scaleHtml();
+  h+='<section class="card"><div class="lab">Body weight goal</div><p class="muted sm">Target change per month in kg (for example 0.8 to 1.2; negative to lose). It draws a band in the weight chart. Leave both empty for no band.</p><div class="fgrid"><label>From<input class="in" inputmode="decimal" data-bind="settings|wrMin" data-t="n" value="'+(state.settings.wrMin!=null?state.settings.wrMin:'')+'" placeholder="kg / month"></label><label>To<input class="in" inputmode="decimal" data-bind="settings|wrMax" data-t="n" value="'+(state.settings.wrMax!=null?state.settings.wrMax:'')+'" placeholder="kg / month"></label></div></section>';
   h+='<section class="card"><div class="lab">Backup</div><p class="muted sm">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p><div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
   if(ui.bk)h+='<textarea id="bk" class="in full" readonly>'+esc(ui.bk)+'</textarea><div class="btns"><button class="btn ghost" data-a="copy" data-target="bk">Copy backup text</button></div>';
   h+='<div class="lab" style="margin-top:16px">Restore</div><p class="muted sm">Paste the backup text, or choose the backup file. This replaces what is on this device.</p><textarea id="imp" class="in" placeholder="Paste backup text here"></textarea><div class="btns"><button class="btn ghost" data-a="importText">Restore from text</button><label class="btn ghost filebtn">Choose backup file<input type="file" id="impf" accept=".json,application/json" data-chg="importFile"></label></div>';
@@ -543,6 +550,7 @@ Regeln für den Block:
 - "plan": der Trainingsplan als Daten. "sessions" wie oben, zusätzlich "min" (Minuten), "tags" (hard, easy, legs, upper, endurance, test) und "easy" (leichtere Ersatz-Einheit). "phases": Blöcke mit "from"/"to" (to leer = offen), "name" und "week" (7 Codes Mo–So); die spätere Phase gewinnt. "tests": Testtage nach Datum (null löscht einen). "week": Grundrhythmus ausserhalb der Phasen. "replace": true ersetzt den ganzen Plan, sonst wird ergänzt. Die App plant beim Tauschen mit diesen Tags neu (keine zwei harten Tage hintereinander, nach Beinen keine harten Laufintervalle, ein Ruhetag pro Woche).
 - "days": einzelne Tage auf eine Einheit setzen. Tage mit "Changed this week in the app" hat Silas selbst umgeplant: nur ändern, wenn er es will.
 - "steps": optional pro Ausdauer-Einheit, die Abschnitte in Reihenfolge (je max. 120 Zeichen). "% FTP" rechnet die App selbst in Watt um. Ohne "steps" teilt die App "d" an den Kommas auf.
+- "goals": {"weightRate": [min, max]} = Zielrate des Körpergewichts in kg pro Monat (zeichnet ein Band im Gewichtsdiagramm; [] = kein Band).
 - "focus": Wochenfokus pro Woche, Schlüssel = Montag der Woche.
 - "goal": Saisonziel für die Startseite ("b" = Test-ID, deren letzter Wert angezeigt wird, z. B. k5, ftp).
 - "normal": persönliche Normalbereiche für Ruhepuls und HRV (werden privat gespeichert, nicht im Code).
@@ -641,7 +649,14 @@ function clParse(text){
   if(o.runHint!=null)out.runHint=String(o.runHint).slice(0,120);
   if(o.focus&&typeof o.focus==='object'){out.focus={};Object.keys(o.focus).forEach(k=>{if(isDate(k)&&o.focus[k])out.focus[k]=String(o.focus[k]).slice(0,200);});}
   if(o.goal&&typeof o.goal==='object'&&o.goal.t)out.goal={t:String(o.goal.t).slice(0,80),date:isDate(o.goal.date)?o.goal.date:null,b:o.goal.b?String(o.goal.b).slice(0,20):null};
-  ['todos','events','goals','learn','fuel'].forEach(k=>{if(o[k])out.warn.push(k+' ignored (not part of the app any more)');});
+  if(o.goals&&typeof o.goals==='object'&&!Array.isArray(o.goals)){
+    const wr=o.goals.weightRate;
+    if(wr===null||(Array.isArray(wr)&&!wr.length))out.weightRate=[null,null]; // empty = no band
+    else if(Array.isArray(wr)&&wr.length===2&&wr.every(v=>isFinite(+v)&&v!==null&&v!==''))out.weightRate=[Math.min(+wr[0],+wr[1]),Math.max(+wr[0],+wr[1])];
+    else if(wr!=null)out.warn.push('goals.weightRate skipped (needs [min, max] in kg per month)');
+    Object.keys(o.goals).forEach(k=>{if(k!=='weightRate')out.warn.push('goals.'+k+' ignored');});
+  }else if(o.goals)out.warn.push('goals ignored (use {"weightRate":[min,max]})');
+  ['todos','events','learn','fuel'].forEach(k=>{if(o[k])out.warn.push(k+' ignored (not part of the app any more)');});
   return out;
 }
 /* what would change, as readable lines */
@@ -676,6 +691,7 @@ function clDiff(x){
   Object.keys(x.days||{}).forEach(d=>L.push(fmtD(d)+': '+(planFor(d).id||'')+' → '+x.days[d]));
   if(x.normal)L.push('Normal ranges: resting HR '+x.normal.rhr.join('–')+', HRV '+x.normal.hrv.join('–'));
   Object.keys(x.focus||{}).forEach(k=>L.push('Week focus '+k+': '+x.focus[k]));
+  if(x.weightRate)L.push(x.weightRate[0]==null?'Weight target band: off':'Weight target: '+x.weightRate[0]+' to '+x.weightRate[1]+' kg per month');
   if(x.goal)L.push('Season goal: '+x.goal.t+(x.goal.date?' · '+x.goal.date:''));
   if(x.runHint!=null)L.push('Run hint: “'+x.runHint+'”');
   if(x.data)LL.diffLines(state,x.data,fmtS,id=>{const b=BMD[id];return b?{n:b.n,f:v=>b.time?fmtT(v):r1(+v)+(b.u&&b.u!=='m:ss'?' '+b.u:'')}:null;}).forEach(l=>L.push(l));
@@ -695,6 +711,7 @@ function clApply(x){
   Object.keys(x.days||{}).forEach(d=>{state.days[d]=state.days[d]||{};state.days[d].plan=x.days[d];});
   if(x.normal)c.normal=x.normal;
   if(x.runHint!=null)c.runHint=x.runHint;
+  if(x.weightRate){state.settings.wrMin=x.weightRate[0];state.settings.wrMax=x.weightRate[1];}
   if(x.goal)c.goal=x.goal;
   if(x.focus)c.focus=Object.assign({},c.focus||{},x.focus);
   c.updated=T();if(x.summary)c.summary=x.summary;

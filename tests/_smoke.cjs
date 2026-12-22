@@ -152,6 +152,16 @@ try{
   ok(LD.planFor('2027-01-05').id==='TEMPO','imported phase applies');
   ok(st.sessions.length===n0.s&&st.bench.k5.length===n0.b&&Object.keys(st.weights).length===n0.w,'import keeps sessions, tests and weights');
   ok((st.custom.sessions||{}).MOB,'own sessions kept');
+  // weight target band: import, chart, Today quick input
+  el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"rate","goals":{"weightRate":[1.2,0.8]}}\n```';
+  go('clCheck');ok(/Weight target: 0\.8 to 1\.2 kg per month/.test(strip(view())),'import preview names the weight target');
+  go('clApply');ok(st.settings.wrMin===0.8&&st.settings.wrMax===1.2,'weightRate is stored sorted');
+  st.weights[LD.add(t,-20)]=78;st.weights[LD.add(t,-2)]=78.6;LD.ui.tab='prog';LD.render();ok(/target band/i.test(view())&&!/NaN|undefined/.test(strip(view())),'chart shows the band');
+  st.settings.wrMin=null;st.settings.wrMax=null;LD.render();ok(!/shaded: target band/.test(view()),'no rate = no band');
+  const wq=()=>{st.weights={};st.settings.wDismiss=null;LD.ui.tab='today';LD.render();return /os-wq/.test(view());};
+  {const real=Date;global.Date=class extends real{constructor(...a){a.length?super(...a):super(real.now());}getHours(){return 8;}};
+   ok(wq(),'morning without a weight this week: quick input');go('osWSkip');ok(!/os-wq/.test(view()),'quick input can be dismissed');
+   st.settings.wDismiss=null;st.weights[t]=80;LD.render();ok(!/os-wq/.test(view()),'no quick input once this week has a weight');global.Date=real;}
 }catch(e){ok(false,'exception '+e.stack);}
 console.log(pass+' passed, '+fail+' failed');
 process.exit(fail?1:0);
