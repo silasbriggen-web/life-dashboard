@@ -784,7 +784,8 @@ function importState(txt){
   try{
     const o=JSON.parse(txt);
     if(!o||typeof o!=='object'||!o.days||!o.settings)throw new Error('bad');
-    state=o;migrate();save();applyTheme();ui.armed=null;render();toast('Backup restored');
+    // a restore is a deliberate replacement: the mark makes other devices take it over instead of merging their old data into it
+    state=o;migrate();if(window.LDSync)window.LDSync.markImport(state);save();applyTheme();ui.armed=null;render();toast('Backup restored');
   }catch(e){toast('That is not a valid backup');}
 }
 async function copyText(id){
@@ -924,7 +925,7 @@ const ACT={
  export:()=>{doExport();},
  showBackup:()=>{ui.bk=ui.bk?'':exportJson();render();},
  importText:()=>{const v=($('#imp')||{}).value||'';if(!v.trim()){toast('Paste the backup text first');return;}importState(v);},
- reset:()=>{if(!arm('reset'))return;state=defaults();save();applyTheme();ui.bk='';render();toast('All data erased');}
+ reset:()=>{if(!arm('reset'))return;state=defaults();if(window.LDSync)window.LDSync.markImport(state);save();applyTheme();ui.bk='';render();toast('All data erased');}
 };
 const CHG={
  planSel:t=>{const s=ui.date;setPath('days|'+s+'|plan',t.value||null);save();render();},
