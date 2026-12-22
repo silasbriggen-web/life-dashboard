@@ -17,9 +17,13 @@ if (!fs.existsSync(DIR + 'lifedash-import.txt') || !fs.existsSync(DIR + 'plan-im
   const x = L.parseData(block('lifedash-import.txt')), T = x.templates;
   test('import: no warnings, templates and sessions parse', () => { eq(x.warn, []); ok(T.OA && T.OB && T.UK && T.FX); ok(x.sessions.length > 0); });
   test('import: time limits 45 / 46 / 48 / 47 min', () => { eq([T.UK.max, T.OA.max, T.OB.max, T.FX.max], [45, 46, 48, 47]); });
-  test('import: the only superset is face pulls + lateral raise (Upper A)', () => {
+  test('import: supersets OA fp+lrc, tri+bay and OB cfl+rfl', () => {
     const g = []; Object.keys(T).forEach(k => T[k].ex.forEach(e => { if (e.g) g.push(k + ':' + e.id); }));
-    eq(g.sort(), ['OA:fp', 'OA:lrc']);
+    eq(g.sort(), ['OA:bay', 'OA:fp', 'OA:lrc', 'OA:tri', 'OB:cfl', 'OB:rfl']);
+  });
+  test('import: Dead Hang (sec) at the end of OB; UK main = leg press, perfect squat is its alternative', () => {
+    const ob = T.OB.ex, last = ob[ob.length - 1]; ok(last.id === 'dh' && last.sec, 'OB ends with Dead Hang in seconds');
+    eq(T.UK.ex[0].id, 'lp'); eq((T.UK.ex[0].alt || []).map(e => e.id), ['psq']);
   });
   test('import: leg extension / leg curl are no superset', () => {
     ['le', 'lcl'].forEach(id => ok(!T.UK.ex.find(e => e.id === id).g));
