@@ -660,7 +660,7 @@ const TEST_BENCH={FTP:'ftp',K5:'k5',VO4:'vo2'};
 /* ================= WEEK REVIEW (js/review.js): numbers of the week + three quick inputs, saved per ISO week in state.wreviews ================= */
 function reviewInput(m){
   const t=LD.T(),days=LD.weekDays(m),RV=window.LDReview,r=rows(),ci=LD.state.checkins||{};
-  const code=p=>/^[A-Za-z0-9]{1,4}$/.test(String(p.id||''))?String(p.id):LD.planName(p);
+  const code=p=>LD.planName(p); /* one kind of name in the list (the Copy text), not codes next to names */
   const rdays=days.map(d=>{
     const x=dayOf(d),auto=LD.planAuto(d),out=[];
     if(x.skip&&auto&&auto.k!=='r')out.push({code:code(auto),plannedCode:code(auto),state:'skipped',opt:!!auto.opt});
@@ -685,7 +685,7 @@ function reviewHtml(m){
   const dot=(c,n)=>n?'<span class="os-ad '+c+'"><i></i>'+n+'</span>':'';
   const sg=v=>(v>=0?'+':'')+String(v).replace('.',',');
   const st=statsGrid([
-    stat('Sessions',R.done+' / '+R.planned,'done',(R.swapped?R.swapped+' swapped':'')+(R.swapped&&R.skipped?' · ':'')+(R.skipped?R.skipped+' skipped':'')||(R.optDone?'+'+R.optDone+' optional':'')),
+    stat('Sessions',R.done+' / '+R.planned,'done',(R.swapped?R.swapped+' swapped':'')+(R.swapped&&R.skipped?' · ':'')+(R.skipped?R.skipped+' skipped':'')||(R.optDone?R.optDone+' optional':'')),
     stat('Time',(R.mins.total/60).toFixed(1),'h','Lift '+Math.round(R.mins.Strength)+' · Run '+Math.round(R.mins.Run)+' · Bike '+Math.round(R.mins.Ride)+' min'),
     stat('Sleep',R.sleepAvg!=null?fmtH(R.sleepAvg).replace(' ',''):'–','','average'),
     stat('HRV',R.hrvAvg!=null?R.hrvAvg:'–','ms',R.hrvPct!=null?sg(R.hrvPct)+' % vs your baseline':'average'),

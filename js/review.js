@@ -52,7 +52,7 @@ const hasWeightThisWeek=(weights,t)=>{const m=monday(t);for(let i=0;i<7;i++){if(
 function weekReview(inp){
   const days=inp.days||[],all=[];
   days.forEach(x=>(x.slots||[]).forEach(s=>all.push(Object.assign({d:x.d},s))));
-  const main=all.filter(s=>!s.opt);
+  const main=all.filter(s=>!s.opt||s.state==='done'); /* same count as the week stats on Plan: an optional session that was done counts as planned and done */
   const swapped=all.filter(s=>s.plannedCode&&s.code&&s.plannedCode!==s.code&&s.state==='done').length;
   const R={
     planned:main.length,
@@ -105,7 +105,7 @@ function reviewText(mon,R,saved){
   const s=saved||{},cell=v=>String(v==null?'':v).replace(/\|/g,'/').replace(/\s*\n\s*/g,' ').trim();
   const row='| '+rangeLabel(mon)+' | '+cell(s.note)+' | '+cell(s.good)+' | '+cell(s.change)+' | '+cell(R.line)+' |  |';
   const L=[];
-  L.push('Einheiten: '+R.done+' von '+R.planned+' geplanten gemacht'+(R.swapped?', '+R.swapped+' getauscht':'')+(R.skipped?', '+R.skipped+' ausgelassen':'')+(R.optDone?', '+R.optDone+' optional dazu':'')+'. Zeit '+hmTxt(R.mins.total)+(R.mins.total?' (Kraft '+Math.round(R.mins.Strength)+' · Lauf '+Math.round(R.mins.Run)+' · Rad '+Math.round(R.mins.Ride)+(R.mins.Other?' · Sonstiges '+Math.round(R.mins.Other):'')+' min).':'.'));
+  L.push('Einheiten: '+R.done+' von '+R.planned+' geplanten gemacht'+(R.swapped?', '+R.swapped+' getauscht':'')+(R.skipped?', '+R.skipped+' ausgelassen':'')+(R.optDone?', davon '+R.optDone+' optional':'')+'. Zeit '+hmTxt(R.mins.total)+(R.mins.total?' (Kraft '+Math.round(R.mins.Strength)+' · Lauf '+Math.round(R.mins.Run)+' · Rad '+Math.round(R.mins.Ride)+(R.mins.Other?' · Sonstiges '+Math.round(R.mins.Other):'')+' min).':'.'));
   const rec=[];
   if(R.sleepAvg!=null)rec.push('Schlaf Ø '+de1(R.sleepAvg)+' h');
   if(R.hrvAvg!=null)rec.push('HRV Ø '+R.hrvAvg+' ms'+(R.hrvPct!=null?' ('+(R.hrvPct>=0?'+':'')+R.hrvPct+' % zur Baseline '+R.hrvBase+')':''));

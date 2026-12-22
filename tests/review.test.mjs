@@ -31,7 +31,12 @@ const inp = {
 test('week key and range label', () => { eq(R.weekKey('2026-12-14'), '2026-W51'); eq(R.weekKey('2026-12-28'), '2026-W53'); eq(R.rangeLabel('2026-12-14'), '14.–20.12.'); eq(R.rangeLabel('2026-11-30'), '30.11.–6.12.'); });
 test('planned vs done / swapped / skipped; optional sessions are counted apart', () => {
   const r = R.weekReview(inp);
-  eq([r.planned, r.done, r.swapped, r.skipped, r.optDone], [5, 4, 1, 1, 1]);
+  eq([r.planned, r.done, r.swapped, r.skipped, r.optDone], [6, 5, 1, 1, 1]);
+});
+test('optional sessions that were done count as planned and done, like the week stats; undone ones stay out', () => {
+  const r = R.weekReview({ mon: MON, days: [{ d: D(5), slots: [sl('A', 'done', { opt: true }), sl('B', 'done', { opt: true })] }, { d: D(6), slots: [sl('C', 'done', { opt: true }), sl('D', 'open', { opt: true })] }] });
+  eq([r.planned, r.done, r.optDone], [3, 3, 3]);
+  ok(/3 von 3 geplanten gemacht, davon 3 optional/.test(R.reviewText(MON, r, null)));
 });
 test('minutes, sleep, HRV against the baseline', () => {
   const r = R.weekReview(inp);
@@ -54,7 +59,7 @@ test('Copy text: one table row in the log format, then the figures (German)', ()
   eq(lines[0], '| 14.–20.12. | 8 | Long Ride / gut | Do früher schlafen | Mo UK ✓ · Di OA ✓ · Di Z2 ✓ · Mi FX ✓ (statt OB) · Do RUN ✗ · Sa LR ✓ |  |');
   ok(lines[0].split('|').length === 8, 'six cells');
   const rest = lines.slice(2); ok(rest.length >= 3 && rest.length <= 5, rest.length + ' figure lines');
-  ok(/4 von 5/.test(t) && /Schlaf Ø 7,5 h/.test(t) && /HRV Ø 70 ms \(\+8 %/.test(t) && /2 grün · 1 gelb · 1 rot/.test(t) && /\+0,5 kg zur Vorwoche/.test(t), t);
+  ok(/5 von 6/.test(t) && /Schlaf Ø 7,5 h/.test(t) && /HRV Ø 70 ms \(\+8 %/.test(t) && /2 grün · 1 gelb · 1 rot/.test(t) && /\+0,5 kg zur Vorwoche/.test(t), t);
 });
 test('empty review fields stay empty cells', () => {
   const t = R.reviewText(MON, R.weekReview({ mon: MON, days: [] }), null);
