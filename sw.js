@@ -1,6 +1,6 @@
 /* Service worker: makes the app open offline.
    Bump VERSION whenever you change any app file, so phones and desktops pick up the update. */
-const VERSION = 'ld-2026-12-21-11';
+const VERSION = 'ld-2026-12-22-1';
 const CORE = [
   './',
   'index.html',
@@ -21,6 +21,7 @@ const CORE = [
   'icons/icon.svg',
   'icons/icon-192.png',
   'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
   'icons/apple-touch-icon.png'
 ];
 const CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js';
@@ -36,8 +37,9 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
+    // only this app's old caches: on GitHub Pages other project sites share the same origin
     const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => k.startsWith('ld-') && k !== VERSION).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -76,8 +78,18 @@ self.addEventListener('fetch', e => {
   const same = url.origin === self.location.origin;
   if (!same && req.url !== CDN) return; // Supabase API calls always go to the network
   if (same && url.pathname.includes('/data/')) {
-    // Morning brief: always the newest file from the network, the cached one only offline
-    e.respondWith(fetch(req).then(res => { if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); } return res; }).catch(() => caches.match(req, { ignoreSearch: true })));
+    // Morning brief: always the newest file from the network, the cached one only offline.
+    // Stored without the ?t=… query, so there is one entry per file instead of one per fetch.
+    const key = url.origin + url.pathname;
+    e.respondWith(fetch(req).then(res => { if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(key, copy)); } return res; }).catch(() => caches.match(key, { ignoreSearch: true })));
+    return;
+  }
+  if (req.url === CDN) {
+    // Sync library: if the first install was offline, fetch it (CORS, so it can be stored) as soon as there is a connection
+    e.respondWith(caches.match(CDN).then(r => r || fetch(new Request(CDN, { mode: 'cors' })).then(res => {
+      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(CDN, copy)); }
+      return res;
+    })));
     return;
   }
   if (req.mode === 'navigate') {
