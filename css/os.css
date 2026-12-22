@@ -603,3 +603,8 @@
 .os-wq label{flex:1 1 140px;min-width:0}.os-wq label b{display:block}.os-wq label small{display:block;font-size:12px;color:var(--muted)}
 .os-wq .in{flex:0 1 96px;min-width:0;min-height:44px}
 .os-wq .btn,.os-wq .os-link{min-height:44px}
+
+/* traffic light → plan offer */
+.os-ao{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px}
+.os-ao .os-muted{flex:1 1 180px;min-width:0}
+.os-aob{display:flex;gap:8px}.os-aob .btn{min-height:44px;min-width:64px}

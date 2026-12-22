@@ -152,6 +152,28 @@ try{
   ok(LD.planFor('2027-01-05').id==='TEMPO','imported phase applies');
   ok(st.sessions.length===n0.s&&st.bench.k5.length===n0.b&&Object.keys(st.weights).length===n0.w,'import keeps sessions, tests and weights');
   ok((st.custom.sessions||{}).MOB,'own sessions kept');
+  // watch activity ticks the planned session, undo with one tap
+  {const realG=window.LDGarmin,dd=st.days[t]?JSON.parse(JSON.stringify(st.days[t])):null,sess=st.sessions.length;
+   st.days[t]=Object.assign({},st.days[t],{plan:'RUN_E'});delete st.days[t].skip;delete st.days[t].unauto;
+   window.LDGarmin={rows:()=>({[t]:{activities:[{id:991,type:'running',start:t+' 07:05:00',min:40}]}})};
+   LD.ui.tab='today';LD.render();ok(/os-from/.test(view())&&/data-a="osUnwatch"/.test(view()),'a watch run ticks the planned run, marked "from watch"');
+   go('osUnwatch',{d:t,id:'991'});LD.render();ok(!/os-from/.test(view())&&st.days[t].unauto['991'],'one tap undoes it');
+   window.LDGarmin={rows:()=>({[t]:{activities:[{id:992,type:'cycling',start:t+' 07:05:00',min:60}]}})};delete st.days[t].unauto;LD.render();
+   ok(!/os-from/.test(view())&&st.days[t].plan==='RUN_E','a ride does not tick a planned run and moves nothing');
+   window.LDGarmin=realG;if(dd)st.days[t]=dd;else delete st.days[t];LD.render();}
+  // traffic light → plan: one tap, existing mode, Undo
+  {const kept=JSON.stringify(st.days[t]||null);st.days[t]=Object.assign({},st.days[t]);delete st.days[t].mode;delete st.days[t].skip;
+   go('osAmpel',{v:'easy'});ok(st.days[t].mode==='easy','Easy sets the existing mode for today');
+   go('osUndo');ok(!(st.days[t]||{}).mode,'Undo takes the mode back');
+   go('osAmpel',{v:'short'});ok(st.days[t].mode==='short','Short sets the short mode');go('osUndo');
+   go('osAmpel',{v:'rest'});ok(LD.ui.osSheet&&LD.ui.osSheet.t==='rebal','Rest opens the usual preview, nothing moves yet');LD.ui.osSheet=null;
+   if(kept==='null')delete st.days[t];else st.days[t]=JSON.parse(kept);}
+  {const A=LDAmpel,realF=A.ampelFor,realG=window.LDGarmin;window.LDGarmin={rows:()=>({[t]:{hrv:50,rhr:50,sleep_h:7}})};
+   const dd=Object.assign({},st.days[t]);delete st.days[t];
+   ['red','yellow'].forEach(c=>{A.ampelFor=()=>c;LD.ui.tab='today';LD.render();const v=strip(view());
+     ok(c==='red'?/Easy/.test(v)&&/Rest/.test(v)&&/data-a="osAmpel"/.test(view()):/Short/.test(v)&&/data-a="osAmpel" data-v="short"/.test(view())&&!/data-v="rest"/.test(view()),c+' light offers the right buttons');});
+   A.ampelFor=()=>'green';LD.render();ok(!/data-a="osAmpel"/.test(view()),'green offers nothing');
+   A.ampelFor=realF;window.LDGarmin=realG;if(Object.keys(dd).length)st.days[t]=dd;LD.ui.tab='more';LD.render();}
   // weight target band: import, chart, Today quick input
   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"rate","goals":{"weightRate":[1.2,0.8]}}\n```';
   go('clCheck');ok(/Weight target: 0\.8 to 1\.2 kg per month/.test(strip(view())),'import preview names the weight target');

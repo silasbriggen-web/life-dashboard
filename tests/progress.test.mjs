@@ -25,7 +25,7 @@ g.innerWidth = 400; g.scrollY = 0; g.scrollTo = () => {}; g.addEventListener = (
 g.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
 g.fetch = () => Promise.reject(new Error('offline'));
 g.setInterval = () => 0; g.requestAnimationFrame = f => setTimeout(f, 0);
-for (const f of ['config', 'plan', 'ampel', 'lift', 'app', 'sync', 'garmin', 'brief', 'os']) {
+for (const f of ['config', 'plan', 'ampel', 'watch', 'review', 'lift', 'app', 'sync', 'garmin', 'brief', 'os']) {
   vm.runInThisContext(fs.readFileSync(path.join(dir, '..', 'js', f + '.js'), 'utf8'), { filename: f + '.js' });
 }
 

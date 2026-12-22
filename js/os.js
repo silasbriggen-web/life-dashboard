@@ -195,6 +195,15 @@ function row(left,right,sub,cls,attrs){
 }
 
 /* ================= TODAY ================= */
+/* red or yellow light: the day's morning session can be made easier with one tap (existing modes, with Undo); never automatic */
+function ampelOffer(t,a,sls){
+  if(a!=='red'&&a!=='yellow')return '';
+  const sl=sls.find(q=>q.key==='main'&&q.p.k!=='r'&&!isDone(t,q));
+  if(!sl)return '';
+  if(dayOf(t).mode)return '<div class="os-ao"><span class="os-muted">'+esc(MODE[dayOf(t).mode])+' is on for today.</span></div>';
+  const b=(v,l)=>'<button class="btn ghost" data-a="osAmpel" data-v="'+v+'">'+l+'</button>';
+  return '<div class="os-ao"><span class="os-muted">'+(a==='red'?'Recovery is low. Make '+esc(LD.planName(sl.p))+' easier?':'A bit tired. Shorten '+esc(LD.planName(sl.p))+'?')+'</span><span class="os-aob">'+(a==='red'?b('easy','Easy')+b('rest','Rest'):b('short','Short'))+'</span></div>';
+}
 function today(){
   const t=LD.T(),A=assess(t),m=A.m,x=A.x,ci=A.ci,rd=readiness(m,t),a=A.a;
   const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
@@ -243,7 +252,8 @@ function today(){
   const dn=p.k==='c'?doneToday(t):null,open=sls.some(sl=>sl.p.k!=='r'&&!isDone(t,sl));
   tp+='<div class="os-cta">'+(dn?'<span class="os-done">'+esc(dn)+'</span><button class="os-link" '+goD('act',acts(t)[0].id,t)+'>All stats →</button>':'')
     +'<button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+t+'">Adjust day</button>'
-    +(open&&a&&a!=='green'?'<span class="os-muted">'+(a==='yellow'?'One set less per exercise.':a==='sick'?'Skip it: Adjust day → Missed it.':'Easy 30 min instead.')+'</span>':'')+'</div>';
+    +(open&&a==='sick'?'<span class="os-muted">Skip it: Adjust day → Missed it.</span>':'')+'</div>'
+    +ampelOffer(t,a,sls);
   // coming up
   let cu='<div class="os-list">';
   for(let i=1;i<=4;i++){const d=LD.add(t,i),q=LD.planFor(d),tq=typeOf(q);
@@ -1178,6 +1188,11 @@ Object.assign(LD.ACT,{
     if(!(v>=30&&v<=250)){LD.toast('Enter your weight in kg, for example 78.4');return;}
     LD.state.weights[t]=LD.r1(v);if(LD.state.gsrc)delete LD.state.gsrc['weights|'+t];LD.save();LD.toast('Weight saved');LD.render();},
   osWSkip:()=>{LD.state.settings.wDismiss=LD.monday(LD.T());LD.save();LD.render();},
+  osAmpel:el=>{const d=LD.T(),v=el.dataset.v,x=dayOf(d);
+    if(v==='rest'){rebal({type:'skip',d:d});return;} /* the usual preview: nothing is moved before you confirm */
+    if(!MODE[v]||x.mode===v)return;
+    snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,{mode:v,skip:null});
+    LD.toast(MODE[v]+' for today',{a:'osUndo',l:'Undo'});LD.render();},
   osUnwatch:el=>{const d=el.dataset.d,id=el.dataset.id;if(!d||!id)return;setDay(d,{unauto:Object.assign({},dayOf(d).unauto,{[id]:true})});LD.toast('Watch tick undone. Tap the circle to tick by hand.');LD.render();},
   osDone:el=>{
     const d=el.dataset.d,k=el.dataset.k,dn=Object.assign({},dayOf(d).done||{});
