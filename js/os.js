@@ -131,7 +131,7 @@ function sessMin(z){return z.type==='cardio'?(num(z.min)||0):(num(z.min)||50);}
 function watchLifts(from,to){
   const r=rows(),out=[];
   Object.keys(r).forEach(d=>{if(d<from||d>to)return;(r[d].activities||[]).forEach(a=>{
-    if(window.LDWatch.sportOfActivity(a.type)==='strength'&&!((LD.state.days[d]||{}).unauto||{})[String(a.id)])out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
+    if(window.LDWatch.sportOfActivity(a.type)==='strength')out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
   return out;
 }
 function done(from,to){
@@ -766,7 +766,7 @@ function trainBottom(){
 
 /* ---------- cardio from Garmin (via intervals.icu): nothing to type in ---------- */
 const NOT_CARDIO=/strength|yoga|pilates|breath|meditation|stretch|mobility/;
-function acts(s){const r=rows()[s]||{};return (r.activities||[]).filter(a=>!NOT_CARDIO.test(String(a.type||'')));}
+function acts(s){const r=rows()[s]||{};return (r.activities||[]).filter(a=>!NOT_CARDIO.test(String(a.type||'').toLowerCase())&&window.LDWatch.sportOfActivity(a.type)!=='strength');}
 function actName(a){const t=String(a.type||'');return /virtual_ride|indoor/.test(t)?'Zwift ride':/cycl|ride/.test(t)?'Ride':/run/.test(t)?(a.trainer?'Treadmill run':'Run'):/swim/.test(t)?'Swim':/walk|hik/.test(t)?'Walk':(a.name||'Cardio');}
 function actKind(a){const n=actName(a);return /ride/i.test(n)?'Ride':/run/i.test(n)?'Run':'Other';}
 function pace(min,km){const x=Math.round(min*60/km);return Math.floor(x/60)+':'+String(x%60).padStart(2,'0');}
