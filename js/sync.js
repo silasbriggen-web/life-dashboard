@@ -42,13 +42,20 @@ let meta=Object.assign({},META0,rd(META)||{});
 const saveMeta=()=>wr(META,meta);
 const FULL='Storage on this device is full, so no spare copy could be kept. Nothing was replaced. Export a backup (Settings → Backup), then free some space.';
 
-/* ---------- emergency copies (newest first, at most 2) ---------- */
+/* ---------- emergency copies (newest first) ----------
+   kind 'conflict': a merge where something of one side is not in the result (a real loss);
+   kind 'safe': a copy before a deliberate replacement (restore, reset, sign-in, another account).
+   At most 2 of each kind, so routine safety copies never push out the copy of a real conflict. */
 function spares(){const s=rd(SPARE);return Array.isArray(s)?s.filter(x=>x&&x.state):(s&&s.state?[s]:[]);}
-function keepSpare(obj,why){
-  const item={at:new Date().toISOString(),why:why,state:obj};
-  const list=[item].concat(spares()).slice(0,2);
-  if(wr(SPARE,list))return true;
-  if(wr(SPARE,[item]))return true; // storage nearly full: keep at least the newest one
+function keepSpare(obj,why,kind){
+  const item={at:new Date().toISOString(),why:why,kind:kind==='conflict'?'conflict':'safe',state:obj};
+  const all=[item].concat(spares()),isC=x=>x.kind==='conflict';
+  const keep=new Set(all.filter(isC).slice(0,2).concat(all.filter(x=>!isC(x)).slice(0,2)));
+  if(wr(SPARE,all.filter(x=>keep.has(x))))return true;
+  // storage nearly full: the new copy plus the newest conflict copy, else at least the new one
+  const c=all.find(x=>x!==item&&isC(x));
+  if(c&&wr(SPARE,[item,c]))return true;
+  if(wr(SPARE,[item]))return true;
   del(BASE);return wr(SPARE,[item]); // the base is only an optimisation, the copy matters more (it stays in memory)
 }
 
@@ -206,16 +213,22 @@ function resolve(baseS,remote,localS,localAt){
   const nb=!isObj(baseS);
   const m=merge(nb?undefined:baseS,R,L,{local:localAt,remote:remote.updated_at});
   const sp=[];
-  if(m.lost.r)sp.push([R,'Cloud copy: where both devices changed the same thing, the newer edit from this device won']);
-  // a spare copy of this device only if something of it is not in the result (keeps the two slots for real losses)
-  if(m.lost.l||nb||missing(L,m.state))sp.push([L,m.lost.l?'Where both devices changed the same thing, the newer edit from your other device won':'Before merging with your other device']);
+  if(m.lost.r)sp.push([R,'Cloud copy: where both devices changed the same thing, the newer edit from this device won','conflict']);
+  // a spare copy of this device only if something of it is not in the result (keeps the slots for real losses)
+  if(m.lost.l||missing(L,m.state))sp.push([L,m.lost.l?'Where both devices changed the same thing, the newer edit from your other device won':'Before merging with your other device','conflict']);
+  else if(nb)sp.push([L,'Before merging with your other device']); // no base: nothing is lost, a routine safety copy
   return {state:m.state,spares:sp,msg:'Changes from your other device merged'};
 }
 /* true if an entry of a is not in b at all (a day, a session, a setting ...) */
 function missing(a,b){const x=entries(a),y=entries(b);return Object.keys(x).some(k=>!(k in y));}
 
 /* ---------- cloud access ---------- */
-function setStatus(s,msg){status=s;lastMsg=msg||'';const el=document.getElementById('syncstat');if(el)el.innerHTML=statusHtml();}
+function setStatus(s,msg){
+  const was=status;status=s;lastMsg=msg||'';const el=document.getElementById('syncstat');if(el)el.innerHTML=statusHtml();
+  // a problem (or its end) shows on Today too, not only in Settings; an open sheet or a field being typed in is not disturbed
+  const shown=x=>x==='err'||x==='choose';
+  if(shown(was)!==shown(s)&&LD.ui&&LD.ui.tab==='today'&&!LD.ui.osSheet&&LD.safeRender)LD.safeRender();
+}
 function ago(iso){
   if(!iso)return 'never';
   const s=Math.round((Date.now()-new Date(iso).getTime())/1000);
@@ -287,7 +300,7 @@ function adopt(r){
   meta.dirty=canon(noMt(LD.state))!==canon(noMt(r.state));if(meta.dirty)again=true;
   meta.lastOk=new Date().toISOString();meta.uid=user.id;saveMeta();
 }
-const spare=(s,why)=>{if(!keepSpare(clone(s),why))throw new Error(FULL);};
+const spare=(s,why,kind)=>{if(!keepSpare(clone(s),why,kind))throw new Error(FULL);};
 /* One sync round: pull if the cloud is newer, push if we have local changes. */
 async function syncOnce(){
   if(!sb||!user)return;
@@ -320,7 +333,7 @@ async function syncOnce(){
           adopt(remote);ok=true;continue;
         }
         const res=resolve(base,remote,clone(LD.state),meta.localAt);
-        res.spares.forEach(x=>spare(x[0],x[1]));
+        res.spares.forEach(x=>spare(x[0],x[1],x[2]));
         if(res.adopt){adopt(remote);LD.toast(res.msg);ok=true;continue;}
         // from here on the merged state contains the cloud copy: it is the new base
         meta.remoteAt=remote.updated_at;setBase(remote.state,remote.updated_at);setState(clone(res.state));saveMeta();
@@ -446,10 +459,13 @@ function summary(s){
   const n=o=>isObj(o)?Object.keys(o).length:0,ss=Array.isArray(s.sessions)?s.sessions.length:0;
   return ss+' session'+(ss===1?'':'s')+', '+n(s.days)+' day'+(n(s.days)===1?'':'s')+', '+n(s.weights)+' weight'+(n(s.weights)===1?'':'s');
 }
-/* Today: signed out (e.g. the session expired) while sync was in use on this device */
+/* Today: signed out (e.g. the session expired) while sync was in use on this device, or the last sync failed */
 function signedOutHint(){
-  if(!configured||!sb||user||!authKnown||!meta.uid)return '';
-  return '<p class="os-note" role="status">Not signed in · changes stay on this device until you sign in again (Settings → Sync).</p>';
+  if(!configured||!sb)return '';
+  if(!user)return authKnown&&meta.uid?'<p class="os-note" role="status">Not signed in · changes stay on this device until you sign in again. <button class="os-link" data-a="nav" data-id="more">Sign in</button></p>':'';
+  if(status==='err')return '<p class="os-note" role="alert">Sync problem · your changes are saved on this device but not in the cloud yet'+(lastMsg?' ('+LD.esc(String(lastMsg).slice(0,80))+')':'')+'. <button class="os-link" data-a="syncNow">Retry</button></p>';
+  if(status==='choose')return '<p class="os-note" role="alert">Sync is waiting for your choice. <button class="os-link" data-a="nav" data-id="more">Settings → Sync</button></p>';
+  return '';
 }
 const spareIdx=t=>{const i=+((t&&t.dataset&&t.dataset.i)||0);return isNaN(i)?0:i;};
 function spareUse(t){

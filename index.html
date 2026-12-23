@@ -39,22 +39,25 @@
 // Offline support. Skipped on localhost while developing (add ?sw=1 to test it locally).
 const devHost=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)&&!/[?&]sw=1/.test(location.search);
 if('serviceWorker' in navigator&&location.protocol!=='file:'&&!devHost){
+  // the first install takes control without a reload (a half-typed sign-in stays)
+  let hadCtl=!!navigator.serviceWorker.controller,touched=false;
+  ['pointerdown','keydown','input'].forEach(ev=>document.addEventListener(ev,()=>{touched=true;},{once:true,capture:true}));
   window.addEventListener('load',()=>{
     navigator.serviceWorker.register('sw.js').then(reg=>{
-      // right after opening (nothing typed yet) an update is applied at once; later it waits for "Reload now"
-      const t0=Date.now(),ask=w=>{if(Date.now()-t0<10000)w.postMessage('skip');else if(window.LD)window.LD.updateReady(()=>w.postMessage('skip'));};
+      // right after opening (nothing tapped or typed yet) an update is applied at once; later it waits for "Reload now"
+      const t0=Date.now(),ask=w=>{if(Date.now()-t0<10000&&!touched)w.postMessage('skip');else if(window.LD)window.LD.updateReady(()=>w.postMessage('skip'));};
+      const watch=w=>{if(!w)return;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)ask(w);});};
       if(reg.waiting&&navigator.serviceWorker.controller)ask(reg.waiting);
-      reg.addEventListener('updatefound',()=>{
-        const w=reg.installing;if(!w)return;
-        w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)ask(w);});
-      });
+      watch(reg.installing); // an install that started before this listener
+      reg.addEventListener('updatefound',()=>watch(reg.installing));
       document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{});});
     }).catch(()=>{});
     let reloading=false;
-    // a window with a running workout, sets not ticked yet or an open sheet is not reloaded by itself: it offers "Reload now"
+    // a window with anything unsaved (running workout, sets not ticked, open sheet, typed text) is not reloaded by itself: it offers "Reload now"
     navigator.serviceWorker.addEventListener('controllerchange',()=>{
-      if(reloading)return;const L=window.LD,go=()=>{reloading=true;location.reload();};
-      const busy=L&&((L.activeWorkout&&L.activeWorkout())||L.ui.osSheet||(L.ui.draft&&Object.keys(L.ui.draft).length));
+      if(!hadCtl){hadCtl=true;return;}
+      if(reloading)return;const L=window.LD,go=()=>{reloading=true;try{if(L&&L.flush)L.flush();}catch(e){}location.reload();};
+      const busy=L&&!L.ui.updOk&&(L.unsaved?L.unsaved():((L.activeWorkout&&L.activeWorkout())||L.ui.osSheet));
       if(busy)L.updateReady(go);else go();
     });
   });

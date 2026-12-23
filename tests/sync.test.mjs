@@ -31,7 +31,7 @@ function mockClient() {
     auth: { onAuthStateChange(cb) { cbs.push(cb); }, signOut: async () => cbs.forEach(cb => cb('SIGNED_OUT', null)) },
     from() {
       return {
-        select() { const q = { eq() { return q; }, async maybeSingle() { return { data: server.row ? clone(server.row) : null, error: null }; } }; return q; },
+        select() { const q = { eq() { return q; }, async maybeSingle() { if (server.err) return { data: null, error: { message: server.err } }; return { data: server.row ? clone(server.row) : null, error: null }; } }; return q; },
         insert(v) {
           return { select() { return { async single() {
             await hook();
@@ -216,6 +216,31 @@ await test('S6 a second conflict does not overwrite the previous spare copy (2 k
   const sp = B.spares().filter(x => /other device won/.test(x.why));
   eq(sp.length, 2);
   ok(sp[0].state.days['2026-12-27'] && !sp[1].state.days['2026-12-27'], 'newest first');
+});
+await test('S6c safety copies (restore, reset) never push out the copies of a real conflict', async () => {
+  const [A, B] = await pair();
+  B.edit(s => { s.days['2026-12-20'].note = 'B1'; s.days['2026-12-25'] = { note: 'B1' }; }); A.edit(s => { s.days['2026-12-20'].note = 'A1'; });
+  await A.sync(); await B.sync();
+  ok(B.spares().some(x => x.kind === 'conflict'), 'conflict copy kept');
+  for (let i = 0; i < 3; i++) { step(); B.S.keepSpare(clone(B.s), 'Your data before “Reset all data”'); }
+  const sp = B.spares();
+  eq(sp.filter(x => x.kind === 'conflict').length, 1, 'the conflict copy is still there');
+  eq(sp.filter(x => x.kind !== 'conflict').length, 2, 'two newest safety copies');
+  ok(sp.find(x => x.kind === 'conflict').state.days['2026-12-25'], 'with the lost data');
+});
+await test('Today shows a sync problem with Retry, and nothing once it works again', async () => {
+  const [A] = await pair();
+  eq(A.S.signedOutHint(), '');
+  server.err = 'boom'; A.edit(s => { s.days['2026-12-21'] = { note: 'x' }; }); await A.sync();
+  ok(/Sync problem/.test(A.S.signedOutHint()) && /data-a="syncNow"/.test(A.S.signedOutHint()), A.S.signedOutHint());
+  server.err = null; await A.sync();
+  eq(A.S.signedOutHint(), '');
+  ok(cloud().days['2026-12-21'], 'the change went up after the retry');
+});
+await test('Today says «Not signed in» after the session ended', async () => {
+  const [A] = await pair();
+  await A.S.client().auth.signOut();
+  ok(/Not signed in/.test(A.S.signedOutHint()));
 });
 await test('S6b a merge without conflict keeps no spare copy (the two slots stay for real losses)', async () => {
   const [A, B] = await pair();

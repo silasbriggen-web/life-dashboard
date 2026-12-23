@@ -170,6 +170,9 @@ function migrate(){
   Object.keys(state.days).forEach(k=>{if(!isO(state.days[k]))delete state.days[k];});
   Object.keys(state.bench).forEach(k=>{if(!Array.isArray(state.bench[k]))delete state.bench[k];else state.bench[k]=state.bench[k].filter(e=>isO(e)&&typeof e.date==='string');});
   ['settings'].forEach(k=>{Object.keys(d[k]).forEach(kk=>{if(state[k][kk]==null)state[k][kk]=d[k][kk];});});
+  // weights an old version stored as text ("78,4", "78.4"): numbers again, so chart, average and export see them.
+  // An empty text is no weigh-in; text that is no number at all stays as it was (correct it in the weigh-in list).
+  Object.keys(state.weights).forEach(k=>{const v=state.weights[k];if(typeof v!=='string')return;const n=pnum(v);if(n!=null)state.weights[k]=r1(n);else if(!v.trim())delete state.weights[k];});
   freshStart();
   // areas that no longer exist in the app: drop them from saved states (training data stays)
   ['todos','events','hiddenFixed','reviews','supp','learn','money','countdowns','goals'].forEach(k=>{delete state[k];});
@@ -225,7 +228,7 @@ function sessHasData(z){
   return Object.keys(z.sets||{}).some(k=>(z.sets[k]||[]).some(x=>x&&x.reps!=null));
 }
 const weekDays=m=>[0,1,2,3,4,5,6].map(i=>add(m,i));
-function wAvg(m){return avg(weekDays(m).map(s=>state.weights[s]).filter(v=>v!=null));}
+function wAvg(m){return avg(weekDays(m).map(s=>pnum(state.weights[s])).filter(v=>v!=null));}
 function dayStat(m,f){return avg(weekDays(m).map(s=>((state.days[s]||{})[f])).filter(v=>v!=null));}
 function lastSession(tm,before){
   return state.sessions.filter(z=>z.type===tm&&z.date<before&&sessHasData(z)).sort((a,b)=>a.date<b.date?1:-1)[0];
@@ -1050,7 +1053,7 @@ const ACT={
  clCancel:()=>{ui.clPrev=null;ui.clErr='';render();},
  clApply:()=>{if(!ui.clPrev)return;clApply(ui.clPrev);ui.clPrev=null;save();render();toast('Plan updated from Claude');},
  clReset:()=>{if(!arm('clReset'))return;const c=state.custom||{};state.custom={log:[{date:T(),summary:'Back to the built-in plan'}].concat(c.log||[]).slice(0,8)};state.planPrev=state.plan;state.plan=LP.defaultPlan();delete state.plan.auto;state.plan.templates=JSON.parse(JSON.stringify((state.planPrev&&state.planPrev.templates)||{}));Object.keys(state.plan.templates).forEach(k=>{const s0=((state.planPrev||{}).sessions||{})[k];if(s0)state.plan.sessions[k]=JSON.parse(JSON.stringify(s0));});applyCustom();save();render();toast('Built-in plan restored');},
- doUpdate:()=>{const f=ui.upd;ui.upd=null;if(f)f();},
+ doUpdate:()=>{const f=ui.upd;ui.upd=null;ui.updOk=true;flush();if(f)f();}, /* tapped by hand: the reload goes through */
  copy:t=>copyText(t.dataset.target),
  bopen:t=>{ui.bopen=ui.bopen===t.dataset.id?null:t.dataset.id;render();},
  addBench:t=>{
@@ -1209,6 +1212,14 @@ document.addEventListener('touchend',e=>{
 /* In the gym log a sideways swipe never changes the day (sets would land on another day); ‹ › still do */
 function swipeOk(){const v=$('#view');return !(v&&/class="setb/.test(v.innerHTML||''));}
 /* ================= bridge for sync.js and garmin.js ================= */
+/* something typed or open that a reload would lose (an update then waits for "Reload now"): a running workout,
+   sets not ticked yet, an open sheet or preview, a save still waiting, or a field whose text differs from what was drawn */
+function unsaved(){
+  if(qt||activeWorkout()||ui.osSheet||ui.clPrev||ui.impPrev||(ui.draft&&Object.keys(ui.draft).length))return true;
+  const f=document.querySelectorAll('#view input, #view textarea');
+  for(let i=0;i<f.length;i++){const e=f[i];if(/^(file|hidden|checkbox|radio|button)$/.test(e.type||''))continue;if(e.value!==e.defaultValue)return true;}
+  return false;
+}
 function safeRender(){
   const a=document.activeElement;
   if(a&&a.closest&&a.closest('#view')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){
@@ -1224,6 +1235,7 @@ window.LD={
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
+  unsaved:unsaved,
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}

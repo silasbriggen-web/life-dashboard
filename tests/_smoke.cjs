@@ -24,7 +24,7 @@ global.innerWidth=400;global.scrollY=0;global.scrollTo=()=>{};global.addEventLis
 global.fetch=()=>Promise.reject(new Error('offline'));
 global.setInterval=()=>0;global.requestAnimationFrame=f=>setTimeout(f,0);
 const old={v:1,settings:{theme:'auto',footballEnd:'2026-12-07',fresh:'2026-11-09'},
-  days:{'2026-12-15':{plan:'RIDE',sleep:7.5},'2026-12-18':{note:'x'}},weights:{'2026-12-20':80.1},measures:[],
+  days:{'2026-12-15':{plan:'RIDE',sleep:7.5},'2026-12-18':{note:'x'}},weights:{'2026-12-20':80.1,'2026-12-19':'78,4','2026-12-17':''},measures:[],
   bench:{k5:[{date:'2026-11-15',v:1290}]},sessions:[{id:'s1',date:'2026-12-16',type:'A',sets:{}}],targets:{},weeks:{},gsrc:{},gdel:{},tomb:{},
   custom:{sessions:{MOB:{t:'Mobility + core',d:'30 min',k:'r'}},focus:{}}};
 store['silas.life.v1']=JSON.stringify(old);
@@ -38,6 +38,8 @@ const sheet=()=>{const h=view(),i=h.indexOf('class="os-sheet"');return i<0?'':st
 try{
   const st=LD.state,t=LD.T(),wk=()=>LD.weekDays(LD.monday(t)).map(d=>LD.planFor(d).id+(st.days[d]&&st.days[d].skip?'(skip)':'')).join(',');
   ok(st.plan&&st.plan.from==='legacy','old state migrated to a plan');
+  ok(st.weights['2026-12-19']===78.4&&!('2026-12-17' in st.weights)&&st.weights['2026-12-20']===80.1,'weights saved as text by an old version are numbers again: '+JSON.stringify(st.weights));
+  ok(!LD.unsaved(),'nothing unsaved at the start');LD.ui.draft={x:{kg:20}};ok(LD.unsaved(),'a draft set counts as unsaved (no automatic update reload)');LD.ui.draft={};
   ['today','cal','train','prog','more'].forEach(tab=>{LD.ui.tab=tab;LD.render();ok(view().length>500,'page '+tab+' renders ('+view().length+')');ok(!/undefined|NaN/.test(strip(view())),'page '+tab+' has no undefined/NaN: '+(strip(view()).match(/.{0,40}(undefined|NaN).{0,40}/)||[''])[0]);});
   LD.ui.tab='cal';LD.render();
   ok(view().includes('os-phl'),'block has a phase legend');
@@ -190,6 +192,11 @@ try{
   {const real=Date;global.Date=class extends real{constructor(...a){a.length?super(...a):super(real.now());}getHours(){return 8;}};
    ok(wq(),'morning without a weight this week: quick input');go('osWSkip');ok(!/os-wq/.test(view()),'quick input can be dismissed');
    st.settings.wDismiss=null;st.weights[t]=80;LD.render();ok(!/os-wq/.test(view()),'no quick input once this week has a weight');global.Date=real;}
+  // Reset all data: the fresh state has a plan at once (no reload needed), Training renders, Undo brings the data back
+  {const n=LD.state.sessions.length;LD.ui.tab='more';LD.render();go('reset');go('reset');
+   ok(LD.state.plan&&Array.isArray(LD.state.plan.week)&&LD.state.sessions.length===0,'reset: empty data with a plan');
+   LD.ui.tab='train';LD.render();ok(view().length>500&&!/undefined|NaN/.test(strip(view())),'Training renders after reset');
+   go('undoReplace');ok(LD.state.sessions.length===n,'undo after reset');}
 }catch(e){ok(false,'exception '+e.stack);}
 console.log(pass+' passed, '+fail+' failed');
 process.exit(fail?1:0);
