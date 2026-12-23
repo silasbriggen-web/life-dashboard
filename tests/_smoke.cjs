@@ -237,7 +237,8 @@ try{
       ok(back&&!back.g&&back.s===1,'the logged original stays as a closed entry outside the group');
       const last=L.map((e,i)=>e.g===a.g?i:-1).filter(i=>i>=0).pop();
       ok(LLf.isGroupLast(L,last)&&L[last].id!==a.id,'the partner still ends the group, so the rest timer starts');
-      ok(LLf.finishCheck(z,L).total===L0.filter(e=>!e.opt).reduce((s,e)=>s+e.s,0),'set count stays the plan’s count after a swap');}
+      ok(LLf.finishCheck(z,L).total===L0.filter(e=>!e.opt).reduce((s,e)=>s+e.s,0),'set count stays the plan’s count after a swap');
+      ok(/superset A/.test(LD.claudeExport()),'report 11: the Claude export names the superset group');}
     delete LD.EX[tm];}
   go('sumDone');LD.render();
   ok(/Strength B[^✓]*✓ · \d+ min · \d+ sets/.test(strip(view())),'Today says what was done: '+(strip(view()).match(/NOW.{0,160}/i)||[''])[0]);

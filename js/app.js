@@ -722,7 +722,9 @@ function claudeExport(){
     L.push(k+' · '+(TNAME[k]||'')+(last?' (last done '+last.date+')':' (not done yet)'));
     EX[k].forEach(ex=>{
       const lt=last?setsTxt(ex,last.sets[ex.id]):'',h=last?hintFor(ex,last):null;
-      L.push('  - '+ex.id+' · '+ex.n+' · '+ex.s+'×'+ex.r[0]+'–'+ex.r[1]+(ex.sec?' s':'')+' · '+(ex.rest||'')+(ex.low?' · legs':'')+(ex.bw?' · bodyweight+':'')+(lt?' · last: '+lt:'')+(h?' · '+h.text:''));
+      L.push('  - '+ex.id+' · '+ex.n+' · '+ex.s+'×'+ex.r[0]+'–'+ex.r[1]+(ex.sec?' s':'')+' · '+(ex.rest||'')+(ex.low?' · legs':'')+(ex.bw?' · bodyweight+':'')
+        /* superset group, optional, swap group and alternatives: a template sent back replaces the whole template, so these must be visible */
+        +(ex.g?' · superset '+ex.g:'')+(ex.opt?' · optional':'')+(ex.sg?' · swap group '+ex.sg:'')+(Array.isArray(ex.alt)&&ex.alt.length?' · alternatives '+ex.alt.map(a=>a&&a.id||a).join('/'):'')+(lt?' · last: '+lt:'')+(h?' · '+h.text:''));
     });
   });
   const nm=(state.custom||{}).normal;if(nm)L.push('Normal ranges: resting HR '+nm.rhr.join('–')+', HRV '+nm.hrv.join('–'));
@@ -1279,7 +1281,7 @@ window.LD={
   save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,catchUp:catchUp,byHand:byHand,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
-  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
+  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   unsaved:unsaved,
   updateReady(fn){ui.upd=fn;safeRender();}
 };
