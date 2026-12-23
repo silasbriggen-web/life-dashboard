@@ -687,7 +687,7 @@ function adjustPm(d){
 
 /* ---------- sheets (modal cards) ---------- */
 function scale(id,v,lo,hi){
-  return '<div class="os-scale" id="'+id+'">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<button class="'+(v===n?'on':'')+'" data-a="osPick" data-g="'+id+'" data-v="'+n+'">'+n+'</button>').join('')+'</div><div class="os-scale-l"><span>'+lo+'</span><span>'+hi+'</span></div>';
+  return '<div class="os-scale" id="'+id+'" role="group" aria-label="'+esc('1 '+lo+' to 10 '+hi)+'">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<button class="'+(v===n?'on':'')+'" aria-pressed="'+(v===n)+'" data-a="osPick" data-g="'+id+'" data-v="'+n+'">'+n+'</button>').join('')+'</div><div class="os-scale-l"><span>'+lo+'</span><span>'+hi+'</span></div>';
 }
 function sheet(){
   const S=LD.ui.osSheet;if(!S)return '';
@@ -757,7 +757,7 @@ function sheet(){
       +'<label class="os-fl" for="os-g-b">Show the latest test result</label><select class="sel" id="os-g-b"><option value="">none</option>'+(LD.BM||[]).map(b=>'<option value="'+b.id+'"'+(g.b===b.id?' selected':'')+'>'+esc(b.n)+'</option>').join('')+'</select>'
       +'<div class="os-sheet-b"><button class="btn os-go" data-a="osSaveGoal">Save</button>'+(g.t?'<button class="os-link" data-a="osDelGoal">Remove goal</button>':'')+'</div>';
   }
-  return '<div class="os-sheet-bg" data-a="osClose"></div><div class="os-sheet" role="dialog" aria-modal="true"><button class="os-sheet-x" data-a="osClose" aria-label="Close">×</button>'+h+'</div>';
+  return '<div class="os-sheet-bg" data-a="osClose"></div><div class="os-sheet" role="dialog" aria-modal="true" aria-labelledby="os-sheet-h" tabindex="-1"><button class="os-sheet-x" data-a="osClose" aria-label="Close">×</button>'+h.replace('<h2>','<h2 id="os-sheet-h" tabindex="-1">')+'</div>';
 }
 
 /* ================= PLAN ================= */
@@ -1354,11 +1354,11 @@ const SHEET_F={'os-ci-note':'note','os-fb-note':'note','os-ci-sick':'sick','os-f
 function sheetField(e){const t=e.target,S=LD.ui.osSheet,f=t&&SHEET_F[t.id];if(!S||!f)return;S[f]=t.type==='checkbox'?!!t.checked:t.value;}
 document.addEventListener('input',sheetField);document.addEventListener('change',sheetField);
 Object.assign(LD.ACT,{
-  osSheet:el=>{LD.ui.osSheet={t:el.dataset.t,d:el.dataset.d||LD.T(),k:el.dataset.k||'main'};LD.render();},
+  osSheet:el=>{LD.ui.sheetBack=LD.focusKey?LD.focusKey(el):null;LD.ui.osSheet={t:el.dataset.t,d:el.dataset.d||LD.T(),k:el.dataset.k||'main'};LD.render();},
   osClose:closeSheet,
   /* the choice lives in the open sheet's state too, so a redraw (back from another app, a sync) keeps it */
   osPick:el=>{const S=LD.ui.osSheet;if(S&&(el.dataset.g==='ci-feel'||el.dataset.g==='fb-feel'))S.feel=+el.dataset.v;
-    const g=document.getElementById(el.dataset.g);if(!g)return;g.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));},
+    const g=document.getElementById(el.dataset.g);if(!g)return;g.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b===el);b.setAttribute('aria-pressed',String(b===el));});},
   osSaveCheckin:()=>{
     const st=LD.state,t=LD.T(),feel=pickVal('ci-feel');
     if(feel==null){LD.toast('Pick how you feel (1–10)');return;}

@@ -533,7 +533,7 @@ await test('A2-5 check-in: feel, note and tick survive going to another app and 
   W.change({ id: 'os-ci-sick', type: 'checkbox', checked: true });
   W.hide(); W.show(); W.LD.render();
   const v = W.view();
-  ok(/data-v="7"/.test(v) && /class="on" data-a="osPick" data-g="ci-feel" data-v="7"/.test(v), 'feel 7 still chosen');
+  ok(/data-v="7"/.test(v) && /class="on" aria-pressed="true" data-a="osPick" data-g="ci-feel" data-v="7"/.test(v), 'feel 7 still chosen');
   ok(/legs heavy<\/textarea>/.test(v), 'note kept');
   ok(/id="os-ci-sick" checked/.test(v), 'tick kept');
   W.act('osSaveCheckin');

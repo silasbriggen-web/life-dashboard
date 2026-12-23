@@ -263,7 +263,8 @@ try{
   ok(/New session: Tempo run/.test(strip(view())),'import preview in plain words');
   ok(/Mon Strength A · Tue Tempo run/.test(strip(view())),'phase week with names, not codes');
   ok(/evenings: Tue Easy run/.test(strip(view())),'phase preview shows the evening sessions');
-  ok(/New session: Flex block/.test(strip(view()))&&!/Flex-Block/.test(strip(view())),'names without the doubled translation');
+  ok(/New session: Flex block/.test(strip(view()))&&!/Flex-Block/.test(strip(view().replace(/<textarea[\s\S]*?<\/textarea>/g,''))),'names without the doubled translation');
+  ok(/<textarea id="cl-imp"[^>]*>[^<]*Flex-Block/.test(view()),'pasted text stays in the field until it is applied');
   go('clApply');
   ok(LD.planFor('2027-01-05').id==='TEMPO','imported phase applies');
   ok(st.sessions.length===n0.s&&st.bench.k5.length===n0.b&&Object.keys(st.weights).length===n0.w,'import keeps sessions, tests and weights');

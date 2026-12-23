@@ -435,9 +435,9 @@ function html(){
     return h+'</section>';
   }
   return h+'<p class="muted">Sign in to keep iPhone and PC in step. You only do this once per device. The very first time, tap <b>Create account</b>; on every other device, <b>Sign in</b>.</p>'
-    +'<input class="in" id="sync-mail" type="email" inputmode="email" autocomplete="username" autocapitalize="off" placeholder="E-mail" value="'+LD.esc(lastMail)+'">'
-    +'<input class="in" id="sync-pw" type="password" autocomplete="current-password" placeholder="Password (min. 8 characters)" style="margin-top:8px">'
-    +(authErr?'<p class="sm" style="color:var(--bad);margin-top:8px">'+LD.esc(authErr)+'</p>':'')
+    +'<label class="sr" for="sync-mail">E-mail</label><input class="in" id="sync-mail" type="email" inputmode="email" autocomplete="username" autocapitalize="off" placeholder="E-mail" value="'+LD.esc(lastMail)+'">'
+    +'<label class="sr" for="sync-pw">Password</label><input class="in" id="sync-pw" type="password" autocomplete="current-password" placeholder="Password (min. 8 characters)" style="margin-top:8px">'
+    +(authErr?'<p class="sm" role="alert" style="color:var(--bad);margin-top:8px">'+LD.esc(authErr)+'</p>':'')
     +'<div class="btns"><button class="btn" data-a="syncIn">Sign in</button><button class="btn ghost" data-a="syncUp">Create account</button></div></section>';
 }
 async function doAuth(kind){

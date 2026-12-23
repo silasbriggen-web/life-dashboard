@@ -201,6 +201,25 @@ test('«How did it go?» only after the session, not on a day ahead', () => {
   LD.ui.date = T;
 });
 
+test('sheets, tabs and the Claude import say their state to screen readers; a failed check keeps the pasted text', () => {
+  LD.ui.tab = 'train'; LD.ui.date = T; LD.ui.osD = null;
+  LD.ACT.osSheet(btn({ t: 'after', d: T, k: 'main' }));
+  const h = view();
+  ok(/<h2 id="os-sheet-h" tabindex="-1">/.test(h) && /aria-labelledby="os-sheet-h"/.test(h), 'sheet named by its heading');
+  ok(/class="os-scale"[^>]*role="group"/.test(h) && (h.match(/aria-pressed="(true|false)"[^>]*data-a="osPick"/g) || []).length >= 10, 'feel buttons with aria-pressed');
+  LD.ACT.osClose && LD.ACT.osClose();
+  LD.ui.osSheet = null; LD.render();
+  ok(/class="tb on"[^>]*aria-current="page"/.test(el('#tabs').innerHTML), 'active tab marked as current page');
+  ok((el('#tabs').innerHTML.match(/aria-current/g) || []).length === 1, 'only one current tab');
+  LD.ui.tab = 'more'; el('#cl-imp').value = 'not a plan <b>';
+  LD.ACT.clCheck();
+  const s = view();
+  ok(s.includes('not a plan &lt;b&gt;</textarea>'), 'pasted text stays (escaped) after a failed check');
+  ok(/role="alert"/.test(s), 'error read out');
+  ok(/<label class="lab" for="cl-imp">/.test(s), 'textarea has a label');
+  LD.ui.clText = ''; LD.ui.clErr = ''; LD.ui.tab = 'train'; LD.render();
+});
+
 (async () => {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('ok   ' + name); } catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); }

@@ -916,8 +916,8 @@ function claudeHtml(){
     +'<ol class="cl-steps"><li><b>Copy for Claude</b> and paste it into a chat in the project. Claude then sees your real plan and the last weeks.</li><li>When Claude changes something, its answer ends with a <b>lifedash</b> block.</li><li>Copy the answer (or just the block), paste it below, check the preview, apply.</li></ol>'
     +'<div class="btns"><button class="btn" data-a="clCopy">Copy for Claude</button></div><p class="muted sm">Includes how you felt and your notes. Copied only when you tap.</p>'
     +(ui.clOut?'<textarea class="in full" readonly style="margin-top:10px">'+esc(ui.clOut)+'</textarea>':'')+'</section>';
-  h+='<section class="card"><div class="lab">Import from Claude</div><textarea id="cl-imp" class="in full" placeholder="Paste Claude’s answer or the ```lifedash block here"></textarea><div class="btns"><button class="btn" data-a="clCheck">Check</button>'+(ui.clPrev?'<button class="btn ghost" data-a="clCancel">Cancel</button>':'')+'</div>';
-  if(ui.clErr)h+='<p class="sm" style="color:var(--bad);margin-top:10px">'+esc(ui.clErr)+'</p>';
+  h+='<section class="card"><label class="lab" for="cl-imp">Import from Claude</label><textarea id="cl-imp" class="in full" placeholder="Paste Claude’s answer or the ```lifedash block here">'+esc(ui.clText||'')+'</textarea><div class="btns"><button class="btn" data-a="clCheck">Check</button>'+(ui.clPrev?'<button class="btn ghost" data-a="clCancel">Cancel</button>':'')+'</div>';
+  if(ui.clErr)h+='<p class="sm" role="alert" style="color:var(--bad);margin-top:10px">'+esc(ui.clErr)+'</p>';
   if(ui.clPrev){
     const d=clDiff(ui.clPrev);
     h+='<div class="cl-prev"><div class="lab" style="margin-top:12px">Preview</div>'+(ui.clPrev.summary?'<p class="sm"><b>'+esc(ui.clPrev.summary)+'</b></p>':'')
@@ -948,19 +948,46 @@ const NAV_PHONE=[{id:'today',l:'Today',tab:'today',ic:'today'},{id:'plan',l:'Pla
 const navOn=n=>ui.tab===n.tab;
 function tabsHtml(){
   const ico=k=>'<span class="ic"><svg viewBox="0 0 20 20" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+ICONS[k]+'</svg></span>';
-  return '<div class="os-brand" aria-hidden="true">S</div>'+NAV_PHONE.map(n=>'<button class="tb '+(navOn(n)?'on':'')+'" data-a="nav" data-id="'+n.id+'" aria-label="'+n.l+'" title="'+n.l+'">'+ico(n.ic)+'<span class="tl">'+n.l+'</span></button>').join('');
+  return '<div class="os-brand" aria-hidden="true">S</div>'+NAV_PHONE.map(n=>'<button class="tb '+(navOn(n)?'on':'')+'" data-a="nav" data-id="'+n.id+'" aria-label="'+n.l+'" title="'+n.l+'"'+(navOn(n)?' aria-current="page"':'')+'>'+ico(n.ic)+'<span class="tl">'+n.l+'</span></button>').join('');
 }
+/* ---------- focus survives a redraw: the same control (by its data attributes) gets it back, so Tab does not start
+   at the top after every ✓, + / − or RIR ---------- */
+const FK=['a','ex','i','f','v','d','k','t','m','id','date','g','to','slot'];
+function focusKey(e){
+  if(!e||e===document.body||!e.closest||!e.closest('#view,#tabs,#modalroot'))return null;
+  if(e.id)return '#'+e.id;
+  const ds=e.dataset||{},parts=FK.filter(k=>ds[k]!=null).map(k=>'[data-'+k+'="'+String(ds[k]).replace(/["\\]/g,'\\$&')+'"]');
+  return parts.length?e.tagName.toLowerCase()+parts.join(''):null;
+}
+function focusBack(key){if(!key)return;try{const e=document.querySelector(key);if(e&&e.focus)e.focus({preventScroll:true});}catch(x){}}
 function render(keep){
-  const y=window.scrollY,v=$('#view');
+  const y=window.scrollY,v=$('#view'),fk=focusKey(document.activeElement),hadSheet=!!render.sheet;
   v.dataset.tab=ui.tab;
   v.innerHTML=(ui.upd?'<section class="card note upd"><b>New version ready</b><div class="btns"><button class="btn" data-a="doUpdate">Reload now</button></div></section>':'')+(ui.osD&&window.LDOS?window.LDOS.detail():VIEWS[ui.tab]());
   $('#tabs').innerHTML=tabsHtml();
+  sheetLayer(hadSheet,fk);
   if(keep!==false)window.scrollTo(0,y);
+  if(!render.sheet||hadSheet)focusBack(fk);
   /* the chosen workout chip stays in view (the row scrolled back to its start) */
   const on=$('#view .os-modes .on'),bar=on&&on.parentNode;
   if(bar&&bar.clientWidth&&bar.scrollWidth>bar.clientWidth)bar.scrollLeft=Math.max(0,on.offsetLeft-(bar.clientWidth-on.offsetWidth)/2);
   fitCharts();
   updBadge();
+}
+/* ---------- sheets as real dialogs: drawn into #modalroot (outside the page), the page and tab bar inert and not
+   scrolling behind, focus into the sheet on open and back to the button that opened it on close ---------- */
+function sheetLayer(had,fk){
+  const root=$('#modalroot'),v=$('#view'),tabs=$('#tabs');if(!root)return;
+  root.innerHTML='';
+  const sh=ui.osSheet&&v.querySelector?v.querySelector('.os-sheet'):null,bg=sh&&v.querySelector('.os-sheet-bg');
+  const on=!!(sh&&sh.nodeType===1);
+  if(on){if(bg)root.appendChild(bg);root.appendChild(sh);
+    const h2=sh.querySelector('h2');if(h2){h2.id='os-sheet-h';h2.setAttribute('tabindex','-1');sh.setAttribute('aria-labelledby','os-sheet-h');}}
+  v.inert=on;if(tabs)tabs.inert=on;
+  try{document.body.classList.toggle('os-locked',on);}catch(x){}
+  if(on&&!had){render.back=ui.sheetBack||fk;const f=sh.querySelector('h2')||sh;try{f.focus({preventScroll:true});}catch(x){}}
+  if(!on&&had){const b=render.back;render.back=null;ui.sheetBack=null;setTimeout(()=>focusBack(b),0);}
+  render.sheet=on;
 }
 /* ---------- charts: tap, hover or arrow keys show the date and value of a point under the chart ---------- */
 function chartWrap(svg,label){
@@ -1234,9 +1261,9 @@ const ACT={
  delSess:t=>{if(!arm('sess'+t.dataset.id))return;const z=state.sessions.find(x=>x.id===t.dataset.id);if(z&&z.gid)[z.gid].concat(z.gids||[]).forEach(g=>{state.gdel[String(g)]=true;}); /* every source of the workout */tombstone(t.dataset.id);state.sessions=state.sessions.filter(x=>x.id!==t.dataset.id);save();wakeSync();render();},
  clCopy:()=>clClip(claudeExport(),'Copied – paste it into your Claude chat'),
  clInstr:()=>clClip(CLAUDE_INSTR,'Instructions copied'),
- clCheck:()=>{const v=($('#cl-imp')||{}).value||'';const r=clParse(v);if(r.err){ui.clErr=r.err;ui.clPrev=null;}else{ui.clErr='';ui.clPrev=r;}render();},
+ clCheck:()=>{const v=($('#cl-imp')||{}).value||'';ui.clText=v;const r=clParse(v);if(r.err){ui.clErr=r.err;ui.clPrev=null;}else{ui.clErr='';ui.clPrev=r;}render();},
  clCancel:()=>{ui.clPrev=null;ui.clErr='';render();},
- clApply:()=>{if(!ui.clPrev)return;clApply(ui.clPrev);ui.clPrev=null;save();render();toast('Plan updated from Claude');},
+ clApply:()=>{if(!ui.clPrev)return;clApply(ui.clPrev);ui.clPrev=null;ui.clText='';save();render();toast('Plan updated from Claude');},
  clReset:()=>{if(!arm('clReset'))return;const c=state.custom||{};state.custom={log:[{date:T(),summary:'Back to the built-in plan'}].concat(c.log||[]).slice(0,8)};state.planPrev=state.plan;state.plan=LP.defaultPlan();delete state.plan.auto;state.plan.templates=JSON.parse(JSON.stringify((state.planPrev&&state.planPrev.templates)||{}));Object.keys(state.plan.templates).forEach(k=>{const s0=((state.planPrev||{}).sessions||{})[k];if(s0)state.plan.sessions[k]=JSON.parse(JSON.stringify(s0));});applyCustom();save();render();toast('Built-in plan restored');},
  doUpdate:()=>{const f=ui.upd;ui.upd=null;ui.updOk=true;flush();if(f)f();}, /* tapped by hand: the reload goes through */
  copy:t=>copyText(t.dataset.target),
@@ -1410,7 +1437,7 @@ function unsaved(){
 }
 function safeRender(){
   const a=document.activeElement;
-  if(a&&a.closest&&a.closest('#view')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){
+  if(a&&a.closest&&a.closest('#view,#modalroot')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){
     a.addEventListener('blur',()=>setTimeout(render,0),{once:true});return;
   }
   render();
@@ -1424,7 +1451,7 @@ window.LD={
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,
-  chartWrap:chartWrap,cardioCheck:cardioCheck,
+  chartWrap:chartWrap,cardioCheck:cardioCheck,focusKey:focusKey,
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}

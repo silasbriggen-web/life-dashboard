@@ -567,6 +567,14 @@
   .os-movers{grid-template-columns:repeat(2,minmax(0,1fr))}
   .os-title{font-size:30px}
 }
+/* sheets live in #modalroot: page behind is inert and does not scroll, phones get a bottom sheet */
+body.os-locked{overflow:hidden}
+.os-sheet{overscroll-behavior:contain}
+.os-sheet h2:focus{outline:none}
+label.lab{display:block}
+@media (max-width:640px){
+  .os-sheet{top:auto;bottom:0;left:0;transform:none;width:100%;max-height:calc(100dvh - 24px);border-radius:26px 26px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+}
 /* «Next:» may take two lines instead of being cut after a few letters */
 :root[data-theme="os"] .rtimer small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;max-width:150px;line-height:1.25}
 /* room below the gym log so the rest bar (above the tab bar) never covers the last sets */
