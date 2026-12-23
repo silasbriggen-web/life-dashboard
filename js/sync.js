@@ -473,6 +473,8 @@ function summary(s){
 /* Today: signed out (e.g. the session expired) while sync was in use on this device, or the last sync failed */
 function signedOutHint(){
   if(!configured||!sb)return '';
+  /* a new device with nothing logged yet: point to the sign-in, the data may be on the other devices (50 agents #44) */
+  if(!user&&authKnown&&!meta.uid&&!((LD.state.sessions||[]).length))return '<p class="os-note" role="status">New device? Sign in to load your data from your other devices. <button class="os-link" data-a="nav" data-id="more">Sign in</button></p>';
   if(!user)return authKnown&&meta.uid?'<p class="os-note" role="status">Not signed in · changes stay on this device until you sign in again. <button class="os-link" data-a="nav" data-id="more">Sign in</button></p>':'';
   if(status==='err')return '<p class="os-note" role="alert">Sync problem · your changes are saved on this device but not in the cloud yet'+(lastMsg?' ('+LD.esc(String(lastMsg).slice(0,80))+')':'')+'. <button class="os-link" data-a="syncNow">Retry</button></p>';
   if(status==='choose')return '<p class="os-note" role="alert">Sync is waiting for your choice. <button class="os-link" data-a="nav" data-id="more">Settings → Sync</button></p>';

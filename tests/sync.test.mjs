@@ -237,6 +237,14 @@ await test('Today shows a sync problem with Retry, and nothing once it works aga
   eq(A.S.signedOutHint(), '');
   ok(cloud().days['2026-12-21'], 'the change went up after the retry');
 });
+await test('50 agents #44: a new device with nothing logged points to the sign-in', async () => {
+  resetServer();
+  const C = device('C', { v: 1, settings: {}, days: {}, sessions: [], tomb: {} });
+  await C.S.client().auth.signOut(); /* the auth state is known: nobody signed in */
+  ok(/New device\? Sign in/.test(C.S.signedOutHint()), C.S.signedOutHint());
+  const D = device('D', base()); await D.S.client().auth.signOut();
+  eq(D.S.signedOutHint(), '', 'data on the device, never signed in: no hint');
+});
 await test('Today says «Not signed in» after the session ended', async () => {
   const [A] = await pair();
   await A.S.client().auth.signOut();
