@@ -272,6 +272,11 @@ function exOf(tm,z){
   if(z)Object.keys(z.sets||{}).forEach(id=>{if(!L.some(e=>e.id===id)&&EXALL[id]&&(z.sets[id]||[]).some(x=>x&&x.reps!=null))L.push(EXALL[id]);});
   return L;
 }
+/* when the last backup file was made; after 30 days in the warning colour (50 agents #29, #43) */
+function lastBackupHtml(){
+  const d=state.settings.lastExport,old=!d||diff(d,T())>30;
+  return '<p class="sm'+(old?'':' muted')+'"'+(old?' style="color:var(--warn)"':'')+'>Last backup file: '+(d?esc(fmtS(d))+(diff(d,T())>0?' ('+diff(d,T())+' days ago)':' (today)'):'never')+'</p>';
+}
 function armBtn(key,act,attrs,label){
   const on=ui.armed===key;
   return '<button class="ib '+(on?'warn':'')+'" data-a="'+act+'" '+attrs+' aria-label="Delete">'+(on?'Sure?':'×')+'</button>';
@@ -638,7 +643,7 @@ function setupHtml(){
   if(window.LDWko)h+=window.LDWko.html();
   if(window.LDGarmin)h+=window.LDGarmin.setupHtml()+window.LDGarmin.scaleHtml();
   h+='<section class="card"><div class="lab">Body weight goal</div><p class="muted sm">Target change per month in kg (for example 0.8 to 1.2; negative to lose). It draws a band in the weight chart. Leave both empty for no band.</p><p class="muted sm" id="wr-hint" role="status"></p><div class="fgrid"><label>From<input class="in" inputmode="decimal" data-bind="settings|wrMin" data-t="n" value="'+(state.settings.wrMin!=null?state.settings.wrMin:'')+'" placeholder="kg / month"></label><label>To<input class="in" inputmode="decimal" data-bind="settings|wrMax" data-t="n" value="'+(state.settings.wrMax!=null?state.settings.wrMax:'')+'" placeholder="kg / month"></label></div></section>';
-  h+='<section class="card"><div class="lab">Backup</div><p class="muted sm">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p><div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
+  h+='<section class="card"><div class="lab">Backup</div><p class="muted sm">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p>'+lastBackupHtml()+'<div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
   if(ui.bk)h+='<textarea id="bk" class="in full" readonly>'+esc(ui.bk)+'</textarea><div class="btns"><button class="btn ghost" data-a="copy" data-target="bk">Copy backup text</button></div>';
   h+='<div class="lab" style="margin-top:16px">Restore</div><p class="muted sm">Paste the backup text, or choose the backup file. You see what is in it before anything changes. Restoring replaces your data on '+everywhere()+'; the current data is kept as a spare copy.</p>';
   if(ui.impPrev){
@@ -772,6 +777,10 @@ function claudeExport(){
   const c=state.custom||{};
   if(c.note)L.push('Plan note: '+c.note);
   if(c.updated)L.push('Last plan change from Claude: '+fmtS(c.updated)+(c.summary?' – '+c.summary:''));
+  /* season goal and this week's focus go back to Claude as well (50 agents #50) */
+  if(c.goal&&c.goal.t){const es=c.goal.b?((state.bench||{})[c.goal.b]||[]):[],l=es[es.length-1];
+    L.push('Season goal: '+c.goal.t+(c.goal.date?' · '+c.goal.date:'')+(l?' · last '+c.goal.b+' '+l.v+(l.date?' on '+l.date:''):''));}
+  const fo=(c.focus||{})[monday(t)];if(fo)L.push('Week focus: '+fo);
   L.push('');
   /* the whole day (Spec 1/7): morning and evening, added sessions, time, mode, optional, skipped */
   L.push('## Next 14 days');

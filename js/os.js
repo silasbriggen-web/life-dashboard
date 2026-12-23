@@ -646,7 +646,7 @@ function goalCard(t){
   const left=g.date?LD.diff(t,g.date):null,b=g.b?(LD.BM||[]).find(x=>x.id===g.b):null,es=g.b?(LD.state.bench[g.b]||[]):[],l=es[es.length-1];
   const now=l?(b&&b.time?LD.fmtT(l.v):LD.r1(l.v)+(b&&b.u&&b.u!=='m:ss'?' '+b.u:'')):null;
   return '<button class="os-panel os-goal" data-a="osSheet" data-t="goal"><span class="os-goal-k">Season goal</span><span class="os-goal-t">'+esc(g.t)+'</span>'
-    +'<span class="os-goal-m">'+(g.date?esc(LD.fmtS(g.date))+(left!=null&&left>=0?' · <b>'+left+'</b> days to go':''):'')+(now?' · now '+esc(now):'')+'</span></button>';
+    +'<span class="os-goal-m">'+(g.date?esc(LD.fmtS(g.date))+(left!=null&&left>=0?' · <b>'+left+'</b> days to go':''):'')+(now?' · last '+esc(now)+(l.date?' ('+esc(LD.fmtS(l.date))+')':''):'')+'</span></button>'; /* with its date: an old test is not «now» (50 agents #50) */
 }
 const WATCH_ICO='<svg class="os-wico" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><rect x="3" y="2.5" width="6" height="7" rx="2"/><path d="M4.5 2.5L5 .8h2l.5 1.7M4.5 9.5L5 11.2h2l.5-1.7M6 4.7V6l1 .7"/></svg>';
 function slotHtml(d,sl,big){

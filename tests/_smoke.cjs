@@ -393,6 +393,7 @@ try{
    LD.ui.tab='more';LD.render();ok(/data-chg="wko" data-k="ride" checked/.test(view()),'Settings shows the switch on');
    LD.CHG.wko({dataset:{k:'ride'},checked:false});delete st.plan.sessions.ZW_T;if(dd)st.days[t]=dd;else delete st.days[t];LD.render();}
   // Reset all data: the fresh state has a plan at once (no reload needed), Training renders, Undo brings the data back
+  ok(/Last backup file: /.test(strip(view())),'Settings says when the last backup file was made (50 agents #29)');
   {const n=LD.state.sessions.length;LD.ui.tab='more';LD.render();go('reset');go('reset');
    ok(LD.state.plan&&Array.isArray(LD.state.plan.week)&&LD.state.sessions.length===0,'reset: empty data with a plan');
    ok(!LD.state.plan.auto,'reset: the built-in plan is a chosen plan, the first logged session does not replace it (50 agents #30)');

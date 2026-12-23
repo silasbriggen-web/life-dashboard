@@ -77,6 +77,13 @@ test('Spec 7.3: RIR, pain and the exercise note are in the export; energy from t
   ok(/energy \(morning check-in\) avg 7\/10/.test(x), 'energy from the check-in');
   ok(!/undefined|NaN/.test(x), 'no undefined');
 });
+test('50 agents #50: season goal and this week\'s focus are in the export', () => {
+  const c = LD.state.custom = LD.state.custom || {}, keep = [c.goal, c.focus];
+  c.goal = { t: 'Sub-20 5 km', date: '2027-06-01', b: null }; c.focus = { [LD.monday(LD.T())]: 'Sleep by 22:30' };
+  const x = LD.claudeExport();
+  ok(/Season goal: Sub-20 5 km · 2027-06-01/.test(x) && /Week focus: Sleep by 22:30/.test(x), (x.match(/Season goal.*|Week focus.*/g) || []).join(' | '));
+  c.goal = keep[0]; c.focus = keep[1];
+});
 test('Spec 7.4: a plan block after the new instructions (weekB, pm, pmB, ab, opt) passes the import without warnings', () => {
   const blk = { lifedash: 1, summary: 't', plan: { week: week, weekB: week.slice().reverse(), pm: pm, pmB: ['', '', cardio, '', '', '', ''], ab: { '2027-01-04': 'B' },
     sessions: { OPTX: { t: 'Optional mobility', d: '20 min', k: 'c', min: 20, opt: 1 } } } };
