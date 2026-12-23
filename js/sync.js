@@ -12,14 +12,22 @@
    - A restored backup is a deliberate replacement (state.imp): other devices take it over as a whole
      instead of merging it with their old data; their own copy becomes the emergency copy.
    - Saving only succeeds if the cloud still has the copy we merged with (compare-and-swap on updated_at);
-     otherwise we fetch again and merge first. */
+     otherwise we fetch again and merge first.
+   Safety rails against data loss (Audit 3, 23 Dec 2026):
+   - Two windows on one device share localStorage: meta and base are re-read before every step, and app.js
+     merges with what the other window saved instead of overwriting it (mergeWindows).
+   - A missing or unreadable local state never counts as "changes from this device": the cloud wins.
+   - Signing out (or an expired session) keeps the base; only another account starts from scratch.
+   - Without a base nothing is replaced as a whole: both sides are merged and nothing is deleted.
+   - If a spare copy cannot be stored, the sync stops instead of replacing anything.
+   - A save that would shrink the cloud copy a lot (e.g. 40 entries → 0) waits for your answer. */
 (function(){
 'use strict';
 const LD=window.LD,C=window.LD_CONFIG||{};
 if(!LD)return;
 const META=LD.KEY+'.sync',SPARE=LD.KEY+'.conflict',BASE=LD.KEY+'.base';
 const configured=!!(C.supabaseUrl&&C.supabaseAnonKey);
-let sb=null,user=null,status='off',lastMsg='',pushT=null,busy=false,again=false,authErr='',lastMail='',choice=null,seq=0;
+let sb=null,user=null,status='off',lastMsg='',pushT=null,busy=false,again=false,authErr='',lastMail='',choice=null,shrink=null,seq=0,authKnown=false,retryN=0,retryT=null,pendDirty=false;
 
 const rd=k=>{try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){return null;}};
 const wr=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}};
@@ -27,8 +35,12 @@ const del=k=>{try{localStorage.removeItem(k);}catch(e){}};
 const clone=o=>o===undefined?undefined:JSON.parse(JSON.stringify(o));
 const isObj=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const ms=s=>{const t=s?Date.parse(s):NaN;return isNaN(t)?0:t;};
-let meta=Object.assign({remoteAt:null,dirty:false,localAt:null,lastOk:null},rd(META)||{});
+/* meta: remoteAt = updated_at of the cloud copy this device last saw; baseAt = the one the base belongs to;
+   uid = the account it came from; dirty = this device has changes the cloud does not have yet */
+const META0={remoteAt:null,dirty:false,localAt:null,lastOk:null};
+let meta=Object.assign({},META0,rd(META)||{});
 const saveMeta=()=>wr(META,meta);
+const FULL='Storage on this device is full, so no spare copy could be kept. Nothing was replaced. Export a backup (Settings → Backup), then free some space.';
 
 /* ---------- emergency copies (newest first, at most 2) ---------- */
 function spares(){const s=rd(SPARE);return Array.isArray(s)?s.filter(x=>x&&x.state):(s&&s.state?[s]:[]);}
@@ -37,12 +49,24 @@ function keepSpare(obj,why){
   const list=[item].concat(spares()).slice(0,2);
   if(wr(SPARE,list))return true;
   if(wr(SPARE,[item]))return true; // storage nearly full: keep at least the newest one
-  del(BASE);return wr(SPARE,[item]); // the base is only an optimisation, the copy matters more
+  del(BASE);return wr(SPARE,[item]); // the base is only an optimisation, the copy matters more (it stays in memory)
 }
 
 /* ---------- base: the cloud copy as this device last saw it ---------- */
 let base=rd(BASE);
-function setBase(s){base=clone(s);if(!wr(BASE,base))del(BASE);} // if it does not fit, it lives in memory only
+if(base&&meta.baseAt!=null&&meta.baseAt!==meta.remoteAt)base=null; // left over from another cloud copy
+function setBase(s,at){base=clone(s);meta.baseAt=at||null;if(!wr(BASE,base))del(BASE);} // if it does not fit, it lives in memory only
+/* another window of this app may have synced meanwhile: take its meta and base (they are shared via localStorage) */
+function refresh(){
+  const m=rd(META);if(m)meta=Object.assign({},META0,m);
+  const b=rd(BASE);if(b)base=b;
+  if(base&&meta.baseAt!=null&&meta.baseAt!==meta.remoteAt)base=null;
+}
+/* A missing or unreadable local state (app.js: LD.loaded) must never look like "everything deleted here":
+   forget the old cloud position, so the next sync takes the cloud copy (anything typed meanwhile becomes a spare copy). */
+if(LD.loaded&&LD.loaded!=='ok'&&(meta.remoteAt||meta.dirty||base)){
+  meta=Object.assign({},META0,{uid:meta.uid});saveMeta();base=null;del(BASE);
+}
 
 /* ---------- per-entry edit times (state.mt) ---------- */
 const SKIP={mt:1,imp:1,tomb:1};
@@ -58,17 +82,25 @@ function entries(s){
   });
   return o;
 }
-let seen=entries(LD.state);
-function stamp(){
-  const s=LD.state;if(!isObj(s))return;
-  const now=entries(s),at=new Date().toISOString();let ch=false;
+let seen=entries(LD.state),seenImp=impOf0(LD.state);
+function impOf0(s){return (isObj(s)&&isObj(s.imp)&&s.imp.id)||'';}
+/* stamps the entries that changed since the last look; true if anything changed (also a new import mark) */
+function stampOnly(){
+  const s=LD.state;if(!isObj(s))return false;
+  const now=entries(s),d=new Date(),at=d.toISOString();let ch=false;
   if(!isObj(s.mt))s.mt={};
   Object.keys(now).forEach(k=>{if(now[k]!==seen[k]){s.mt[k]=at;ch=true;}});
   Object.keys(seen).forEach(k=>{if(!(k in now)){s.mt[k]=at;ch=true;}});
+  // edit times older than 120 days decide no conflict any more: drop them so state.mt does not grow forever
+  const old=new Date(d.getTime()-120*864e5).toISOString();
+  Object.keys(s.mt).forEach(k=>{if(String(s.mt[k])<old)delete s.mt[k];});
   seen=now;
-  if(ch&&LD.saveLocal)LD.saveLocal();
+  const im=impOf0(s);if(im!==seenImp){seenImp=im;ch=true;}
+  return ch;
 }
-function setState(s){LD.setState(s);seen=entries(LD.state);}
+function stamp(){const ch=stampOnly();if(ch&&LD.saveLocal)LD.saveLocal();return ch;}
+function resee(){seen=entries(LD.state);seenImp=impOf0(LD.state);}
+function setState(s){LD.setState(s);resee();}
 /* a restored backup or spare copy replaces everything on purpose */
 function markImport(s){
   if(!isObj(s))return s;
@@ -84,6 +116,14 @@ function canon(v){
   return JSON.stringify(v,function(k,x){if(isObj(x)){const o={};Object.keys(x).sort().forEach(kk=>{o[kk]=x[kk];});return o;}return x;});
 }
 const same=(a,b)=>canon(a)===canon(b);
+/* the field that identifies the items of a list: 'id', else 'date' (test results), else 'from' (plan phases);
+   date/from only if every item of all three versions has it and it is unique within each version */
+function listKey(l,r,b){
+  if(!l.length&&!r.length)return null;
+  if([l,r].every(a=>a.every(x=>isObj(x)&&x.id!=null)))return 'id'; // as before: the base may be anything
+  const all=[l,r,Array.isArray(b)?b:[]];
+  return ['date','from'].find(f=>all.every(a=>{const s=new Set();return a.every(x=>{if(!isObj(x)||x[f]==null||s.has(String(x[f])))return false;s.add(String(x[f]));return true;});}))||null;
+}
 /* b = base, r = cloud, l = this device. ctx: {tomb, win(entryKey) → 'l'|'r', lost:{l,r}} */
 function merge3(b,r,l,d,ek,ctx){
   if(same(l,r))return l;
@@ -95,20 +135,22 @@ function merge3(b,r,l,d,ek,ctx){
     keys.forEach(k=>{
       if(d===0&&k==='tomb'){o.tomb=Object.assign({},isObj(r.tomb)?r.tomb:{},isObj(l.tomb)?l.tomb:{});return;}
       if(d===0&&k==='mt'){const m=Object.assign({},isObj(r.mt)?r.mt:{});Object.keys(isObj(l.mt)?l.mt:{}).forEach(x=>{if(!m[x]||ms(l.mt[x])>ms(m[x]))m[x]=l.mt[x];});o.mt=m;return;}
+      if(d===0&&k==='planUndo'){if(l.planUndo!==undefined)o.planUndo=l.planUndo;return;} // the undo snapshot belongs to the device that made the change
       const v=merge3(bb[k],r[k],l[k],d+1,d===0?k:d===1?ek+'|'+k:ek,ctx);
       if(v!==undefined)o[k]=v;
     });
     return o;
   }
   if(Array.isArray(l)&&Array.isArray(r)){
-    const idOk=a=>a.every(x=>isObj(x)&&x.id!=null);
-    if(idOk(l)&&idOk(r)&&(l.length||r.length)){
-      // lists of items with an id (sessions, measurements): item by item
-      const map=a=>{const m=new Map();(Array.isArray(a)&&idOk(a)?a:[]).forEach(x=>m.set(String(x.id),x));return m;};
+    const kf=listKey(l,r,b);
+    if(kf){
+      // lists of items with a key: sessions and measurements by id, test results by date, plan phases by start day
+      const map=a=>{const m=new Map();(Array.isArray(a)?a:[]).forEach(x=>{if(isObj(x)&&x[kf]!=null)m.set(String(x[kf]),x);});return m;};
       const bm=map(b),rm=map(r),out=[],done=new Set();
-      const one=(id,lx,rx)=>{done.add(id);if(ctx.tomb[id])return;const v=merge3(bm.get(id),rx,lx,d+1,d===1?ek+'|'+id:ek,ctx);if(v!==undefined)out.push(v);};
-      l.forEach(x=>one(String(x.id),x,rm.get(String(x.id))));
-      r.forEach(x=>{const id=String(x.id);if(!done.has(id))one(id,undefined,x);});
+      const one=(id,lx,rx)=>{done.add(id);if(kf==='id'&&ctx.tomb[id])return;const v=merge3(bm.get(id),rx,lx,d+1,d===1?ek+'|'+id:ek,ctx);if(v!==undefined)out.push(v);};
+      l.forEach(x=>one(String(x[kf]),x,rm.get(String(x[kf]))));
+      r.forEach(x=>{const id=String(x[kf]);if(!done.has(id))one(id,undefined,x);});
+      if(kf!=='id')out.sort((x,y)=>String(x[kf])<String(y[kf])?-1:String(x[kf])>String(y[kf])?1:0);
       return out;
     }
     if(l.length===r.length&&(!Array.isArray(b)||b.length===l.length)){
@@ -140,17 +182,18 @@ function resolve(baseS,remote,localS,localAt){
     return {state:R,adopt:true,spares:[[L,'This device’s data before it took over the backup restored on your other device']],msg:'Backup from your other device loaded'};
   if(lImp)
     return {state:L,spares:[[R,'Cloud copy before the backup restored here replaced it']],msg:'Restored backup sent to your other devices'};
-  if(!isObj(baseS)){
-    // no base (first sync after an update of the app): the newer copy wins as a whole
-    if(ms(localAt)>ms(remote.updated_at))return {state:L,spares:[[R,'Cloud copy from your other device, replaced by the newer data on this device']],msg:'This device had the newer data'};
-    return {state:R,adopt:true,spares:[[L,'This device’s data, replaced by the newer copy from your other device']],msg:'Newer data from your other device loaded'};
-  }
-  const m=merge(baseS,R,L,{local:localAt,remote:remote.updated_at});
+  // No base (e.g. it did not fit into storage): nothing is replaced as a whole. Both sides are merged as if
+  // everything were new, so nothing is deleted; where both have a different value, the newer edit wins.
+  const nb=!isObj(baseS);
+  const m=merge(nb?undefined:baseS,R,L,{local:localAt,remote:remote.updated_at});
   const sp=[];
   if(m.lost.r)sp.push([R,'Cloud copy: where both devices changed the same thing, the newer edit from this device won']);
-  sp.push([L,m.lost.l?'Where both devices changed the same thing, the newer edit from your other device won':'Before merging with your other device']);
+  // a spare copy of this device only if something of it is not in the result (keeps the two slots for real losses)
+  if(m.lost.l||nb||missing(L,m.state))sp.push([L,m.lost.l?'Where both devices changed the same thing, the newer edit from your other device won':'Before merging with your other device']);
   return {state:m.state,spares:sp,msg:'Changes from your other device merged'};
 }
+/* true if an entry of a is not in b at all (a day, a session, a setting ...) */
+function missing(a,b){const x=entries(a),y=entries(b);return Object.keys(x).some(k=>!(k in y));}
 
 /* ---------- cloud access ---------- */
 function setStatus(s,msg){status=s;lastMsg=msg||'';const el=document.getElementById('syncstat');if(el)el.innerHTML=statusHtml();}
@@ -189,82 +232,133 @@ async function writeRemote(state,expect,plain){
 }
 /* send this device's state; false = the cloud changed meanwhile */
 let failedAt=null;
-async function pushNow(expect){
+/* how much a state holds: days, weights, sessions, test results (for the shrink check) */
+function size(s){
+  if(!isObj(s))return 0;
+  const n=o=>isObj(o)?Object.keys(o).length:0;
+  let b=0;if(isObj(s.bench))Object.keys(s.bench).forEach(k=>{if(Array.isArray(s.bench[k]))b+=s.bench[k].length;});
+  return n(s.days)+n(s.weights)+(Array.isArray(s.sessions)?s.sessions.length:0)+b;
+}
+/* a save that would drop most of the cloud copy (unless it is a deliberate reset/restore, which has its own mark) */
+function shrinks(snap,than){
+  if(!isObj(than)||impOf(snap)!==impOf(than))return null;
+  const a=size(than),b=size(snap);
+  return a>=5&&b<a/2?{from:a,to:b}:null;
+}
+async function pushNow(expect,cmp){
   const snap=clone(LD.state),mySeq=seq;
+  const sh=shrinks(snap,cmp!==undefined?cmp:base);
+  if(sh&&!(shrink&&shrink.ok)){shrink=Object.assign(sh,{expect:expect});throw {ask:true};}
+  shrink=null;
   const plain=expect!=null&&failedAt===expect;
   const at=await writeRemote(snap,expect,plain);
   if(at==null){failedAt=expect;return false;}
   failedAt=null;
-  setBase(snap);
-  meta.remoteAt=at;meta.dirty=seq!==mySeq;meta.lastOk=new Date().toISOString();saveMeta();
+  meta.remoteAt=at;setBase(snap,at);
+  meta.dirty=seq!==mySeq;meta.lastOk=new Date().toISOString();meta.uid=user.id;saveMeta();
   if(meta.dirty)again=true; // edited while the upload ran
   return true;
 }
 function adopt(r){
-  setState(clone(r.state));setBase(r.state);
-  meta.dirty=false;meta.remoteAt=r.updated_at;meta.lastOk=new Date().toISOString();saveMeta();
+  setState(clone(r.state));meta.remoteAt=r.updated_at;setBase(r.state,r.updated_at);
+  meta.dirty=false;meta.lastOk=new Date().toISOString();meta.uid=user.id;saveMeta();
 }
+const spare=(s,why)=>{if(!keepSpare(clone(s),why))throw new Error(FULL);};
 /* One sync round: pull if the cloud is newer, push if we have local changes. */
 async function syncOnce(){
   if(!sb||!user)return;
   if(busy){again=true;return;}
   if(!navigator.onLine){setStatus('offline');return;}
+  if(choice||(shrink&&!shrink.ok)){setStatus('choose');return;} // waiting for an answer in Settings → Sync
   busy=true;setStatus('busy');
   try{
     let ok=false;
     for(let i=0;i<5&&!ok;i++){
       const remote=await fetchRemote();
-      if(!remote){ok=await pushNow(null);continue;} // first device: this becomes the cloud copy
+      if(LD.flush)LD.flush(); // typing of the last moment counts as a change of this device before anything is decided
+      refresh(); // another window may have synced while we waited
+      if(!remote){ok=await pushNow(null,null);continue;} // first device: this becomes the cloud copy
       if(!meta.remoteAt){
         // First sync on this device. A backup restored here before signing in: ask which data to keep.
         if(meta.dirty&&impOf(LD.state)&&impOf(LD.state)!==impOf(remote.state)){
           choice=remote;setStatus('choose');LD.toast('Choose which data to keep: Settings → Sync');LD.render();return;
         }
         // Otherwise the cloud wins; anything typed here before signing in is kept as a spare copy.
-        if(meta.dirty)keepSpare(clone(LD.state),'This device had its own data before you signed in');
+        if(meta.dirty)spare(LD.state,'This device had its own data before you signed in');
         adopt(remote);ok=true;continue;
       }
       if(remote.updated_at!==meta.remoteAt){
-        if(!meta.dirty){adopt(remote);ok=true;continue;}
+        const ri=impOf(remote.state);
+        if(!meta.dirty){
+          // a backup restored (or a reset) on another device replaces everything here: keep this device's copy first
+          if(ri&&ri!==impOf(LD.state))spare(LD.state,'This device’s data before it took over the backup restored on your other device');
+          adopt(remote);ok=true;continue;
+        }
         const res=resolve(base,remote,clone(LD.state),meta.localAt);
-        res.spares.forEach(x=>keepSpare(clone(x[0]),x[1]));
+        res.spares.forEach(x=>spare(x[0],x[1]));
         if(res.adopt){adopt(remote);LD.toast(res.msg);ok=true;continue;}
         // from here on the merged state contains the cloud copy: it is the new base
-        setBase(remote.state);setState(clone(res.state));meta.remoteAt=remote.updated_at;saveMeta();
-        ok=await pushNow(remote.updated_at);
+        meta.remoteAt=remote.updated_at;setBase(remote.state,remote.updated_at);setState(clone(res.state));saveMeta();
+        ok=await pushNow(remote.updated_at,remote.state);
         if(ok)LD.toast(res.msg);
         continue;
       }
       if(meta.dirty){ok=await pushNow(meta.remoteAt);continue;}
-      meta.lastOk=new Date().toISOString();saveMeta();ok=true;
+      meta.lastOk=new Date().toISOString();meta.uid=user.id;saveMeta();ok=true;
     }
     if(!ok)throw new Error('Your other device keeps saving. Try again in a moment.');
-    setStatus('ok');
+    retryN=0;setStatus('ok');
+    LD.hooks.synced&&LD.hooks.synced.forEach(f=>{try{f();}catch(e){}});
   }catch(e){
+    if(e&&e.ask){setStatus('choose');LD.toast('Much less data than in the cloud: Settings → Sync');LD.render();return;}
     setStatus(navigator.onLine?'err':'offline',(e&&e.message)||String(e));
+    // a server or network error: try again after 10 s, 30 s, 2 min (not when storage is full)
+    if(navigator.onLine&&!(e&&e.message===FULL)&&retryN<3){clearTimeout(retryT);retryT=setTimeout(syncOnce,[10,30,120][retryN++]*1000);}
   }finally{
     busy=false;
     if(again){again=false;setTimeout(syncOnce,300);}
   }
 }
 function schedulePush(){
-  stamp();seq++;
-  meta.dirty=true;meta.localAt=new Date().toISOString();saveMeta();
-  if(!user)return;
+  refresh();
+  const ch=stamp()||pendDirty;pendDirty=false;
+  // a save without any change (e.g. switching apps) sends nothing and does not count as an edit
+  if(ch){seq++;meta.dirty=true;meta.localAt=new Date().toISOString();saveMeta();}
+  if(!user||!meta.dirty)return;
   clearTimeout(pushT);pushT=setTimeout(syncOnce,2500);
 }
 /* the answer to "which data to keep?" after signing in with a restored backup on this device */
 function choose(keep){
-  const r=choice;if(!r)return Promise.resolve();
+  const r=choice;
+  if(!r&&shrink){
+    // the answer to "much less data than in the cloud": send it anyway, or take the cloud copy
+    if(keep==='local'){shrink.ok=true;return syncOnce();}
+    shrink=null;
+    return fetchRemote().then(rm=>{if(rm){spare(LD.state,'This device’s data before you loaded the cloud copy (it had much less in it)');adopt(rm);}LD.render();}).catch(e=>{setStatus('err',(e&&e.message)||String(e));});
+  }
+  if(!r)return Promise.resolve();
   choice=null;
   if(keep==='local'){
-    keepSpare(clone(r.state),'Cloud copy before you chose the backup on this device');
-    base=null;del(BASE);meta.remoteAt=r.updated_at;meta.dirty=true;saveMeta();
+    if(!keepSpare(clone(r.state),'Cloud copy before you chose the backup on this device')){choice=r;LD.toast(FULL);return Promise.resolve();}
+    base=null;del(BASE);meta.baseAt=null;meta.remoteAt=r.updated_at;meta.dirty=true;saveMeta();
   }else{
-    keepSpare(clone(LD.state),'The backup on this device before you chose the cloud data');
+    if(!keepSpare(clone(LD.state),'The backup on this device before you chose the cloud data')){choice=r;LD.toast(FULL);return Promise.resolve();}
     adopt(r);
   }
   return syncOnce();
+}
+/* Two windows of the app on one device (browser tab + installed app): app.js calls this when the other window
+   saved since this one last read or wrote. anc = what this window last read/wrote, other = what is stored now,
+   LD.state = this window. Returns the merged state; nothing of either window is lost. */
+function mergeWindows(anc,other,mine){
+  if(stampOnly())pendDirty=true; // this window's own edits get their edit times first
+  const ai=impOf(anc),oi=impOf(other),mi=impOf(mine);
+  let out;
+  if(oi&&oi!==ai&&mi===ai){keepSpare(clone(mine),'This window’s data before it took over the backup restored in your other window');out=other;}
+  else if(mi&&mi!==ai)out=mine; // a restore in this window replaces everything
+  else out=merge(isObj(anc)?anc:undefined,other,mine,{local:new Date().toISOString(),remote:0}).state;
+  seen=entries(out);seenImp=impOf0(out);
+  return out;
 }
 
 /* ---------- auth (e-mail + password, once per device; the session then stays) ---------- */
@@ -297,10 +391,9 @@ function html(){
     if(choice){
       const im=(LD.state.imp&&LD.state.imp.at)||'';
       h+='<div class="acc" style="margin-top:10px"><b>Which data should all devices use?</b><p class="muted sm">On this device you restored a backup'+(im?' on '+LD.esc(LD.fmtS(im.slice(0,10))):'')+' before signing in. The cloud has other data. The one you do not choose is kept here as a spare copy.</p><div class="btns"><button class="btn" data-a="syncKeepLocal">Keep this device’s backup</button><button class="btn ghost" data-a="syncKeepCloud">Use the cloud data</button></div></div>';
+    }else if(shrink&&!shrink.ok){
+      h+='<div class="acc" style="margin-top:10px" role="alert"><b>This device has much less data than the cloud</b><p class="muted sm">The cloud copy has '+shrink.from+' entries (days, weights, sessions, tests), this device only '+shrink.to+'. Nothing was sent. If you did not delete that much on purpose, load the cloud data; this device’s data is kept as a spare copy.</p><div class="btns"><button class="btn" data-a="syncKeepCloud">Load the cloud data</button><button class="btn ghost" data-a="syncKeepLocal">Send this device’s data anyway</button></div></div>';
     }else h+='<div class="btns"><button class="btn" data-a="syncNow">Sync now</button><button class="btn ghost" data-a="syncOut">Sign out</button></div>';
-    spares().forEach((sp,i)=>{
-      h+='<div class="acc" style="margin-top:10px"><b>Spare copy from '+LD.esc(LD.fmtS(String(sp.at||'').slice(0,10)))+'</b><p class="muted sm">'+LD.esc(sp.why||'')+'. Restore it only if something is missing.</p><div class="btns"><button class="btn ghost" data-a="spareUse" data-i="'+i+'">Restore spare copy</button><button class="btn ghost" data-a="spareDrop" data-i="'+i+'">Delete spare copy</button></div></div>';
-    });
     return h+'</section>';
   }
   return h+'<p class="muted">Sign in to keep iPhone and PC in step. You only do this once per device. The very first time, tap <b>Create account</b>; on every other device, <b>Sign in</b>.</p>'
@@ -318,12 +411,27 @@ async function doAuth(kind){
     if(kind==='up'&&!r.data.session){authErr='Account created, but Supabase wants an e-mail confirmation. Turn off “Confirm email” (README step 2) or click the link in the e-mail, then tap Sign in.';LD.render();}
   }catch(e){authErr=authMsg(e);LD.render();}
 }
+/* spare copies: shown in Settings → Backup, signed in or not */
+function sparesHtml(){
+  return spares().map((sp,i)=>'<div class="acc" style="margin-top:10px"><b>Spare copy from '+LD.esc(LD.fmtS(String(sp.at||'').slice(0,10)))+' '+LD.esc(String(sp.at||'').slice(11,16))+'</b><p class="muted sm">'+LD.esc(sp.why||'')+'. '+LD.esc(summary(sp.state))+'. Restore it only if something is missing.</p><div class="btns"><button class="btn ghost" data-a="spareUse" data-i="'+i+'">Restore spare copy</button><button class="btn ghost" data-a="spareDrop" data-i="'+i+'">Delete spare copy</button></div></div>').join('');
+}
+/* "12 sessions, 40 days, 9 weights" */
+function summary(s){
+  if(!isObj(s))return 'empty';
+  const n=o=>isObj(o)?Object.keys(o).length:0,ss=Array.isArray(s.sessions)?s.sessions.length:0;
+  return ss+' session'+(ss===1?'':'s')+', '+n(s.days)+' day'+(n(s.days)===1?'':'s')+', '+n(s.weights)+' weight'+(n(s.weights)===1?'':'s');
+}
+/* Today: signed out (e.g. the session expired) while sync was in use on this device */
+function signedOutHint(){
+  if(!configured||!sb||user||!authKnown||!meta.uid)return '';
+  return '<p class="os-note" role="status">Not signed in · changes stay on this device until you sign in again (Settings → Sync).</p>';
+}
 const spareIdx=t=>{const i=+((t&&t.dataset&&t.dataset.i)||0);return isNaN(i)?0:i;};
 function spareUse(t){
   const list=spares(),i=spareIdx(t),sp=list[i];if(!sp)return;
   const cur=clone(LD.state);
-  list.splice(i,1);wr(SPARE,list);
-  keepSpare(cur,'This was on screen before you restored the spare copy');
+  list.splice(i,1);
+  if(!wr(SPARE,list)||!keepSpare(cur,'This was on screen before you restored the spare copy')){wr(SPARE,spares().length?spares():[sp]);LD.toast(FULL);LD.render();return;}
   setState(clone(sp.state));markImport(LD.state);LD.save();LD.toast('Spare copy restored');
 }
 function spareDrop(t){const list=spares();list.splice(spareIdx(t),1);if(list.length)wr(SPARE,list);else del(SPARE);LD.render();}
@@ -340,28 +448,45 @@ Object.assign(LD.ACT,{
 
 /* ---------- wiring ---------- */
 // An existing device updated to this version: if nothing is waiting to be sent, its data is the last cloud copy.
-if(!base&&meta.remoteAt&&!meta.dirty)setBase(LD.state);
+if(!base&&meta.remoteAt&&!meta.dirty){setBase(LD.state,meta.remoteAt);saveMeta();}
 window.LDSync={
   active:()=>!!user&&status!=='err',
   html:html,
+  sparesHtml:sparesHtml,
+  signedOutHint:signedOutHint,
+  summary:summary,
   client:()=>sb,
   user:()=>user,
   syncOnce:syncOnce,
   choose:choose,
   markImport:markImport,
+  keepSpare:keepSpare,
+  mergeWindows:mergeWindows,
   merge:merge,
   resolve:resolve,
   spares:spares
 };
 LD.hooks.save.push(schedulePush);
+/* the other window replaced the state (app.js took it over): its entries are not edits of this window */
+if(LD.hooks.reload)LD.hooks.reload.push(()=>{resee();refresh();});
+window.addEventListener('storage',e=>{if(e.key===META||e.key===BASE)refresh();});
 
 if(configured&&window.supabase&&window.supabase.createClient){
   sb=window.supabase.createClient(C.supabaseUrl,C.supabaseAnonKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
   sb.auth.onAuthStateChange((ev,session)=>{
     const was=user&&user.id;
+    authKnown=true;
     user=session?session.user:null;
-    if(!user){setStatus('off');choice=null;if(was){meta.remoteAt=null;saveMeta();base=null;del(BASE);}LD.render();return;}
+    // signed out or the session expired: keep the base and the cloud position, so after signing in again the
+    // changes made meanwhile are merged (not replaced by the cloud copy)
+    if(!user){clearTimeout(retryT);setStatus('off');choice=null;LD.render();return;}
     authErr='';
+    refresh();
+    if(meta.uid&&meta.uid!==user.id){
+      // another account: its cloud copy has nothing to do with the base of the old one; the old data stays as a spare copy
+      keepSpare(clone(LD.state),'Data of the account that was signed in before');
+      meta.remoteAt=null;meta.baseAt=null;meta.uid=user.id;saveMeta();base=null;del(BASE);
+    }
     if(was!==user.id){
       if(ev==='SIGNED_IN'&&!was)LD.toast('Signed in');
       // Run outside the auth callback (Supabase recommends not awaiting inside it).
@@ -370,7 +495,7 @@ if(configured&&window.supabase&&window.supabase.createClient){
   });
   document.addEventListener('visibilitychange',()=>{
     if(document.visibilityState==='visible')syncOnce().then(()=>{if(window.LDGarmin)window.LDGarmin.refresh();});
-    else if(meta.dirty&&user){clearTimeout(pushT);syncOnce();}
+    else{refresh();if(meta.dirty&&user){clearTimeout(pushT);syncOnce();}}
   });
   document.addEventListener('keydown',e=>{
     if(e.key==='Enter'&&e.target&&(e.target.id==='sync-pw'||e.target.id==='sync-mail')){e.preventDefault();doAuth('in');}

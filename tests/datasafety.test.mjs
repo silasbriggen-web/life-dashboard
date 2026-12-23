@@ -1,0 +1,314 @@
+/* Data safety (Audit 3 + Audit 2, 23 Dec 2026): the failure cases of the simulations, rebuilt with the REAL app scripts
+   (js/app.js, js/sync.js, js/os.js ...) in separate windows. Windows of one device share localStorage, devices share a
+   mocked Supabase table. Fake DOM, fake clock, no network, synthetic data only. Run: node tests/datasafety.test.mjs */
+import { readFileSync } from 'fs';
+import vm from 'vm';
+
+// DS_JS=<folder> runs the same tests against other versions of the scripts (to check that they catch the old bugs)
+const JS = f => readFileSync(process.env.DS_JS ? process.env.DS_JS + '/' + f + '.js' : new URL('../js/' + f + '.js', import.meta.url), 'utf8');
+const SCRIPTS = ['plan', 'ampel', 'watch', 'review', 'lift', 'app', 'sync', 'os'].map(f => [f, JS(f)]);
+const clone = o => JSON.parse(JSON.stringify(o));
+const KEY = 'silas.life.v1';
+
+/* ---------- clock: Tue 22 Dec 2026, 10:00 local, moves only when a test says so ---------- */
+const RD = Date;
+const clock = { now: new RD(2026, 11, 22, 10, 0).getTime() };
+const step = (s = 60) => { clock.now += s * 1000; };
+class FakeDate extends RD { constructor(...a) { if (a.length) super(...a); else super(clock.now); } static now() { return clock.now; } }
+
+/* ---------- mocked Supabase (same behaviour as in sync.test.mjs) ---------- */
+let server;
+function resetServer() { server = { row: null, tick: Date.parse('2026-12-22T07:00:00Z'), writes: 0, rows: {} }; }
+function write(state) {
+  server.tick += 1000; server.writes++;
+  server.row = { state: clone(state), updated_at: new RD(server.tick).toISOString().replace('Z', '123+00:00') };
+  return server.row.updated_at;
+}
+const cloud = () => server.row && server.row.state;
+function mockClient(dev) {
+  const cbs = [];
+  dev.auth = { fire: (ev, uid) => cbs.forEach(cb => cb(ev, uid ? { user: { id: uid, email: 'x@y.z' } } : null)) };
+  const rowOf = () => server.row; // one user table is enough; another account uses server.rows
+  return {
+    auth: { onAuthStateChange(cb) { cbs.push(cb); }, signOut: async () => cbs.forEach(cb => cb('SIGNED_OUT', null)) },
+    from() {
+      return {
+        select() { const q = { eq() { return q; }, async maybeSingle() { const r = rowOf(); return { data: r ? clone(r) : null, error: null }; } }; return q; },
+        insert(v) { return { select() { return { async single() {
+          if (server.row) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+          return { data: { updated_at: write(v.state) }, error: null };
+        } }; } }; },
+        update(v) {
+          const f = {};
+          const b = { eq(c, val) { f[c] = val; return b; }, async select() {
+            if (!server.row || f.updated_at !== server.row.updated_at) return { data: [], error: null };
+            return { data: [{ updated_at: write(v.state) }], error: null };
+          } };
+          return b;
+        },
+        upsert(v) { return { select() { return { async single() { return { data: { updated_at: write(v.state) }, error: null }; } }; } }; }
+      };
+    }
+  };
+}
+
+/* ---------- fake DOM ---------- */
+function mk() {
+  return { innerHTML: '', textContent: '', value: '', checked: false, className: '', style: {}, dataset: {}, children: [], files: null,
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    addEventListener() {}, removeEventListener() {}, setAttribute() {}, getAttribute() { return null; }, removeAttribute() {}, appendChild() {}, remove() {},
+    querySelector: () => null, querySelectorAll: () => [], closest: () => null, focus() {}, blur() {}, click() {}, scrollIntoView() {} };
+}
+
+/* ---------- a device = shared localStorage (with an optional size limit); a window = the app scripts in their own context ---------- */
+function device(name, stored) {
+  const store = new Map(Object.entries(stored || {}));
+  const dev = { name, store, windows: [], limit: Infinity, queue: [] };
+  dev.used = () => { let n = 0; store.forEach((v, k) => { n += k.length + v.length; }); return n; };
+  dev.get = k => (store.has(k) ? store.get(k) : null);
+  dev.state = () => JSON.parse(store.get(KEY));
+  return dev;
+}
+function openWindow(dev, opt = {}) {
+  const els = {}, docL = {}, winL = {};
+  const el = id => els[id] || (els[id] = mk());
+  const on = (L, t, f) => { (L[t] = L[t] || []).push(f); };
+  const w = { dev, els, el, toasts: [] };
+  const ls = {
+    getItem: k => dev.get(k),
+    setItem: (k, v) => {
+      v = String(v);
+      const before = dev.store.has(k) ? dev.store.get(k).length + k.length : 0;
+      if (dev.used() - before + k.length + v.length > dev.limit) { const e = new Error('quota'); e.name = 'QuotaExceededError'; throw e; }
+      const old = dev.get(k); dev.store.set(k, v);
+      dev.windows.forEach(o => { if (o !== w && o.open) dev.queue.push([o, { key: k, oldValue: old, newValue: v }]); }); // like a browser: to the OTHER windows, later
+    },
+    removeItem: k => { dev.store.delete(k); dev.windows.forEach(o => { if (o !== w && o.open) dev.queue.push([o, { key: k, newValue: null }]); }); }
+  };
+  const document = {
+    visibilityState: 'visible', activeElement: null, title: '',
+    getElementById: id => el(id), querySelector: s => (s[0] === '#' ? el(s.slice(1)) : null), querySelectorAll: () => [],
+    addEventListener: (t, f) => on(docL, t, f), removeEventListener() {}, createElement: () => mk(), body: mk(), head: mk(), documentElement: mk()
+  };
+  const ctx = {
+    console, Date: FakeDate, Math, JSON, Promise, Map, Set, Error, String, Number, Object, Array, RegExp, isNaN, parseFloat, parseInt,
+    setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, requestAnimationFrame: () => 1,
+    localStorage: ls, document, navigator: { onLine: true, userAgent: 'node' }, location: { hostname: 'x', protocol: 'file:', search: '', hash: '', href: 'file:///x' },
+    innerWidth: 400, scrollY: 0, scrollTo() {}, matchMedia: () => ({ matches: false, addEventListener() {}, addListener() {} }),
+    addEventListener: (t, f) => on(winL, t, f), removeEventListener() {}, fetch: () => Promise.reject(new Error('offline')),
+    LD_CONFIG: opt.cloud === false ? {} : { supabaseUrl: 'https://x.supabase.co', supabaseAnonKey: 'anon' },
+    supabase: { createClient: () => mockClient(w) }
+  };
+  ctx.window = ctx; ctx.self = ctx;
+  vm.createContext(ctx);
+  for (const [f, src] of SCRIPTS) vm.runInContext(src, ctx, { filename: f + '.js' });
+  w.ctx = ctx; w.LD = ctx.LD; w.S = ctx.LDSync; w.open = true;
+  const realToast = w.LD.toast; w.LD.toast = (m, a) => { w.toasts.push(m); try { realToast(m, a); } catch (e) {} };
+  w.fireDoc = (t, e) => (docL[t] || []).forEach(f => f(Object.assign({ preventDefault() {} }, e || {})));
+  w.fireWin = (t, e) => (winL[t] || []).forEach(f => f(e || {}));
+  w.hide = () => { document.visibilityState = 'hidden'; w.fireDoc('visibilitychange'); };
+  w.show = () => { document.visibilityState = 'visible'; w.fireDoc('visibilitychange'); };
+  w.close = () => { w.hide(); w.fireWin('pagehide'); w.open = false; };
+  w.signIn = (uid = 'u1') => w.auth.fire('SIGNED_IN', uid);
+  w.sync = () => w.S.syncOnce();
+  w.act = (a, ds) => w.LD.ACT[a]({ dataset: ds || {} });
+  w.view = () => el('view').innerHTML;
+  w.text = () => w.view().replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  w.input = (target) => w.fireDoc('input', { target });
+  w.change = (target) => w.fireDoc('change', { target });
+  w.click = (target) => w.fireDoc('click', { target });
+  dev.windows.push(w);
+  return w;
+}
+/* deliver the storage events the browser queued for the other windows */
+function deliver(dev) { const q = dev.queue; dev.queue = []; q.forEach(([o, e]) => { if (o.open) o.fireWin('storage', e); }); }
+
+/* ---------- synthetic data ---------- */
+const T0 = '2026-12-22';
+function seed() {
+  const days = {}, sessions = [], weights = {};
+  for (let i = 1; i <= 8; i++) {
+    const d = '2026-12-' + String(i + 10).padStart(2, '0');
+    days[d] = { note: 'day ' + i };
+    weights[d] = 80 + i / 10;
+    sessions.push({ id: 'x' + i, date: d, type: 'A', sets: { sq: [{ kg: 60, reps: 8 }] }, note: '' });
+  }
+  return { v: 1, settings: { theme: 'auto', fresh: '2026-11-09' }, days, weights, measures: [], bench: {}, sessions, targets: {}, weeks: {}, wreviews: {}, gsrc: {}, gdel: {}, tomb: {} };
+}
+const ids = s => s.sessions.map(x => x.id).sort().join(',');
+const hasSess = (s, id) => s.sessions.some(x => x.id === id);
+/* a signed-in device whose state matches the cloud */
+async function ready(name, init) {
+  const dev = device(name, init ? { [KEY]: JSON.stringify(init) } : {});
+  const w = openWindow(dev); w.signIn(); await w.sync();
+  return [dev, w];
+}
+function cardio(w, id, note) { w.LD.state.sessions.push({ id, date: T0, type: 'cardio', kind: 'Run', min: 30, note: note || '' }); w.LD.save(); }
+
+let pass = 0, fail = 0;
+async function test(name, fn) {
+  resetServer(); clock.now = new RD(2026, 11, 22, 10, 0).getTime();
+  try { await fn(); pass++; console.log('ok   ' + name); }
+  catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); }
+}
+function ok(c, msg) { if (!c) throw new Error(msg || 'expected true'); }
+function eq(a, b, msg) { const x = JSON.stringify(a), y = JSON.stringify(b); if (x !== y) throw new Error((msg ? msg + ': ' : '') + 'expected ' + y + ', got ' + x); }
+
+/* ================= Audit 3, high 1: two windows on one device ================= */
+await test('A3-H1 Sim 3: an old window closing does not write its old state back (storage event delivered)', async () => {
+  const [dev, W1] = await ready('laptop', seed());
+  const W2 = openWindow(dev); W2.signIn(); await W2.sync();
+  step(); cardio(W2, 'new1'); await W2.sync();
+  ok(hasSess(cloud(), 'new1'), 'cloud has the new session');
+  deliver(dev);
+  ok(hasSess(W1.LD.state, 'new1'), 'the old window took the new state over');
+  const w0 = server.writes;
+  W1.close(); deliver(dev); await W1.sync();
+  const W3 = openWindow(dev); W3.signIn(); await W3.sync();
+  ok(hasSess(cloud(), 'new1') && hasSess(W3.LD.state, 'new1'), 'cloud and reopened app keep it: ' + ids(cloud()));
+  eq(server.writes, w0, 'closing an unchanged window sends nothing');
+});
+await test('A3-H1 Sim 3: the storage event never arrives, the old window closes offline: nothing is lost', async () => {
+  const [dev, W1] = await ready('laptop', seed());
+  const W2 = openWindow(dev); W2.signIn(); await W2.sync();
+  step(); cardio(W2, 'new1'); await W2.sync();
+  dev.queue = []; // the old window never hears about it
+  W1.ctx.navigator.onLine = false; W1.close();
+  ok(hasSess(dev.state(), 'new1'), 'storage still has the new session');
+  const W3 = openWindow(dev); W3.signIn(); await W3.sync();
+  ok(hasSess(cloud(), 'new1') && cloud().sessions.length === 9, 'cloud: ' + ids(cloud()));
+});
+await test('A3-H1 Sim 3b: both windows change something, the old one without the event: both changes stay', async () => {
+  const [dev, W1] = await ready('laptop', seed());
+  const W2 = openWindow(dev); W2.signIn(); await W2.sync();
+  W1.ctx.navigator.onLine = false; W2.ctx.navigator.onLine = false;
+  step(); cardio(W2, 'fromW2');
+  dev.queue = [];
+  step(); W1.LD.state.days[T0] = { note: 'from W1' }; W1.LD.save();
+  const st = dev.state();
+  ok(hasSess(st, 'fromW2') && st.days[T0] && st.days[T0].note === 'from W1', 'storage has both: ' + ids(st));
+  W1.ctx.navigator.onLine = true; await W1.sync();
+  ok(hasSess(cloud(), 'fromW2') && cloud().days[T0].note === 'from W1', 'cloud has both');
+});
+
+/* ================= Audit 3, high 2: unreadable or missing local state ================= */
+for (const [label, spoil] of [['truncated', d => d.store.set(KEY, d.get(KEY).slice(0, 40))], ['deleted', d => d.store.delete(KEY)]]) {
+  await test('A3-H2 Sim 4: local state ' + label + ', app starts and goes to the background: the cloud is not emptied', async () => {
+    const [dev, W1] = await ready('phone', seed());
+    W1.close();
+    const raw = dev.get(KEY);
+    spoil(dev);
+    const W = openWindow(dev);
+    W.hide(); W.signIn(); await W.sync(); W.show(); await W.sync();
+    eq(cloud().sessions.length, 8, 'cloud keeps its 8 sessions');
+    eq(W.LD.state.sessions.length, 8, 'the device gets them back');
+    const B = openWindow(device('other')); B.signIn(); await B.sync();
+    eq(B.LD.state.sessions.length, 8, 'the second device keeps them too');
+    eq(W.LD.loaded, label === 'deleted' ? 'missing' : 'broken');
+    if (label === 'truncated') eq(dev.get(KEY + '.broken'), raw.slice(0, 40), 'the unreadable text is kept');
+  });
+}
+
+/* ================= Audit 3, high 3: session expired ================= */
+await test('A3-H3 Sim 8: signed out (expired), a session logged, signed in again: it is kept and sent', async () => {
+  const [, W] = await ready('phone', seed());
+  W.auth.fire('SIGNED_OUT', null);
+  W.LD.ui.tab = 'today'; W.LD.render();
+  ok(/Not signed in · changes stay on this device/.test(W.text()), 'Today says so');
+  step(); cardio(W, 'offline1');
+  W.signIn(); await W.sync();
+  ok(hasSess(W.LD.state, 'offline1'), 'still on the device');
+  ok(hasSess(cloud(), 'offline1'), 'and in the cloud');
+  ok(!/Not signed in/.test((W.LD.render(), W.text())), 'hint gone after signing in');
+});
+await test('A3-H3 another account signs in: no merge with the old base, this device’s data becomes a spare copy', async () => {
+  const [, W] = await ready('phone', seed());
+  W.auth.fire('SIGNED_OUT', null);
+  const old = server.row; resetServer(); write({ v: 1, settings: {}, days: {}, weights: {}, sessions: [{ id: 'other', date: T0, type: 'cardio' }], tomb: {} });
+  W.signIn('u2'); await W.sync();
+  eq(ids(W.LD.state), 'other');
+  ok(W.S.spares().some(s => s.state.sessions.length === 8), 'old data kept as a spare copy');
+  ok(old, 'setup');
+});
+
+/* ================= Audit 3, high 5 + medium 2: storage nearly full, empty saves ================= */
+await test('A3-H5 Sim 7: the base does not fit; B goes to the background unchanged and restarts: A’s entry stays', async () => {
+  const [devA, A] = await ready('A', seed());
+  const devB = device('B'); const B = openWindow(devB); B.signIn(); await B.sync();
+  devB.limit = devB.used() + 200; // full: a new base does not fit any more
+  step(); cardio(A, 'fromA'); await A.sync();
+  await B.sync();
+  ok(hasSess(B.LD.state, 'fromA'), 'B got it');
+  B.ctx.navigator.onLine = false; B.close();
+  const B2 = openWindow(devB); B2.signIn(); await B2.sync();
+  B2.ctx.navigator.onLine = true; await B2.sync();
+  ok(hasSess(cloud(), 'fromA'), 'cloud keeps A’s entry: ' + ids(cloud()));
+  ok(devA && hasSess(B2.LD.state, 'fromA'), 'B keeps it');
+});
+await test('A3-H5 no base and changes on both sides: merged, nothing deleted (no replacement as a whole)', async () => {
+  const [, A] = await ready('A', seed());
+  const devB = device('B'); const B = openWindow(devB); B.signIn(); await B.sync();
+  devB.store.delete(KEY + '.base'); devB.store.set(KEY + '.sync', JSON.stringify(Object.assign(JSON.parse(devB.get(KEY + '.sync')), { baseAt: null })));
+  B.close();
+  const B2 = openWindow(devB);
+  step(); cardio(A, 'fromA'); await A.sync();
+  step(); cardio(B2, 'fromB'); B2.signIn(); await B2.sync();
+  ok(hasSess(cloud(), 'fromA') && hasSess(cloud(), 'fromB'), 'cloud: ' + ids(cloud()));
+  eq(cloud().sessions.length, 10);
+});
+await test('A3-H5 a spare copy that does not fit stops the sync: nothing is replaced', async () => {
+  const [, A] = await ready('A', seed());
+  const devB = device('B'); const B = openWindow(devB); B.signIn(); await B.sync();
+  step(); A.LD.state.days['2026-12-11'].note = 'A'; A.LD.save(); await A.sync();
+  step(); B.LD.state.days['2026-12-11'].note = 'B older?'; B.LD.state.days['2026-12-11'].x = 1; B.LD.save();
+  devB.limit = devB.used() + 50;
+  await B.sync();
+  eq(B.LD.state.days['2026-12-11'].note, 'B older?', 'B’s data stays on screen');
+  ok(/full/.test(B.S.html()), 'Settings says the storage is full: ' + B.S.html().slice(0, 200));
+});
+await test('A3-M2 Sim 2: five switches to the background without typing send nothing and keep the spare copies', async () => {
+  const [, W] = await ready('phone', seed());
+  W.S.keepSpare({ v: 1, important: true }, 'important');
+  const w0 = server.writes, m0 = W.dev.get(KEY + '.sync');
+  for (let i = 0; i < 5; i++) { step(); W.hide(); await W.sync(); W.show(); await W.sync(); }
+  eq(server.writes, w0, 'uploads');
+  eq(JSON.parse(W.dev.get(KEY + '.sync')).dirty, false);
+  ok(W.S.spares()[0].why === 'important', 'spare copy still there');
+  ok(m0);
+});
+
+/* ================= Audit 3, medium 1: typing in the first moment ================= */
+await test('A3-M1 Sim 1b: a set corrected while a newer cloud copy arrives (before the 250 ms save) is kept', async () => {
+  const init = seed(); init.sessions.push({ id: 'today', date: T0, type: 'B', sets: { pu: [{ kg: 100, reps: 5 }] }, note: '' });
+  const [, A] = await ready('A', init);
+  const [, B] = await ready('B');
+  step(); A.LD.state.days['2026-12-12'].note = 'from A'; A.LD.save(); await A.sync();
+  // B: the set field is edited, the 250 ms save is still pending when the sync starts
+  step(); B.LD.state.sessions.find(x => x.id === 'today').sets.pu[0].kg = 102.5; B.LD.queueSave();
+  await B.sync();
+  eq(B.LD.state.sessions.find(x => x.id === 'today').sets.pu[0].kg, 102.5, 'B keeps the correction');
+  eq(cloud().sessions.find(x => x.id === 'today').sets.pu[0].kg, 102.5, 'and sends it');
+  eq(cloud().days['2026-12-12'].note, 'from A');
+});
+
+/* ================= shrink guard ================= */
+await test('A3-H2 a save that would empty the cloud copy waits for an answer; “load the cloud data” keeps a spare', async () => {
+  const [, W] = await ready('phone', seed());
+  step(); W.LD.state.sessions = []; W.LD.state.days = {}; W.LD.state.weights = {}; W.LD.save();
+  const w0 = server.writes; await W.sync();
+  eq(server.writes, w0, 'nothing sent');
+  eq(cloud().sessions.length, 8);
+  ok(/much less data than the cloud/.test(W.S.html()), 'asks in Settings');
+  await W.S.choose('cloud');
+  eq(W.LD.state.sessions.length, 8, 'cloud data loaded');
+  ok(W.S.spares()[0].state.sessions.length === 0, 'the emptied state is a spare copy');
+});
+await test('A3-H2 “send anyway” sends the smaller state', async () => {
+  const [, W] = await ready('phone', seed());
+  step(); W.LD.state.sessions = W.LD.state.sessions.slice(0, 1); W.LD.state.days = {}; W.LD.state.weights = {}; W.LD.save();
+  await W.sync(); await W.S.choose('local');
+  eq(cloud().sessions.length, 1);
+});
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) process.exit(1);

@@ -237,6 +237,7 @@ function today(){
   if(!run&&nxt&&dnList.length)h+='<div class="os-nowd">'+esc(dnList.join(' · '))+'</div>';
   if(!run&&miss.length)h+='<div class="os-nowms">'+missHtml+'</div>';
   h+='</section>';
+  if(window.LDSync&&window.LDSync.signedOutHint)h+=window.LDSync.signedOutHint(); /* e.g. the session expired */
   if(!ci&&new Date().getHours()<12)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
   if(new Date().getHours()<12&&!window.LDReview.hasWeightThisWeek(LD.state.weights,t)&&LD.state.settings.wDismiss!==mon)h+='<div class="os-wq"><label for="os-wq-i"><b>Weight</b><small>None logged this week. Fasted, if you can.</small></label><input class="in" id="os-wq-i" inputmode="decimal" placeholder="kg" aria-label="Weight in kg"><button class="btn" data-a="osWSave">Save</button><button class="os-link" data-a="osWSkip">Not now</button></div>';
   // three dials

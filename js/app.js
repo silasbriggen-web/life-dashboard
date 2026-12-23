@@ -112,7 +112,12 @@ const ICONS={
 };
 
 /* ================= state ================= */
-let storageOK=true;
+let storageOK=true,storageFull=false;
+/* how the saved state was found at start: 'ok', 'missing' (none) or 'broken' (unreadable; the raw text is kept
+   under KEY+'.broken'). sync.js must not treat a fresh start as "this device deleted everything". */
+let loaded='missing';
+/* the text this window last read from or wrote to storage: if storage holds something else, another window saved */
+let lastRaw=null;
 function defaults(){return{
  v:1,
  settings:{theme:'auto',footballEnd:'2026-12-07',startWeight:null,wrMin:null,wrMax:null,wDismiss:null,lastExport:null,schedOpen:true,work:{on:false,start:'08:00',end:'17:00'}},
@@ -123,13 +128,37 @@ function defaults(){return{
  tomb:{} // ids of deleted sessions, so a sync merge does not bring them back
 };}
 function load(){
-  try{localStorage.setItem(KEY+'.probe','1');localStorage.removeItem(KEY+'.probe');}catch(e){storageOK=false;return null;}
-  try{const s=localStorage.getItem(KEY);if(s)return JSON.parse(s);}catch(e){}
+  try{localStorage.setItem(KEY+'.probe','1');localStorage.removeItem(KEY+'.probe');}catch(e){if(!isQuota(e)){storageOK=false;return null;}storageFull=true;}
+  let s=null;
+  try{s=localStorage.getItem(KEY);}catch(e){}
+  if(!s)return null;
+  try{const o=JSON.parse(s);if(o&&typeof o==='object'&&!Array.isArray(o)){loaded='ok';lastRaw=s;return o;}}catch(e){}
+  // unreadable: keep the raw text (the newest one) before anything overwrites it
+  loaded='broken';
+  try{localStorage.setItem(KEY+'.broken',s);}catch(e){}
   return null;
 }
-const hooks={save:[]};
-function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){storageOK=false;}}
-function save(){saveLocal();hooks.save.forEach(f=>{try{f();}catch(e){}});}
+const isQuota=e=>!!e&&(e.name==='QuotaExceededError'||e.name==='NS_ERROR_DOM_QUOTA_REACHED'||e.code===22||e.code===1014);
+const hooks={save:[],reload:[],synced:[]};
+function saveLocal(){
+  let json=JSON.stringify(state);
+  try{
+    const cur=localStorage.getItem(KEY);
+    if(cur!=null&&cur!==lastRaw&&cur!==json&&window.LDSync&&window.LDSync.mergeWindows){
+      // another window (browser tab or installed app) saved since this one last looked: merge, never overwrite
+      let other=null,anc;
+      try{other=JSON.parse(cur);}catch(e){}
+      try{anc=lastRaw?JSON.parse(lastRaw):undefined;}catch(e){}
+      if(other&&typeof other==='object'){state=window.LDSync.mergeWindows(anc,other,state);migrate();json=JSON.stringify(state);}
+    }
+    localStorage.setItem(KEY,json);lastRaw=json;storageFull=false;
+  }catch(e){if(isQuota(e))storageFull=true;else storageOK=false;}
+}
+function save(){clearTimeout(qt);qt=null;saveLocal();hooks.save.forEach(f=>{try{f();}catch(e){}});}
+/* switching apps or closing: save only if something changed (an unchanged old window must not write its old state) */
+function saveIfChanged(){if(qt||JSON.stringify(state)!==lastRaw)save();}
+/* typing waits 250 ms before it is saved; sync.js calls this before it decides anything */
+function flush(){if(qt)save();}
 let state=load()||defaults();
 function migrate(){
   const d=defaults();
@@ -233,7 +262,12 @@ function toast(msg,act){
   if(act){const b=document.createElement('button');b.className='toast-a';b.dataset.a=act.a;b.textContent=act.l;t.appendChild(b);}
   t.classList.toggle('act',!!act);t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show','act'),act?5000:4000);
 }
-function storageBanner(){return storageOK?'':'<section class="card warn"><b>Storage is blocked in this browser.</b><p class="muted">Your entries only live until you close the page. Use More → Export backup often, or open the dashboard in your normal browser.</p></section>';}
+function storageBanner(){
+  if(!storageOK)return '<section class="card warn"><b>Storage is blocked in this browser.</b><p class="muted">Your entries only live until you close the page. Use More → Export backup often, or open the dashboard in your normal browser.</p></section>';
+  if(storageFull)return '<section class="card warn" role="alert"><b>Storage on this device is full.</b><p class="muted">Your latest entries could not be saved here. Export a backup now (Settings → Backup), then delete spare copies there or free space in the browser.</p></section>';
+  if(loaded==='broken')return '<section class="card warn" role="alert"><b>The saved data on this device could not be read.</b><p class="muted">The app started empty and takes your data from the cloud when you are signed in. The unreadable text is kept on this device (key '+esc(KEY)+'.broken); a backup file can be restored in Settings → Backup.</p></section>';
+  return '';
+}
 
 /* ================= TODAY ================= */
 function testsHtml(p,s){
@@ -998,8 +1032,19 @@ document.addEventListener('change',e=>{
   // a value typed into "To do now" or the day's plan: redraw once you leave the field, so the item moves to "done"
 });
 document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState==='hidden'){clearTimeout(qt);save();}
-  else{const n=T();if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;render();}else if((ui.tab==='today'||ui.tab==='prog')&&!ui.modal)safeRender();}
+  if(document.visibilityState==='hidden')saveIfChanged();
+  else{const n=T();if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;if(!ui.osSheet)render();}else if((ui.tab==='today'||ui.tab==='prog')&&!ui.modal&&!ui.osSheet)safeRender();} /* an open sheet keeps what you entered */
+});
+/* Another window of the app (browser tab + installed app) saved: take its state over, so this window never writes
+   an old state back. If this window has unsaved changes, saving now merges both (saveLocal). */
+window.addEventListener('storage',e=>{
+  if(e.key!==KEY||e.newValue==null||e.newValue===lastRaw)return;
+  if(qt||JSON.stringify(state)!==lastRaw){save();safeRender();return;}
+  let o=null;try{o=JSON.parse(e.newValue);}catch(x){}
+  if(!o||typeof o!=='object')return;
+  state=o;lastRaw=e.newValue;migrate();
+  hooks.reload.forEach(f=>{try{f();}catch(x){}});
+  applyTheme();if(!ui.osSheet)safeRender();
 });
 // While the app stays open: once a minute check whether something new became due (or the day changed).
 setInterval(()=>{
@@ -1008,7 +1053,7 @@ setInterval(()=>{
   const n=T();
   if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;if(!ui.modal)safeRender();return;}
 },60000);
-window.addEventListener('pagehide',()=>{clearTimeout(qt);save();});
+window.addEventListener('pagehide',()=>saveIfChanged());
 document.addEventListener('keydown',e=>{
   // Desktop: arrow keys move between days (Today/Train) or weeks (Plan), like the swipe on the phone
   if((e.key!=='ArrowLeft'&&e.key!=='ArrowRight')||e.altKey||e.ctrlKey||e.metaKey||ui.modal)return;
@@ -1041,7 +1086,7 @@ window.LD={
   KEY:KEY,KINDS:KINDS,BMD:BMD,
   get state(){return state;},
   setState(o){state=o;migrate();saveLocal();applyTheme();ui.armed=null;safeRender();},
-  save:save,saveLocal:saveLocal,queueSave:queueSave,hooks:hooks,ACT:ACT,ui:ui,
+  save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},

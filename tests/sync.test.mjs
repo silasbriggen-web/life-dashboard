@@ -206,15 +206,23 @@ await test('S5 race: B saves between A’s fetch and A’s write, B’s change s
   ok(!!cloud().days['2026-12-24'] && !!cloud().days['2026-12-23'], 'cloud days=' + Object.keys(cloud().days));
   eq(Object.keys(A.s.days).sort(), Object.keys(B.s.days).sort());
 });
-await test('S6 a second merge does not overwrite the previous spare copy (2 kept, newest first)', async () => {
+await test('S6 a second conflict does not overwrite the previous spare copy (2 kept, newest first)', async () => {
+  const [A, B] = await pair();
+  // since Audit 3 a spare copy is only kept when something of this device is not in the result (a real conflict)
+  B.edit(s => { s.days['2026-12-20'].note = 'B1'; s.days['2026-12-25'] = { note: 'B1' }; }); A.edit(s => { s.days['2026-12-20'].note = 'A1'; });
+  await A.sync(); await B.sync();
+  B.edit(s => { s.days['2026-12-20'].note = 'B2'; s.days['2026-12-27'] = { note: 'B2' }; }); A.edit(s => { s.days['2026-12-20'].note = 'A2'; });
+  await A.sync(); await B.sync();
+  const sp = B.spares().filter(x => /other device won/.test(x.why));
+  eq(sp.length, 2);
+  ok(sp[0].state.days['2026-12-27'] && !sp[1].state.days['2026-12-27'], 'newest first');
+});
+await test('S6b a merge without conflict keeps no spare copy (the two slots stay for real losses)', async () => {
   const [A, B] = await pair();
   B.edit(s => { s.days['2026-12-25'] = { note: 'B1' }; }); A.edit(s => { s.days['2026-12-26'] = { note: 'A1' }; });
   await A.sync(); await B.sync();
-  B.edit(s => { s.days['2026-12-27'] = { note: 'B2' }; }); A.edit(s => { s.days['2026-12-28'] = { note: 'A2' }; });
-  await A.sync(); await B.sync();
-  const sp = B.spares();
-  eq(sp.length, 2);
-  ok(sp[0].state.days['2026-12-27'] && !sp[1].state.days['2026-12-27'], 'newest first');
+  eq(B.spares().length, 0);
+  ok(cloud().days['2026-12-25'] && cloud().days['2026-12-26']);
 });
 await test('S7 size of a state with 3000 days stays well below the storage limit with base + 2 spare copies', async () => {
   const big = base(); for (let i = 0; i < 3000; i++) big.days['d' + i] = { note: 'x'.repeat(300) };
