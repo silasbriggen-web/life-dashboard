@@ -612,6 +612,19 @@ test('50 agents #05/#06: an added session counts for the rules', () => {
   const r = P.rebalanceWeek(w, { type: 'swap', d: D(3), id: 'ZW_SS' });
   ok(r.warnBase.some(x => x.rule === 'hardHard'), 'hard extra on Wed, then hard Thu: ' + JSON.stringify(r.warnBase));
 });
+test('50 agents #09: a new base week ends the open «Base» phases of the migration, other phases stay', () => {
+  const cur = { v: 1, sessions: {}, week: ['A', 'REST', 'B', 'REST', 'C', 'REST', 'REST'], tests: {}, phases: [
+    { from: '2026-11-01', to: '2026-12-31', name: 'Base', week: ['A', 'REST', 'B', 'REST', 'C', 'REST', 'REST'] },
+    { from: '2027-01-02', to: null, name: 'Base', week: ['A', 'RUN_E', 'B', 'REST', 'C', 'REST', 'REST'] },
+    { from: '2027-02-01', to: '2027-02-28', name: 'Build', week: ['A', 'RUN_I', 'B', 'REST', 'C', 'REST', 'REST'] }] };
+  const nw = ['A', 'RUN_E', 'B', 'RUN_E', 'C', 'RIDE', 'REST'];
+  const p = P.mergePlan(cur, { week: nw }, '2027-01-10');
+  ok(p.phases.find(x => x.from === '2027-01-02').to === '2027-01-09', JSON.stringify(p.phases));
+  ok(p.phases.some(x => x.name === 'Build' && x.to === '2027-02-28'), 'a dated block stays');
+  const p2 = P.mergePlan(cur, { week: nw }, '2026-12-20');
+  ok(!p2.phases.some(x => x.from === '2027-01-02'), 'a coming open Base phase is dropped');
+  ok(P.mergePlan(cur, { week: nw }).phases.length === 3, 'without a date nothing changes');
+});
 test('M15 a long session on a work-day morning is a heads-up, never on the weekend', () => {
   const S2 = P.sessionsOf({ sessions: { LONG: { t: 'Long ride', k: 'c', min: 120, tags: ['easy', 'endurance'] } } });
   const w = { days: days(['A', 'REST', 'B', 'REST', 'C', 'REST', 'REST']), sessions: S2, today: MON };

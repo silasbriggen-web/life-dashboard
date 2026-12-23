@@ -930,7 +930,7 @@ function clApply(x){
   if(x.sessions||x.plan){
     const P=Object.assign({},x.plan||{});
     if(x.sessions)P.sessions=Object.assign({},x.sessions,P.sessions||{});
-    state.plan=LP.mergePlan(state.plan,P);
+    state.plan=LP.mergePlan(state.plan,P,T());
   }
   if(x.data)LL.applyData(state,x.data);
   if(x.exercises)c.exercises=Object.assign({},c.exercises||{},x.exercises);

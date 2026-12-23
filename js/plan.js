@@ -305,10 +305,15 @@ function parsePlan(o,known,knownTest){
   return {plan:out,warn:warn};
 }
 /* new state.plan from the current one and a parsed block (replace or add) */
-function mergePlan(cur,x){
+function mergePlan(cur,x,today){
   cur=cp(cur)||defaultPlan();
   const base=x.replace?{v:1,sessions:{},week:DEFAULT.week.slice(),phases:[],tests:{}}:cur;
   delete base.auto;
+  /* a new base week applies from today: an open phase from the migration («Base», no end) would hide it (50 agents #09) */
+  if(x.week&&!x.replace&&isDate(today)&&base.phases){
+    base.phases=base.phases.filter(p=>!(p&&p.name==='Base'&&!p.to&&p.from>=today&&!(x.phases||[]).some(q=>q.from===p.from)));
+    base.phases.forEach(p=>{if(p&&p.name==='Base'&&!p.to&&p.from<today&&!(x.phases||[]).some(q=>q.from===p.from))p.to=add(today,-1);});
+  }
   if(x.replace&&cur.sessions){ /* sessions that days still point to stay available */
     Object.keys(cur.sessions).forEach(k=>{if(!(x.sessions&&x.sessions[k]))base.sessions[k]=cur.sessions[k];});
   }
