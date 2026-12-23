@@ -88,7 +88,7 @@ function openWindow(dev, opt = {}) {
   };
   const document = {
     visibilityState: 'visible', activeElement: null, title: '',
-    getElementById: id => el(id), querySelector: s => (s[0] === '#' ? el(s.slice(1)) : null), querySelectorAll: () => [],
+    getElementById: id => el(id), querySelector: s => (/^#[\w-]+$/.test(s) ? el(s.slice(1)) : null), querySelectorAll: () => [],
     addEventListener: (t, f) => on(docL, t, f), removeEventListener() {}, createElement: () => mk(), body: mk(), head: mk(), documentElement: mk()
   };
   const ctx = {
@@ -414,6 +414,77 @@ await test('A3-M6 doubles from before the fixed ids are joined on load, the othe
   const z = W.LD.state.sessions.filter(x => x.date === T0 && x.type === 'B');
   eq(z.length, 1); eq(z[0].id, 's100'); eq(z[0].sets.pu.map(x => x.reps), [6, 5]);
   ok(W.LD.state.tomb.s200, 'tombstoned');
+});
+
+/* ================= Audit 2 (UI), high 1, 2, 3, 5 ================= */
+const setField = (ex, i, f, value) => ({ value, dataset: { ex, i: String(i), f }, classList: { contains: c => c === 'sin', remove() {} } });
+await test('A2-1 correcting a logged set with the keyboard: Backspace, then 8 → the set has 8 reps and stays logged', async () => {
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(seed()) }), { cloud: false });
+  logSet(W, 'B', 'pu', 0, 10, 6);
+  const z = () => W.LD.state.sessions.find(x => x.date === T0 && x.type === 'B');
+  W.input(setField('pu', 0, 'reps', ''));
+  eq(z().sets.pu[0].reps, 6, 'an empty field while typing changes nothing');
+  W.input(setField('pu', 0, 'reps', '8'));
+  W.LD.flush();
+  eq(z().sets.pu[0].reps, 8, 'the correction is saved');
+  W.LD.ui.tab = 'today'; W.LD.render(); W.act('nav', { id: 'train' });
+  eq(W.dev.state().sessions.find(x => x.date === T0 && x.type === 'B').sets.pu[0].reps, 8, 'and stored');
+});
+await test('A2-1 leaving the reps field empty unlogs the set visibly (✓ off, toast)', async () => {
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(seed()) }), { cloud: false });
+  logSet(W, 'B', 'pu', 0, 10, 6);
+  const f = setField('pu', 0, 'reps', '');
+  W.input(f); W.change(f);
+  const v = W.LD.state.sessions.find(x => x.date === T0 && x.type === 'B').sets.pu[0];
+  eq(v.reps, null);
+  ok(!/id="set-pu-0"[^>]*>/.test(W.view()) || /class="setb" id="set-pu-0"/.test(W.view()), 'row is not "done" any more');
+  ok(W.toasts.some(t => /not logged any more/.test(t)), 'says so');
+});
+await test('A2-2 a sideways swipe in the gym log does not change the day; a set on a future day needs a second tap', async () => {
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(seed()) }), { cloud: false });
+  W.LD.ui.tab = 'train'; W.LD.ui.date = T0; W.LD.ui.tmode = 'B'; W.LD.render();
+  W.fireDoc('touchstart', { touches: [{ clientX: 300, clientY: 200 }] });
+  W.fireDoc('touchend', { changedTouches: [{ clientX: 150, clientY: 205 }], target: { closest: () => null } });
+  eq(W.LD.ui.date, T0, 'still today');
+  W.LD.ui.tmode = 'hist'; W.LD.render();
+  W.fireDoc('touchstart', { touches: [{ clientX: 300, clientY: 200 }] });
+  W.fireDoc('touchend', { changedTouches: [{ clientX: 150, clientY: 205 }], target: { closest: () => null } });
+  eq(W.LD.ui.date, '2026-12-23', 'outside the log the swipe still pages');
+  W.LD.ui.tmode = 'B'; W.LD.render();
+  W.act('setOk', { ex: 'pu', i: '0' });
+  ok(!W.LD.state.sessions.some(x => x.date === '2026-12-23' && x.type === 'B'), 'first tap logs nothing (and creates no session)');
+  ok(W.toasts.some(t => /still ahead/.test(t)), 'asks');
+  W.act('setOk', { ex: 'pu', i: '0' });
+  ok(W.LD.state.sessions.find(x => x.date === '2026-12-23' && x.type === 'B').sets.pu[0].reps != null, 'second tap logs it');
+});
+await test('A2-3 weight on Progress: 754 is refused, 75.4 saved with a message, an old weigh-in can be corrected and deleted', async () => {
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(seed()) }), { cloud: false });
+  W.LD.ui.tab = 'prog'; W.LD.render();
+  const fld = (d, value) => ({ value, dataset: { chg: 'wSet', date: d } });
+  W.change(fld(T0, '754'));
+  ok(W.LD.state.weights[T0] == null && W.toasts.some(t => /30–250/.test(t)), 'refused');
+  W.change(fld(T0, '75,4'));
+  eq(W.LD.state.weights[T0], 75.4); ok(W.toasts.some(t => /Weight saved: 75.4 kg/.test(t)), 'saved with a message');
+  eq(typeof W.dev.state().weights[T0], 'number', 'stored as a number');
+  W.act('wList'); ok(/data-date="2026-12-11"/.test(W.view()), 'list of earlier weigh-ins');
+  W.change(fld('2026-12-11', '80.6')); eq(W.LD.state.weights['2026-12-11'], 80.6, 'corrected');
+  W.act('wDel', { date: '2026-12-11' }); W.act('wDel', { date: '2026-12-11' });
+  ok(W.LD.state.weights['2026-12-11'] == null && W.LD.state.gsrc['weights|2026-12-11'] === 'del', 'deleted and not refilled');
+});
+await test('A2-5 check-in: feel, note and tick survive going to another app and back (and a sync redraw)', async () => {
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(seed()) }), { cloud: false });
+  clock.now = new RD(2026, 11, 22, 7, 30).getTime();
+  W.LD.ui.tab = 'today'; W.act('osSheet', { t: 'checkin' });
+  W.act('osPick', { g: 'ci-feel', v: '7' });
+  W.input({ id: 'os-ci-note', value: 'legs heavy' });
+  W.change({ id: 'os-ci-sick', type: 'checkbox', checked: true });
+  W.hide(); W.show(); W.LD.render();
+  const v = W.view();
+  ok(/data-v="7"/.test(v) && /class="on" data-a="osPick" data-g="ci-feel" data-v="7"/.test(v), 'feel 7 still chosen');
+  ok(/legs heavy<\/textarea>/.test(v), 'note kept');
+  ok(/id="os-ci-sick" checked/.test(v), 'tick kept');
+  W.act('osSaveCheckin');
+  eq(W.LD.state.checkins[T0].feel, 7);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

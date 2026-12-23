@@ -25,6 +25,7 @@ function merge(){
     if(v==null)return;
     const cur=get();
     if(cur!=null&&!st.gsrc[path])return; // typed by hand
+    if(st.gsrc[path]==='del')return; // deleted by hand in the app: not filled in again
     if(cur!==v){set(v);ch=true;}
     if(!st.gsrc[path]){st.gsrc[path]=true;ch=true;}
   };

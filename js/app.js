@@ -524,9 +524,17 @@ function vProg(){
     +sec('Tests',benchHtml()+'<button class="os-more" data-a="osAllTests">'+(ui.bAll?'Show only tests with results':'Show all tests')+'</button>')
     +sec('Weight',wInput()+wChartInner())+'</div>';
 }
+/* weight: saved when you leave the field, only 30–250 kg (same check as on Today); earlier weigh-ins can be
+   corrected or deleted in the list below the field */
 function wInput(){
   const t=T(),v=state.weights[t];
-  return '<div class="os-wi"><span>Today, fasted</span><input class="in w" inputmode="decimal" data-bind="weights|'+t+'" data-num="1" value="'+(v!=null?v:'')+'" placeholder="kg" aria-label="Weight today in kg"></div>';
+  let h='<div class="os-wi"><span>Today, fasted</span><input class="in w" inputmode="decimal" data-chg="wSet" data-date="'+t+'" value="'+esc(v!=null?v:'')+'" placeholder="kg" aria-label="Weight today in kg"></div>';
+  const all=Object.keys(state.weights).filter(d=>state.weights[d]!=null).sort().reverse();
+  if(all.length){
+    h+='<button class="os-link" data-a="wList" aria-expanded="'+(ui.wList?'true':'false')+'">'+(ui.wList?'Hide weigh-ins':'Change or delete a weigh-in')+'</button>';
+    if(ui.wList)h+='<div class="os-wl">'+all.slice(0,14).map(d=>'<div class="hist"><label class="sm">'+fmtD(d)+' <input class="in w" inputmode="decimal" data-chg="wSet" data-date="'+d+'" value="'+esc(state.weights[d])+'" aria-label="Weight on '+fmtD(d)+' in kg"></label>'+armBtn('w'+d,'wDel','data-date="'+d+'"')+'</div>').join('')+'</div>';
+  }
+  return h;
 }
 function vSettings(){
   return (window.LDOS?window.LDOS.hero('Settings','Sync, data and plan.','',['Garmin via intervals.icu','Plan from Claude'],''):'')+storageBanner()+'<div class="os-two os-set">'+setupHtml()+claudeHtml()+'</div>';
@@ -969,6 +977,9 @@ const ACT={
  /* ✓ logs the set (what is shown: your edits, else the suggestion) and starts the rest timer; in a superset only after the group's last exercise */
  setOk:t=>{
    const id=t.dataset.ex,i=+t.dataset.i,tm=ui.stm,ex=EXALL[id];if(!ex||!tm)return;
+   /* a day ahead (e.g. after paging with › ): ask once, so sets do not land on tomorrow by mistake */
+   if(ui.date>T()&&ui.armed!=='fut|'+id+'|'+i){arm('fut|'+id+'|'+i);toast(fmtD(ui.date)+' is still ahead. Tap ✓ again to log the set on that day.');return;}
+   if(/^fut\|/.test(ui.armed||'')){ui.armed=null;clearTimeout(ui.at);}
    const z=ensureSession(ui.date,tm);z.sets[id]=z.sets[id]||[];
    const v=z.sets[id][i]||{kg:null,reps:null};
    if(v.reps!=null){toast('Set '+(i+1)+' is logged. Change a value above, or clear the reps to undo.');return;}
@@ -1056,6 +1067,9 @@ const ACT={
    if(!spareNow('Your data before restoring a backup')){toast('Storage is full, so no spare copy could be kept. Nothing was restored. Export a backup first.');return;}
    replaceAll(o,'Backup restored · a spare copy of the old data is in Settings → Backup');
  },
+ wList:()=>{ui.wList=!ui.wList;render();},
+ /* a deleted weigh-in stays deleted: the scale or Garmin do not fill that day in again */
+ wDel:t=>{const d=t.dataset.date;if(!arm('w'+d))return;delete state.weights[d];state.gsrc=state.gsrc||{};state.gsrc['weights|'+d]='del';save();render();toast('Weigh-in deleted');},
  impCancel:()=>{ui.impPrev=null;render();toast('Nothing was changed');},
  /* Undo of a restore or reset: the data from just before (also sent to the other devices as a whole again) */
  undoReplace:()=>{
@@ -1073,11 +1087,28 @@ const CHG={
    else{const v=b.time?parseT(raw):pnum(raw);if(v==null)return;if(i>=0)es[i].v=v;else es.push({date:s,v:v});es.sort((a,c)=>a.date<c.date?-1:1);}
    queueSave();
  },
+ wSet:t=>{
+   const d=t.dataset.date,raw=String(t.value).trim(),v=pnum(raw),old=state.weights[d];
+   if(raw===''){if(old!=null){t.value=old;toast('To delete a weigh-in, use × in the list “Change or delete a weigh-in”.');}return;}
+   if(v==null||v<30||v>250){t.value=old!=null?old:'';toast('Enter your weight in kg (30–250), for example 75.4. Not saved.');return;}
+   state.weights[d]=r1(v);byHand('weights|'+d);save();render();toast('Weight saved: '+r1(v)+' kg');
+ },
  importFile:t=>{
    const f=t.files&&t.files[0];if(!f)return;
    const r=new FileReader();r.onload=()=>importState(String(r.result));r.onerror=()=>toast('Could not read that file');r.readAsText(f);
  }
 };
+/* leaving a value field of a logged set: empty reps = the set is not logged any more (the ✓ goes off, said in a toast);
+   empty kg = no weight; anything else was saved while typing */
+function setLeave(t){
+  const ex=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f,tm=ui.stm,sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm);
+  const v=sess&&sess.sets[ex]&&sess.sets[ex][i];
+  if(!v||v.reps==null||pnum(t.value)!=null)return;
+  if(f==='reps'){
+    draftSet(tm,ex,i,'kg',v.kg);if(v.rir!=null)draftSet(tm,ex,i,'rir',v.rir);
+    v.reps=null;delete v.rir;save();render();toast('Set '+(i+1)+' is not logged any more. Enter the reps and tap ✓ to log it again.');
+  }else{v.kg=null;save();render();}
+}
 function after(p){
   if(p.indexOf('weights|')===0){const c=$('#wchart');if(c)c.innerHTML=wChartInner();}
   if(p.indexOf('targets|')===0){const id=p.split('|')[1],el=$('#wu-'+id);if(el&&EXALL[id])el.textContent=warmInner(EXALL[id]);}
@@ -1102,8 +1133,11 @@ document.addEventListener('input',e=>{
     const ex=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f,tm=ui.stm,sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm);
     const logged=sess&&sess.sets[ex]&&sess.sets[ex][i]&&sess.sets[ex][i].reps!=null;
     if(!logged){draftSet(tm,ex,i,f,pnum(t.value));t.classList.remove('sug');return;} // not logged yet: a draft until ✓
+    // a logged set: a new number overwrites it; an empty field changes nothing while you type (it clears the value
+    // only when you leave the field, see 'change'), so a correction never unlogs the set by accident
+    const v=pnum(t.value);if(v==null)return;
     const z=ensureSession(ui.date,tm);
-    z.sets[ex][i][f]=pnum(t.value);
+    z.sets[ex][i][f]=v;
     queueSave();updPR(ex);
   }else if(t.dataset&&t.dataset.sn){
     ensureSession(ui.date,ui.stm).note=t.value;queueSave();
@@ -1114,6 +1148,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset&&t.dataset.chg&&CHG[t.dataset.chg])CHG[t.dataset.chg](t);
+  else if(t.classList&&t.classList.contains('sin'))setLeave(t);
   // a value typed into "To do now" or the day's plan: redraw once you leave the field, so the item moves to "done"
 });
 document.addEventListener('visibilitychange',()=>{
@@ -1157,8 +1192,11 @@ document.addEventListener('touchend',e=>{
   const q=e.changedTouches[0],dx=q.clientX-tx,dy=q.clientY-ty;tx=null;
   if(Math.abs(dx)<70||Math.abs(dy)>45)return;
   if(e.target&&e.target.closest&&e.target.closest('input,textarea,select,.seg'))return;
+  if(!swipeOk())return;
   ACT[dx<0?'dnext':'dprev']();
 },{passive:true});
+/* In the gym log a sideways swipe never changes the day (sets would land on another day); ‹ › still do */
+function swipeOk(){const v=$('#view');return !(v&&/class="setb/.test(v.innerHTML||''));}
 /* ================= bridge for sync.js and garmin.js ================= */
 function safeRender(){
   const a=document.activeElement;

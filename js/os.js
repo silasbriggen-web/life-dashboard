@@ -563,16 +563,16 @@ function sheet(){
     const c=checkin(t)||{},m=morning(t),x=m?m.x:{};
     h='<h2>Morning check-in</h2><p class="os-muted">'+esc(longDate(t))+'</p>'
       +'<label class="os-fl">How do you feel after getting up?</label>'+scale('ci-feel',S.feel!=null?S.feel:c.feel,'Exhausted','Top')
-      +'<label class="os-fl" for="os-ci-note">Note</label><textarea id="os-ci-note" class="in" rows="2" placeholder="Legs, mood, anything special">'+esc(c.note||'')+'</textarea>'
-      +'<label class="os-cb"><input type="checkbox" id="os-ci-sick"'+(c.sick?' checked':'')+'> Pain or feeling ill</label>'
+      +'<label class="os-fl" for="os-ci-note">Note</label><textarea id="os-ci-note" class="in" rows="2" placeholder="Legs, mood, anything special">'+esc(S.note!=null?S.note:(c.note||''))+'</textarea>'
+      +'<label class="os-cb"><input type="checkbox" id="os-ci-sick"'+((S.sick!=null?S.sick:c.sick)?' checked':'')+'> Pain or feeling ill</label>'
       +'<div class="os-auto">From the watch: '+[num(x.sleep_h)!=null?fmtH(num(x.sleep_h))+' sleep':null,num(x.sleep_score)!=null?'score '+Math.round(x.sleep_score):null,num(x.hrv)!=null?'HRV '+x.hrv:null,num(x.rhr)!=null?'RHR '+x.rhr:null].filter(Boolean).join(' · ')+(m?'':'no data yet')+'</div>'
       +'<div class="os-sheet-b"><button class="btn os-go" data-a="osSaveCheckin">Save</button></div>';
   }else if(S.t==='after'){
     const sl=slots(S.d).find(q=>q.key===S.k),f=fbOf(S.d,S.k)||{};
     h='<h2>After training</h2><p class="os-muted">'+esc(sl?LD.planName(sl.p):'Session')+' · '+esc(longDate(S.d))+'</p>'
       +'<label class="os-fl">How do you feel after the session?</label>'+scale('fb-feel',S.feel!=null?S.feel:f.feel,'Exhausted','Top')
-      +'<label class="os-fl" for="os-fb-note">Note</label><textarea id="os-fb-note" class="in" rows="2" placeholder="Legs, mood, anything special">'+esc(f.note||'')+'</textarea>'
-      +'<label class="os-cb"><input type="checkbox" id="os-fb-pain"'+(f.pain?' checked':'')+'> Pain or something felt off</label>'
+      +'<label class="os-fl" for="os-fb-note">Note</label><textarea id="os-fb-note" class="in" rows="2" placeholder="Legs, mood, anything special">'+esc(S.note!=null?S.note:(f.note||''))+'</textarea>'
+      +'<label class="os-cb"><input type="checkbox" id="os-fb-pain"'+((S.pain!=null?S.pain:f.pain)?' checked':'')+'> Pain or something felt off</label>'
       +'<div class="os-sheet-b"><button class="btn os-go" data-a="osSaveFb">Save</button></div>';
   }else if(S.t==='adjust'&&S.k==='pm'&&pmState(S.d)){
     h=adjustPm(S.d);
@@ -1160,11 +1160,17 @@ function detail(){
 }
 
 const closeSheet=()=>{LD.ui.osSheet=null;LD.render();};
-function pickVal(id){const on=document.querySelector('#'+id+' button.on');return on?+on.dataset.v:null;}
+function pickVal(id){const on=document.querySelector('#'+id+' button.on');if(on)return +on.dataset.v;const S=LD.ui.osSheet;return S&&S.feel!=null?S.feel:null;}
+/* note and tick boxes of the check-in / after-training sheet: kept in the sheet's state while you type */
+const SHEET_F={'os-ci-note':'note','os-fb-note':'note','os-ci-sick':'sick','os-fb-pain':'pain'};
+function sheetField(e){const t=e.target,S=LD.ui.osSheet,f=t&&SHEET_F[t.id];if(!S||!f)return;S[f]=t.type==='checkbox'?!!t.checked:t.value;}
+document.addEventListener('input',sheetField);document.addEventListener('change',sheetField);
 Object.assign(LD.ACT,{
   osSheet:el=>{LD.ui.osSheet={t:el.dataset.t,d:el.dataset.d||LD.T(),k:el.dataset.k||'main'};LD.render();},
   osClose:closeSheet,
-  osPick:el=>{const g=document.getElementById(el.dataset.g);if(!g)return;g.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));},
+  /* the choice lives in the open sheet's state too, so a redraw (back from another app, a sync) keeps it */
+  osPick:el=>{const S=LD.ui.osSheet;if(S&&(el.dataset.g==='ci-feel'||el.dataset.g==='fb-feel'))S.feel=+el.dataset.v;
+    const g=document.getElementById(el.dataset.g);if(!g)return;g.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el));},
   osSaveCheckin:()=>{
     const st=LD.state,t=LD.T(),feel=pickVal('ci-feel');
     if(feel==null){LD.toast('Pick how you feel (1–10)');return;}
