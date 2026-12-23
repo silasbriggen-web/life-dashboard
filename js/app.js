@@ -584,7 +584,7 @@ function benchHtml(){
 }
 function vProg(){
   const O=window.LDOS,sec=(t,b)=>'<section class="os-sec"><h2 class="os-h2">'+t+'</h2><div class="os-panel">'+b+'</div></section>';
-  return (O?O.prog():'')+storageBanner()+'<div class="os-two">'
+  return (O?O.prog():'')+storageBanner()+'<div class="os-two" id="pj-body">'
     +sec('Tests',benchHtml()+'<button class="os-more" data-a="osAllTests">'+(ui.bAll?'Show only tests with results':'Show all tests')+'</button>')
     +sec('Weight',wInput()+'<div id="wchart">'+wChartInner()+'</div>')+'</div>';
 }
@@ -629,7 +629,10 @@ function setupHtml(){
 }
 
 const PNAME={A:'Strength A',B:'Strength B',C:'Strength C',RIDE:'Long ride',RUN_E:'Easy run',RUN_I:'Run intervals',ZW_SS:'Zwift session',REST:'Rest day'};
-const planName=p=>PNAME[p.id]||LP.shortTitle(p.t);
+/* a title of its own from the plan (e.g. «Zwift sweet spot» for ZW_SS) wins over the short built-in name (Audit 2 #24) */
+const planName=p=>{const own=(((state&&state.plan)||{}).sessions||{})[p.id],def=(LP.DEFAULT.sessions||{})[p.id];
+  if(own&&own.t&&(!def||own.t!==def.t))return LP.shortTitle(own.t);
+  return PNAME[p.id]||LP.shortTitle(p.t);};
 
 /* strength: e1RM, PR, warm-ups, curves */
 function e1Entries(exId){

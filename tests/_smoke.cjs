@@ -42,6 +42,8 @@ try{
   ok(!LD.unsaved(),'nothing unsaved at the start');LD.ui.draft={x:{kg:20}};ok(LD.unsaved(),'a draft set counts as unsaved (no automatic update reload)');LD.ui.draft={};
   ['today','cal','train','prog','more'].forEach(tab=>{LD.ui.tab=tab;LD.render();ok(view().length>500,'page '+tab+' renders ('+view().length+')');ok(!/undefined|NaN/.test(strip(view())),'page '+tab+' has no undefined/NaN: '+(strip(view()).match(/.{0,40}(undefined|NaN).{0,40}/)||[''])[0]);});
   LD.ui.tab='cal';LD.render();
+  if(LDOS.dw?LDOS.dw(LD.T())<5:new Date().getDay()%6!==0)ok(/Full review/.test(view())&&!/How was the week\?/.test(view()),'weekday: this week’s review is one line');
+  go('osRevOpen');
   ok(view().includes('os-phl'),'block has a phase legend');
   ok(/Week review/.test(view())&&/Copy for Claude/.test(view()),'plan shows the week review');
   go('osRevNote',{m:LD.monday(LD.T()),v:'8'});ok(((LD.state.wreviews||{})[LDReview.weekKey(LD.monday(LD.T()))]||{}).note===8,'week grade is saved per ISO week');
@@ -294,7 +296,11 @@ try{
   {const A=LDAmpel,realF=A.ampelFor,realG=window.LDGarmin;window.LDGarmin={rows:()=>({[t]:{hrv:50,rhr:50,sleep_h:7}})};
    const dd=Object.assign({},st.days[t]);delete st.days[t];
    ['red','yellow'].forEach(c=>{A.ampelFor=()=>c;LD.ui.tab='today';LD.render();const v=strip(view());
-     ok(c==='red'?/Easy/.test(v)&&/Rest/.test(v)&&/data-a="osAmpel"/.test(view()):/Short/.test(v)&&/data-a="osAmpel" data-v="short"/.test(view())&&!/data-v="rest"/.test(view()),c+' light offers the right buttons');});
+     ok(c==='red'?/Easy/.test(v)&&/Rest/.test(v)&&/data-a="osAmpel"/.test(view()):/Short/.test(v)&&/data-a="osAmpel" data-v="short"/.test(view())&&!/data-v="rest"/.test(view()),c+' light offers the right buttons');
+     /* Audit 2 #11: the offer sits in the Now card, Start is no longer the gold button there; offered once */
+     const nb=(view().match(/<section class="os-nowb"[\s\S]*?<\/section>/)||[''])[0];
+     if(/data-a="nav" data-id="train"/.test(nb)){ok(/data-a="osAmpel"/.test(nb),c+': offer in the Now card');ok(!/class="btn os-go" data-a="nav"/.test(nb),c+': Start steps back');
+       ok((view().match(/data-a="osAmpel" data-v="(easy|short)"/g)||[]).length===1,c+': offered once');}});
    A.ampelFor=()=>'green';LD.render();ok(!/data-a="osAmpel"/.test(view()),'green offers nothing');
    // Audit 1 H4: only yesterday's values (watch not synced yet): no verdict, no offer
    A.ampelFor=()=>'red';window.LDGarmin={rows:()=>({[LD.add(t,-1)]:{hrv:50,rhr:50,sleep_h:7}})};LD.render();

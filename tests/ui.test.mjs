@@ -220,6 +220,33 @@ test('sheets, tabs and the Claude import say their state to screen readers; a fa
   LD.ui.clText = ''; LD.ui.clErr = ''; LD.ui.tab = 'train'; LD.render();
 });
 
+test('plan names: a title of its own from the plan wins over the short built-in one', () => {
+  const st = LD.state, p0 = st.plan;
+  st.plan = Object.assign({}, p0, { sessions: Object.assign({}, (p0 && p0.sessions) || {}, { ZW_SS: { t: 'Zwift sweet spot', k: 'c', min: 60 } }) });
+  LD.applyCustom && LD.applyCustom();
+  ok(LD.planName({ id: 'ZW_SS', t: 'x' }) === 'Zwift sweet spot', 'own title: ' + LD.planName({ id: 'ZW_SS', t: 'x' }));
+  st.plan = p0; LD.applyCustom && LD.applyCustom();
+  ok(LD.planName({ id: 'ZW_SS', t: 'Zwift: something long' }) === 'Zwift session', 'built-in short name without one');
+});
+
+test('week review: neutral on first start, one line on a weekday, full on request', () => {
+  const st = LD.state, s0 = st.sessions;
+  LD.ui.tab = 'cal'; LD.ui.osw = null; LD.ui.osD = null; LD.ui.osSheet = null;
+  st.sessions = []; LD.render();
+  ok(view().includes('The review starts with your first logged or synced session') && !/\d skipped/.test(view().split('Week review')[1] || ''), 'no «skipped» before any data');
+  st.sessions = [{ id: 'rv1', date: LD.add(T, -1), type: 'A', sets: {} }]; LD.ui.revOpen = false; LD.render();
+  ok(/class="os-panel os-pad os-revc"/.test(view()) && view().includes('Full review'), 'Tuesday: one line');
+  LD.ACT.osRevOpen(); ok(view().includes('How was the week?'), 'full review on request');
+  LD.ui.revOpen = false; st.sessions = s0;
+});
+
+test('Progress has jump marks to its parts', () => {
+  LD.ui.tab = 'prog'; LD.ui.osD = null; LD.render();
+  const h = view();
+  ['pj-train', 'pj-rec', 'pj-str', 'pj-body'].forEach(id => ok(h.includes('data-id="' + id + '"') && h.includes('id="' + id + '"'), id));
+  LD.ui.tab = 'train'; LD.render();
+});
+
 test('design tokens: readable grey, darker glass, one focus ring, 44 px controls, calm motion', () => {
   const css = fs.readFileSync(path.join(dir, '../css/os.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const a = +((css.match(/--muted:rgba\(236,241,248,(\.\d+)\)/g) || []).pop() || '').replace(/.*,(\.\d+)\)$/, '$1');

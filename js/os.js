@@ -288,13 +288,16 @@ function today(){
     .concat(acts(t).map(a=>actName(a)+' ✓ · '+hm(a.min)+(a.km?' · '+LD.r1(a.km)+' km':'')))
     /* a session ticked off by hand (Done, no log or watch activity) counts too */
     .concat(sl0.filter(sl=>sl.p.k!=='r'&&!autoDone(t,sl)&&(dayOf(t).done||{})[sl.key]).map(sl=>LD.planName(sl.p)+' ✓'));
-  const FR=freshness(t);
+  const FR=freshness(t);let aoNow='';
   h+='<section class="os-nowb" aria-label="Now"><div class="os-nowl"><span class="os-nowt">Now</span><span class="os-muted">'+(m?'Watch data from '+(m.d===t?'today':esc(LD.fmtD(m.d))):'No watch data yet')+(FR.note?' · '+esc(FR.note):'')+'</span></div>';
   if(FR.warn)h+='<div class="os-nowms os-fresh"><span class="os-nowm"><span style="color:var(--warn)">'+esc(FR.warn)+'</span><button class="os-link" data-a="osRefresh">Check now</button></span></div>';
   if(run){const ns=Object.keys(run.sets||{}).reduce((s,k)=>s+(run.sets[k]||[]).filter(q=>q&&q.reps!=null).length,0),rl=LD.restLeft?LD.restLeft():0;
     h+='<div class="os-nowr"><div><b>Workout running · '+esc(LD.PT[run.type]?LD.planName(LD.PT[run.type]):(LD.TNAME[run.type]||'Strength'))+'</b><small>'+ns+' set'+(ns===1?'':'s')+' logged'+(rl?' · rest '+LD.fmtT(rl):'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Back to log <span aria-hidden="true">→</span></button></div>';}
-  else if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p),sa=nxt.key==='main'||nxt.key==='pm'?' data-slot="'+nxt.key+'"':'',go=nxt.p.k==='s'?'<button class="btn os-go" data-a="nav" data-id="train"'+sa+'>Start <span aria-hidden="true">→</span></button>':'<button class="btn os-go" data-a="nav" data-id="train"'+sa+'>Open <span aria-hidden="true">→</span></button>';
-    h+='<div class="os-nowr"><div><b>'+(nxt.key==='pm'?'Tonight · ':'')+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+'</small></div>'+go+'</div>';}
+  else if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p),sa=nxt.key==='main'||nxt.key==='pm'?' data-slot="'+nxt.key+'"':'';
+    /* red or yellow: the offer (Easy / Rest / Short) sits in the Now card, Start steps back to a plain button (Audit 2 #11) */
+    aoNow=ampelOffer(t,a,sl0);const ask=aoNow.indexOf('data-a="osAmpel"')>=0,cls=ask?'btn ghost':'btn os-go';
+    const go='<button class="'+cls+'" data-a="nav" data-id="train"'+sa+'>'+(nxt.p.k==='s'?'Start':'Open')+' <span aria-hidden="true">→</span></button>';
+    h+='<div class="os-nowr"><div><b>'+(nxt.key==='pm'?'Tonight · ':'')+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+'</small></div>'+go+'</div>'+aoNow;}
   else h+='<div class="os-nowr"><div><b>'+(miss.length?'Not logged yet':dnList.length?'Done for today':restDay&&sl0.length?'Nothing planned today':sl0.length?'Done for today':'Skipped today')+'</b><small>'
     +(dnList.length?esc(dnList.join(' · ')):miss.length?'Log it if you trained, or move it.':restDay&&sl0.length?'Walk, stretch, sleep early.':sl0.length?'Nothing else planned.':'Nothing to catch up.')+'</small></div></div>';
   if(!run&&nxt&&dnList.length)h+='<div class="os-nowd">'+esc(dnList.join(' · '))+'</div>';
@@ -321,7 +324,7 @@ function today(){
   tp+='<div class="os-cta">'+(dn?'<span class="os-done">'+esc(dn)+'</span><button class="os-link" '+goD('act',acts(t)[0].id,t)+'>All stats →</button>':'')
     +'<button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+t+'">Adjust day</button>'
     +(open&&a==='sick'&&!dayOf(t).skip?'<button class="btn ghost" data-a="osSick">Skip today (ill)</button>':'')+'</div>'
-    +ampelOffer(t,a,sls);
+    +(aoNow?'':ampelOffer(t,a,sls));
   // coming up
   let cu='<div class="os-list">';
   /* the whole day (Spec 1): both sessions, «Skipped» where skipped, «optional» where it is */
@@ -773,6 +776,7 @@ function blockSpan(t){
   return {from:from,to:end,span:LD.diff(from,end)+1};
 }
 const segCls=n=>/deload|travel|trip/i.test(n)?'deload':/test/i.test(n)?'tests':/before|prep/i.test(n)?'pre':/rest|off|break/i.test(n)?'rest':'build';
+const MARK_GAP=24; /* % of the block: a mark is up to 90 px wide, the block about 330 px on a phone */
 function blockHtml(t){
   const B=blockSpan(t),from=B.from,to=B.to,span=B.span,plan=LD.state.plan||{};
   const seg=[];
@@ -784,9 +788,14 @@ function blockHtml(t){
   /* labels only in segments wide enough (about 4 weeks); every phase is in the legend below with its dates */
   let h='<div class="os-block"><div class="os-track">';
   seg.forEach(s=>{const wide=s.n>=14&&s.n/span>=Math.min(.3,Math.max(.12,(s.name.length*7+24)/340));h+='<div class="os-seg '+segCls(s.name)+(wide?'':' narrow')+'" style="left:'+pos(s.m).toFixed(2)+'%;width:'+(s.n/span*100).toFixed(2)+'%" title="'+esc(s.name+' · '+LD.fmtS(s.m))+'">'+(wide?'<span>'+esc(s.name)+'</span>':'')+'</div>';});
-  h+='<div class="os-now" style="left:'+pos(t).toFixed(2)+'%"><b>Now</b></div></div><div class="os-marks">';
+  h+='<div class="os-now" style="left:'+pos(t).toFixed(2)+'%"><b>Now</b></div></div>';
+  /* two tests close together (e.g. a week apart) go on two rows instead of overlapping, each with its date (Audit 2 #18) */
+  const last=[-99,-99];let two=false,mk='';
   let mL=false,mR=false;
-  for(let i=0;i<span;i++){const d=LD.add(from,i),nm=testName(LD.planFor(d));if(nm){const x=pos(d);if(x<12)mL=true;if(x>88)mR=true;h+='<div class="os-mark" style="left:'+x.toFixed(2)+'%"><i></i><b>'+esc(nm)+'</b><small>'+esc(LD.fmtS(d))+'</small></div>';}}
+  for(let i=0;i<span;i++){const d=LD.add(from,i),nm=testName(LD.planFor(d));if(nm){const x=pos(d);if(x<12)mL=true;if(x>88)mR=true;
+    const row=x-last[0]>=MARK_GAP?0:x-last[1]>=MARK_GAP?1:0;last[row]=x;if(row)two=true;
+    mk+='<div class="os-mark'+(row?' r2':'')+'" style="left:'+x.toFixed(2)+'%"><i></i><b>'+esc(nm)+'</b><small>'+esc(LD.fmtS(d))+'</small></div>';}}
+  h+='<div class="os-marks'+(two?' two':'')+'">'+mk;
   /* a test mark close to an end already says its date: the end label would sit right under it */
   h+='</div><div class="os-ends"><span'+(mL?' class="os-endh"':'')+'>'+esc(LD.fmtS(from))+'</span><span'+(mR?' class="os-endh"':'')+'>'+esc(LD.fmtS(to))+'</span></div>';
   h+='<ul class="os-phl">'+seg.map(s=>{const e=LD.add(s.m,s.n-1),cur=s.m<=t&&t<=e;return '<li'+(cur?' class="cur"':'')+'><i class="os-seg-dot '+segCls(s.name)+'" aria-hidden="true"></i><b>'+esc(s.name)+'</b><span>'+esc(LD.fmtS(s.m))+' – '+esc(LD.fmtS(e))+' · '+(s.n>=14?Math.round(s.n/7)+' wk':s.n+' d')+'</span></li>';}).join('')+'</ul></div>';
@@ -822,9 +831,14 @@ function reviewInput(m){
   const hb=baseline('hrv',m);
   return {mon:m,days:rdays,mins:mins,rows:r,hrvBase:hb.m!=null?{mean:hb.m}:null,ampel:amp,weights:LD.state.weights,checkins:ci};
 }
-function reviewHtml(m){
+function reviewHtml(m,compact){
   const RV=window.LDReview;if(!RV)return '';
   const R=RV.weekReview(reviewInput(m)),k=RV.weekKey(m),sv=(LD.state.wreviews||{})[k]||{};
+  /* first start: nothing logged or synced yet, so no «2 skipped» for the built-in plan (Audit 2 #33) */
+  if(!R.done&&!(LD.state.sessions||[]).length&&!Object.keys(rows()).length&&!sv.note&&!sv.good&&!sv.change)
+    return '<p class="os-empty">The review starts with your first logged or synced session.</p>';
+  /* on a weekday this week's review is one line; the full one comes at the weekend or on request */
+  if(compact&&!LD.ui.revOpen)return '<div class="os-panel os-pad os-revc"><span><b>'+R.done+' / '+R.planned+'</b> done'+(R.skipped?' · '+R.skipped+' skipped':'')+' · '+(R.mins.total/60).toFixed(1)+' h</span><button class="os-link" data-a="osRevOpen">Full review</button></div>';
   const dot=(c,n)=>n?'<span class="os-ad '+c+'"><i></i>'+n+'</span>':'';
   const sg=v=>(v>=0?'+':'')+String(v),sgk=v=>(v>=0?'+':'')+v.toFixed(1); /* decimal point in the English screen; weight with one decimal */
   const st=statsGrid([
@@ -837,7 +851,7 @@ function reviewHtml(m){
     stat('Check-in',R.feelAvg!=null?String(R.feelAvg):'–','/10','average')]);
   const mk='data-m="'+m+'"';
   return '<div class="os-panel os-pad os-rev">'+st
-    +'<div class="os-subh">How was the week? <small>1–10</small></div><div class="os-scale" role="group" aria-label="Week grade">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<button class="'+(+sv.note===n?'on':'')+'" data-a="osRevNote" '+mk+' data-v="'+n+'">'+n+'</button>').join('')+'</div>'
+    +'<div class="os-subh">How was the week? <small>1–10</small></div><div class="os-scale" role="group" aria-label="Week grade">'+[1,2,3,4,5,6,7,8,9,10].map(n=>'<button class="'+(+sv.note===n?'on':'')+'" aria-pressed="'+(+sv.note===n)+'" data-a="osRevNote" '+mk+' data-v="'+n+'">'+n+'</button>').join('')+'</div>'
     +'<label class="os-fl" for="os-rv-g">Good</label><input class="in" id="os-rv-g" data-bind="wreviews|'+k+'|good" value="'+esc(sv.good||'')+'" placeholder="What went well?" maxlength="200">'
     +'<label class="os-fl" for="os-rv-c">Change</label><input class="in" id="os-rv-c" data-bind="wreviews|'+k+'|change" value="'+esc(sv.change||'')+'" placeholder="What to change next week?" maxlength="200">'
     +'<div class="btns"><button class="btn" data-a="osRevCopy" '+mk+'>Copy for Claude</button></div></div>';
@@ -871,7 +885,7 @@ function plan(){
   const nav='<span class="os-wnav"><button class="ib" data-a="osWeekPrev" aria-label="Previous week">‹</button>'+(m!==LD.monday(t)?'<button class="ib t" data-a="osWeekNow">This week</button>':'')+'<button class="ib" data-a="osWeekNext" aria-label="Next week">›</button></span>';
   h+=sec(m===LD.monday(t)?'This week':'Week '+isoWeek(m),w,nav,'os-flat');
   h+=sec('Week focus',weekFrame(m)+(window.LDPlan.hasAB(st.plan,m)?'<div class="os-undo"><button class="os-link" data-a="osAB" data-d="'+m+'">Week '+window.LDPlan.abOf(st.plan,m)+' · switch to '+(window.LDPlan.abOf(st.plan,m)==='A'?'B':'A')+'</button></div>':''));
-  h+=sec('Week review',reviewHtml(m));
+  h+=sec('Week review',reviewHtml(m,m===LD.monday(t)&&dw(t)<5));
   // tests: date, countdown and the last result
   let tl='';
   tests.forEach(q=>{const bid=TEST_BENCH[q.p.id],b=(LD.BM||[]).find(x=>x.id===bid),es=bid?(st.bench[bid]||[]):[],l=es[es.length-1];
@@ -1106,7 +1120,9 @@ function prog(){
   const RD=[];for(let i=27;i>=0;i--){const d=LD.add(t,-i),rx=r[d];const q=rx&&num(rx.hrv)!=null?readiness({d:d,x:rx},d):null;RD.push({d:d,v:q?q.v:null});}
   const vo2=(LD.state.bench.vo2||[]).slice(-12).map(e=>({d:e.date,v:e.v}));
   let h=hero('Progress',title,dim,trendTxt?[esc(trendTxt)]:[],null);
-  h+=sec('Training',perf(t),prRange());
+  /* the page is long: jump marks to its four parts */
+  h+='<nav class="os-jump" aria-label="Jump to">'+[['train','Training'],['rec','Recovery'],['str','Strength'],['body','Tests & weight']].map(q=>'<button class="os-jc" data-a="osJump" data-id="pj-'+q[0]+'">'+q[1]+'</button>').join('')+'</nav>';
+  h+='<div id="pj-train" class="os-anchor"></div>'+sec('Training',perf(t),prRange());
   h+=recordsHtml()+formHtml(t)+curvesHtml();
   let tr='';
   tr+=trend('rd','Readiness','',RD,{sub:'your 60-day baseline = 50',fmt:v=>Math.round(v),go:goD('rd')});
@@ -1116,7 +1132,7 @@ function prog(){
   tr+=trend('sl','Sleep','h',series('sleep_h',28,t),{sub:'goal 8 h',band:[8,9],fmt:v=>Math.round(v*10)/10,go:goD('sleep')});
   if(series('ctl',42,t).some(p=>p.v!=null))tr+=trend('ctl','Fitness','CTL',series('ctl',42,t),{sub:'42 days, from intervals.icu',fmt:v=>Math.round(v)});
   if(vo2.length)tr+=trend('vo2','VO₂max','',vo2,{sub:'Garmin estimate',fmt:v=>Math.round(v)});
-  h+=sec('Recovery · 28 days','<div class="os-panel os-trends">'+tr+'</div>');
+  h+='<div id="pj-rec" class="os-anchor"></div>'+sec('Recovery · 28 days','<div class="os-panel os-trends">'+tr+'</div>');
   // more from the watch, only what has data
   let mo='';
   [['bb_high','Body battery','','peak of the day'],['steps','Steps','','per day'],['stress','Stress','','Garmin, lower is calmer'],['sleep_hr','Sleeping HR','bpm','average during sleep'],
@@ -1124,7 +1140,7 @@ function prog(){
     const pts=series(q[0],28,t);if(pts.some(p=>p.v!=null))mo+=trend(q[0],q[1],q[2],pts,{sub:q[3],fmt:(METRIC[q[0]]||{}).f,lowGood:(METRIC[q[0]]||{}).low});});
   if(mo)h+=sec('More from the watch','<div class="os-panel os-trends">'+mo+'</div>');
   // strength: estimated max per lift
-  h+=sec('Strength',strengthList(),'','os-strength');
+  h+='<div id="pj-str" class="os-anchor"></div>'+sec('Strength',strengthList(),'','os-strength');
   return h;
 }
 
@@ -1374,6 +1390,11 @@ Object.assign(LD.ACT,{
     const x=dayOf(S.d),dn=Object.assign({},x.done||{});dn[S.k]=true;setDay(S.d,{done:dn});
     LD.toast('Saved');closeSheet();
   },
+  osJump:el=>{const g=document.getElementById(el.dataset.id);if(!g)return;
+    const calm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    g.scrollIntoView({behavior:calm?'auto':'smooth',block:'start'});
+    const s=g.className==='os-anchor'?g.nextElementSibling:g,h=s&&s.querySelector&&s.querySelector('h2');if(h){h.setAttribute('tabindex','-1');h.focus({preventScroll:true});}},
+  osRevOpen:()=>{LD.ui.revOpen=true;LD.render();},
   osRevNote:el=>{const k=window.LDReview.weekKey(el.dataset.m),st=LD.state;st.wreviews=st.wreviews||{};const o=st.wreviews[k]=st.wreviews[k]||{};o.note=+el.dataset.v;o.at=new Date().toISOString();LD.save();LD.render();},
   osRevCopy:async el=>{
     const RV=window.LDReview,m=el.dataset.m,txt=RV.reviewText(m,RV.weekReview(reviewInput(m)),(LD.state.wreviews||{})[RV.weekKey(m)]);
@@ -1504,6 +1525,8 @@ Object.assign(LD.ACT,{
 document.addEventListener('keydown',e=>{
   const el=e.target;
   if((e.key==='Enter'||e.key===' ')&&el&&el.getAttribute&&el.getAttribute('role')==='button'&&el.dataset.a){e.preventDefault();el.click();}
+  /* Enter in the weight field on Today saves, like the Save button */
+  else if(e.key==='Enter'&&el&&el.id==='os-wq-i'){e.preventDefault();LD.ACT.osWSave();}
 });
 /* Esc closes a sheet, else goes back from a detail page */
 function onEsc(){if(LD.ui.osSheet){closeSheet();return true;}if(LD.ui.osD){LD.ACT.osBack();return true;}return false;}

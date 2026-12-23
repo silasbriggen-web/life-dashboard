@@ -191,7 +191,16 @@
   .os-mark b{font-size:11px}.os-mark{width:70px}
   .os-seg span{font-size:11px}
 }
-@media (max-width:640px){.os-mark small{display:none}.os-marks{height:30px}}
+.os-mark small{display:block;white-space:nowrap}
+.os-marks.two{height:84px}
+.os-mark.r2{padding-top:40px}.os-mark.r2 i{position:absolute;left:50%;top:0;height:40px;margin:0;background:rgba(255,255,255,.25)}
+.os-mark.r2 b{margin-top:3px}
+.os-jump{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:-8px 0 22px;padding:2px}
+.os-jump::-webkit-scrollbar{display:none}
+.os-jc{flex:none;min-height:44px;padding:0 16px;border-radius:var(--r-pill);border:1px solid var(--os-border);background:var(--os-panel);color:var(--fg);font:inherit;font-size:var(--fs-m);font-weight:500;cursor:pointer}
+.os-anchor{scroll-margin-top:16px}
+#pj-body{scroll-margin-top:16px}
+.os-revc{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:var(--fs-b)}
 
 /* ---------- Training ---------- */
 :root[data-theme="os"] .os-modes{margin:0 0 18px}
