@@ -78,6 +78,22 @@ jobs:
           SYNC_DAYS: ${{ github.event.inputs.days || (github.event.schedule == '17 2 * * *' && '30') || '3' }}
         run: python garmin/sync_intervals.py
 
+      # Planned workouts to intervals.icu → watch and Zwift (Spec 3). Only a dry run (counts in the log, nothing sent,
+      # nothing written) unless the repository variable PUSH_WORKOUTS is 1 (Settings → Secrets and variables →
+      # Actions → Variables). Runs after the import and can never fail the job, so the data import is never affected.
+      - name: Send planned workouts to intervals.icu (dry run unless PUSH_WORKOUTS is 1)
+        if: steps.cfg.outputs.src == 'intervals'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          INTERVALS_ATHLETE_ID: ${{ secrets.INTERVALS_ATHLETE_ID }}
+          INTERVALS_API_KEY: ${{ secrets.INTERVALS_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SUPABASE_USER_ID: ${{ secrets.SUPABASE_USER_ID }}
+          PUSH_WORKOUTS: ${{ vars.PUSH_WORKOUTS }}
+        run: python garmin/push_workouts.py
+
       - name: Fetch Garmin and upload to Supabase
         if: steps.cfg.outputs.src == 'garmin'
         env:
