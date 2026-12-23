@@ -164,6 +164,28 @@ try{
   go('finish');
   ok(el('#rest').className==='rest','finish stops the rest timer');
   ok(!LD.activeWorkout(),'finished workout is not running any more');
+  // M10: Finish tapped again later keeps the duration; the end is the last ✓, not the tap
+  {const z=st.sessions.find(q=>q.date===t&&q.type==='B'),now=Date.now();
+    z.start=now-50*60000;z.last=now-10*60000;z.end=null;z.min=null;
+    LD.ui.armed='finish';go('finish');ok(z.min===40,'duration runs to the last ✓, not to the Finish tap: '+z.min);
+    z.min=40;const e=z.end;LD.ui.armed='finish';go('finish');ok(z.min===40&&z.end===e,'a second Finish does not change the duration');
+    go('sumDone');LD.ui.tab='train';LD.ui.tmode='B';
+    const y=LD.add(t,-3),zy={id:'sy'+now,date:y,type:'B',sets:{pu:[{kg:null,reps:5}]}};st.sessions.push(zy);
+    LD.ui.date=y;LD.ui.stm='B';LD.ui.armed='finish';go('finish');
+    ok(!zy.min,'finishing an old day by hand gives it no clock duration');
+    st.sessions=st.sessions.filter(q=>q!==zy);LD.ui.date=t;LD.ui.sum=null;}
+  // report 11: swapped in a superset after one set → partner stays last of the group, replacement only needs the open sets
+  {const LLf=window.LDLift,ids=Object.keys(LD.EXALL),tm='TSS';
+    LD.EX[tm]=[Object.assign({},LD.EXALL[ids[0]],{g:'A',s:3}),Object.assign({},LD.EXALL[ids[1]],{g:'A',s:3}),Object.assign({},LD.EXALL[ids[2]],{g:undefined,s:2})];
+    {const L0=LD.EX[tm],a=L0.find(e=>e.g),other=Object.keys(LD.EXALL).find(id=>!L0.some(e=>e.id===id));
+      const z={id:'sw1',date:t,type:tm,sets:{[a.id]:[{kg:10,reps:5}]},swap:{[a.id]:other}};
+      const L=LD.liveList(tm,z),r=L.find(e=>e.id===other),back=L.find(e=>e.id===a.id);
+      ok(r&&r.g===a.g&&r.s===Math.max(1,a.s-1),'replacement keeps the group and needs only the open sets');
+      ok(back&&!back.g&&back.s===1,'the logged original stays as a closed entry outside the group');
+      const last=L.map((e,i)=>e.g===a.g?i:-1).filter(i=>i>=0).pop();
+      ok(LLf.isGroupLast(L,last)&&L[last].id!==a.id,'the partner still ends the group, so the rest timer starts');
+      ok(LLf.finishCheck(z,L).total===L0.filter(e=>!e.opt).reduce((s,e)=>s+e.s,0),'set count stays the plan’s count after a swap');}
+    delete LD.EX[tm];}
   go('sumDone');LD.render();
   ok(/Strength B[^✓]*✓ · \d+ min · \d+ sets/.test(strip(view())),'Today says what was done: '+(strip(view()).match(/NOW.{0,160}/i)||[''])[0]);
   ok(!/<span><i aria-hidden="true">·<\/i><\/span>/.test(view()),'no lone separator in the headline');

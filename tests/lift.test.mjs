@@ -146,6 +146,12 @@ test('volume and time budget', () => {
   eq(L.budget(null, list, 45, 5).left, 45); eq(L.budget(null, list, 0, 5).left, null);
 });
 
+test('budget: in a superset only the last exercise of the group rests (report 11)', () => {
+  const list = [{ id: 'a1', s: 3, rest: '60 s', g: 'A' }, { id: 'a2', s: 3, rest: '60 s', g: 'A' }];
+  // a1: 3 × 45 s work, a2: 3 × (60 s rest + 45 s) → 135 + 315 = 450 s = 7.5 min
+  eq(L.budget(null, list, 45, 5).main, Math.round(7.5));
+});
+
 test('budget in words: the second figure is the total with the optional sets (QA 2 N11)', () => {
   const t = L.budgetText({ started: false, main: 23, opt: 32, left: 46 }, 46);
   eq(t.head + t.rest, '46 min budget · main sets ≈ 23 min · all incl. optional ≈ 55 min');

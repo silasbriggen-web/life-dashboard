@@ -229,7 +229,8 @@ function volume(z){
 function budget(z,list,max,now){
   const used=z&&z.start?Math.max(0,Math.round((now-z.start)/60000)):0;
   let main=0,opt=0;
-  (list||[]).forEach(ex=>{const open=Math.max(0,ex.s-doneSets(z,ex.id)),m=open*(restSec(ex)+45)/60;if(ex.opt)opt+=m;else main+=m;});
+  /* in a superset only the group's last exercise rests; the others count their 45 s of work */
+  (list||[]).forEach((ex,i)=>{const open=Math.max(0,ex.s-doneSets(z,ex.id)),m=open*((isGroupLast(list,i)?restSec(ex):0)+45)/60;if(ex.opt)opt+=m;else main+=m;});
   return {used:used,left:max?max-used:null,main:Math.round(main),opt:Math.round(opt),started:!!(z&&z.start)};
 }
 /* the budget line in words: the optional sets come on top of the main sets, so the second figure is the total */

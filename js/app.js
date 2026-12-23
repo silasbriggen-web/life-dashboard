@@ -370,8 +370,14 @@ function draftSet(tm,id,i,f,v){const d=ui.draft=ui.draft||{},k=dkey(tm,id,i);d[k
 const lastSetsFor=(id,tm,s)=>LL.lastSetsOf(state.sessions,id,tm,s);
 /* the template with today's swaps, and exercises the day has data for that the template does not list */
 function liveList(tm,sess){
-  const L=LL.effectiveList(EX[tm]||[],sess&&sess.swap,EXALL);
-  if(sess)Object.keys(sess.sets||{}).forEach(id=>{if(!L.some(e=>e.id===id)&&EXALL[id]&&(sess.sets[id]||[]).some(x=>x&&x.reps!=null))L.push(EXALL[id]);});
+  /* swapped mid-exercise: the replacement only needs the sets still open, and the sets already logged on the
+     original stay at the end as a closed entry (no superset group, so the partner still starts the rest timer) */
+  const L=LL.effectiveList(EX[tm]||[],sess&&sess.swap,EXALL).map(e=>{
+    const d=e.swapOf&&sess?LL.doneSets(sess,e.swapOf):0;
+    return d?Object.assign({},e,{s:Math.max(1,e.s-d)}):e;});
+  if(sess)Object.keys(sess.sets||{}).forEach(id=>{
+    const n=LL.doneSets(sess,id);
+    if(!L.some(e=>e.id===id)&&EXALL[id]&&n)L.push(Object.assign({},EXALL[id],{g:undefined,s:n,opt:false}));});
   return L;
 }
 function budgetHtml(tm,s){
@@ -431,7 +437,7 @@ function strengthHtml(tm,s){
     h+=warmHtml(ex);
     for(let i=0;i<ex.s;i++)h+=setRow(tm,ex,i,cur[i]||{},LL.suggest(ex,lastS,i));
     h+='<input class="in xnote" data-xn="'+esc(ex.id)+'" placeholder="Note for this exercise" value="'+esc(((sess&&sess.xn)||{})[ex.id]||'')+'">';
-    const orig=ex.swapOf||ex.id,cands=LL.candidates(ex,EX[tm],EXALL);
+    const orig=ex.swapOf||ex.id,cands=LL.candidates(EXALL[orig]||ex,EX[tm],EXALL).filter(c=>c.id!==ex.id); /* from the original: switch straight from one alternative to the other */
     if(ex.swapOf)h+='<div class="sm muted" style="margin-top:6px">Swapped for today · <button class="os-link" data-a="swapPick" data-orig="'+esc(orig)+'" data-to="">Back to '+esc((EX[tm].find(e=>e.id===orig)||{n:orig}).n)+'</button></div>';
     if(cands.length||ex.swapOf){
       h+='<div class="exm"><button class="ib t" data-a="swapOpen" data-ex="'+esc(ex.id)+'">Swap exercise</button></div>';
@@ -998,7 +1004,8 @@ const ACT={
    const o={kg:ex.sec?null:(dr.kg!=null?dr.kg:(v.kg!=null?v.kg:sg.kg)),reps:dr.reps!=null?dr.reps:sg.reps};
    if(dr.rir!=null)o.rir=dr.rir;
    z.sets[id][i]=o;if(ui.draft)delete ui.draft[dkey(tm,id,i)];
-   if(!z.start)z.start=Date.now();
+   /* the clock only counts on the day itself: a set added later to an old day gives it no duration */
+   if(ui.date===T()){if(!z.start)z.start=Date.now();z.last=Date.now();}
    save();
    const list=liveList(tm,z),k=list.findIndex(e=>e.id===id);
    /* what comes next: the next set of this exercise (or of the superset), else the next exercise */
@@ -1024,7 +1031,14 @@ const ACT={
    const z=state.sessions.find(q=>q.date===ui.date&&q.type===ui.stm);
    if(!z||!sessHasData(z)){toast('Log at least one set first');return;}
    if(LL.finishCheck(z,liveList(ui.stm,z)).ask&&!arm('finish'))return; /* few sets logged: the button asks once */
-   ui.armed=null;z.end=Date.now();if(z.start)z.min=Math.max(1,Math.round((z.end-z.start)/60000));
+   /* the workout ends with the last ✓, not with the tap: Finish an hour later, or a second time, keeps the duration;
+      a set added after Finish moves the end to that set */
+   ui.armed=null;
+   const endAt=z.last&&z.start&&z.last>z.start?z.last:null;
+   if(!z.end||(endAt&&endAt>z.end)){
+     z.end=endAt||z.end||Date.now();
+     if(z.start&&(endAt||(ui.date===T()&&z.min==null)))z.min=Math.max(1,Math.round((z.end-z.start)/60000));
+   }
    ACT.restStop(); /* the timer must not cover the summary */
    ui.sum=ui.date+'|'+ui.stm;save();render();window.scrollTo(0,0);
  },
@@ -1234,7 +1248,7 @@ window.LD={
   save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,catchUp:catchUp,byHand:byHand,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
-  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
+  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   unsaved:unsaved,
   updateReady(fn){ui.upd=fn;safeRender();}
 };
