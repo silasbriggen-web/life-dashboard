@@ -42,6 +42,7 @@ function mockClient(dev) {
         update(v) {
           const f = {};
           const b = { eq(c, val) { f[c] = val; return b; }, async select() {
+            if (server.duringWrite) { const h = server.duringWrite; server.duringWrite = null; await h(); } // something happens while the upload runs
             if (!server.row || f.updated_at !== server.row.updated_at) return { data: [], error: null };
             return { data: [{ updated_at: write(v.state) }], error: null };
           } };
@@ -201,6 +202,46 @@ await test('A3-H1 the other window has unsent changes, its event is lost, the OL
   await W1.sync();
   ok(hasSess(cloud(), 'unsentW2'), 'cloud: ' + ids(cloud()));
   ok(hasSess(W1.LD.state, 'unsentW2'), 'the old window shows it now');
+});
+
+await test('Review R1: window B saves while window A uploads: B’s change is still sent afterwards', async () => {
+  const [dev, A] = await ready('laptop', seed());
+  const B = openWindow(dev); B.signIn(); await B.sync();
+  step(); cardio(A, 'fromA');
+  server.duringWrite = async () => { step(); cardio(B, 'fromB'); deliver(dev); };
+  await A.sync();
+  ok(JSON.parse(dev.get(KEY + '.sync')).dirty === true, 'still dirty after A’s upload');
+  deliver(dev); await A.sync();
+  ok(hasSess(cloud(), 'fromA') && hasSess(cloud(), 'fromB'), 'cloud: ' + ids(cloud()));
+});
+await test('Review R2b: a workout deleted on the phone and logged again on the PC (same fixed id) is not removed later', async () => {
+  const [, P] = await ready('phone', seed());
+  const [, C] = await ready('pc');
+  P.ctx.navigator.onLine = false;
+  step(); logSet(P, 'A', 'sq', 0, 60, 8);
+  const pid = P.LD.state.sessions.find(x => x.date === T0 && x.type === 'A').id;
+  P.LD.ui.armed = null; P.act('delSess', { id: pid }); P.act('delSess', { id: pid });
+  ok(!P.LD.state.sessions.some(x => x.id === pid) && P.LD.state.tomb[pid], 'deleted on the phone');
+  step(); logSet(C, 'A', 'sq', 0, 100, 5); await C.sync();
+  eq(C.LD.state.sessions.find(x => x.date === T0 && x.type === 'A').id, pid, 'same id on the PC');
+  P.ctx.navigator.onLine = true; await P.sync();
+  // both change sessions again: the list is merged item by item, the tombstone is checked
+  step(); cardio(P, 'run1'); step(); logSet(C, 'A', 'sq', 1, 100, 5);
+  await P.sync(); await C.sync(); await P.sync();
+  for (const w of [P, C]) { const z = w.LD.state.sessions.find(x => x.id === pid); ok(z && z.sets.sq[0].kg === 100, w.dev.name + ' keeps the PC workout'); }
+  ok(cloud().sessions.find(x => x.id === pid), 'cloud keeps it');
+});
+await test('a deletion still wins over an older edit of the same session on the other device', async () => {
+  const init = seed();
+  const [, A] = await ready('A', init);
+  const [, B] = await ready('B');
+  A.ctx.navigator.onLine = false; B.ctx.navigator.onLine = false;
+  step(); B.LD.state.sessions.find(x => x.id === 'x1').note = 'older edit'; B.LD.save();
+  step(); A.act('delSess', { id: 'x1' }); A.act('delSess', { id: 'x1' });
+  step(); cardio(B, 'other'); // B changes the list too, so the tombstone decides
+  A.ctx.navigator.onLine = true; B.ctx.navigator.onLine = true;
+  await A.sync(); await B.sync(); await A.sync();
+  ok(!hasSess(cloud(), 'x1') && !hasSess(B.LD.state, 'x1'), 'stays deleted: ' + ids(cloud()));
 });
 
 /* ================= Audit 3, high 2: unreadable or missing local state ================= */
@@ -421,10 +462,10 @@ await test('A3-M6 Sim 10: the same workout opened offline on two devices is one 
 await test('A3-M6 doubles from before the fixed ids are joined on load, the other id stays deleted', async () => {
   const st = seed();
   st.sessions.push({ id: 's100', date: T0, type: 'B', sets: { pu: [{ kg: 10, reps: 6 }] }, note: 'iPhone' });
-  st.sessions.push({ id: 's200', date: T0, type: 'B', sets: { pu: [null, { kg: 10, reps: 5 }] }, note: 'Laptop' });
+  st.sessions.push({ id: 's200', date: T0, type: 'B', sets: { pu: [{ kg: 10, reps: 7 }, { kg: 10, reps: 5 }] }, note: 'Laptop' });
   const W = openWindow(device('x', { [KEY]: JSON.stringify(st) }), { cloud: false });
   const z = W.LD.state.sessions.filter(x => x.date === T0 && x.type === 'B');
-  eq(z.length, 1); eq(z[0].id, 's100'); eq(z[0].sets.pu.map(x => x.reps), [6, 5]);
+  eq(z.length, 1); eq(z[0].id, 's100'); eq(z[0].sets.pu.map(x => x.reps), [6, 5, 7], 'set 1 logged differently on both: both kept');
   ok(W.LD.state.tomb.s200, 'tombstoned');
 });
 

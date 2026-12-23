@@ -179,7 +179,8 @@ function migrate(){
   LP.migrateState(state); // the old built-in plan and custom.week/phases → state.plan (once; other data untouched)
   applyCustom();
 }
-const tombstone=id=>{state.tomb=state.tomb||{};state.tomb[id]=T();};
+/* the time of the deletion (not only the day): an item edited later on another device stays (js/sync.js merge) */
+const tombstone=id=>{state.tomb=state.tomb||{};state.tomb[id]=new Date().toISOString();};
 /* One-time fresh start: everything entered before TRACK goes (notes, sessions, tests, measurements),
    while values that Garmin or the scale filled in stay. Runs once per data set; the flag travels with the sync,
    so the other device does the same when it loads the old copy. */
@@ -337,15 +338,20 @@ function joinDoubles(){
     const keep=L[0];keep.sets=keep.sets||{};
     L.slice(1).forEach(o=>{
       Object.keys(o.sets||{}).forEach(ex=>{
-        const a=keep.sets[ex]=keep.sets[ex]||[];
-        (o.sets[ex]||[]).forEach((x,i)=>{if(x&&x.reps!=null&&!(a[i]&&a[i].reps!=null))a[i]=x;});
+        const a=keep.sets[ex]=keep.sets[ex]||[],extra=[];
+        (o.sets[ex]||[]).forEach((x,i)=>{
+          if(!x||x.reps==null)return;
+          if(!(a[i]&&a[i].reps!=null))a[i]=x;
+          else if(JSON.stringify(a[i])!==JSON.stringify(x))extra.push(x); // both logged this set differently: keep both
+        });
+        extra.forEach(x=>a.push(x));
       });
       if(o.note&&String(keep.note||'').indexOf(o.note)<0)keep.note=(keep.note?keep.note+' · ':'')+o.note;
       if(o.xn)keep.xn=Object.assign({},o.xn,keep.xn||{});
       if(o.swap)keep.swap=Object.assign({},o.swap,keep.swap||{});
       if(o.start&&(!keep.start||o.start<keep.start))keep.start=o.start;
       if(o.end&&(!keep.end||o.end>keep.end)){keep.end=o.end;if(keep.start)keep.min=Math.max(1,Math.round((keep.end-keep.start)/60000));}
-      drop.add(o.id);state.tomb[o.id]=T();
+      drop.add(o.id);state.tomb[o.id]=new Date().toISOString();
     });
   });
   if(drop.size)state.sessions=state.sessions.filter(z=>!drop.has(z.id));

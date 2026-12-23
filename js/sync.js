@@ -100,7 +100,9 @@ function stampOnly(){
 }
 function stamp(){const ch=stampOnly();if(ch&&LD.saveLocal)LD.saveLocal();return ch;}
 function resee(){seen=entries(LD.state);seenImp=impOf0(LD.state);}
-function setState(s){LD.setState(s);resee();}
+/* taking a state over (cloud copy, merge result): its differences are not edits of this window */
+let adopting=false;
+function setState(s){adopting=true;try{LD.setState(s);}finally{adopting=false;}resee();}
 /* a restored backup or spare copy replaces everything on purpose */
 function markImport(s){
   if(!isObj(s))return s;
@@ -116,6 +118,7 @@ function canon(v){
   return JSON.stringify(v,function(k,x){if(isObj(x)){const o={};Object.keys(x).sort().forEach(kk=>{o[kk]=x[kk];});return o;}return x;});
 }
 const same=(a,b)=>canon(a)===canon(b);
+const noMt=s=>{if(!isObj(s))return s;const o=Object.assign({},s);delete o.mt;return o;};
 /* the field that identifies the items of a list: 'id', else 'date' (test results), else 'from' (plan phases);
    date/from only if every item of all three versions has it and it is unique within each version */
 function listKey(l,r,b){
@@ -147,7 +150,9 @@ function merge3(b,r,l,d,ek,ctx){
       // lists of items with a key: sessions and measurements by id, test results by date, plan phases by start day
       const map=a=>{const m=new Map();(Array.isArray(a)?a:[]).forEach(x=>{if(isObj(x)&&x[kf]!=null)m.set(String(x[kf]),x);});return m;};
       const bm=map(b),rm=map(r),out=[],done=new Set();
-      const one=(id,lx,rx)=>{done.add(id);if(kf==='id'&&ctx.tomb[id])return;const v=merge3(bm.get(id),rx,lx,d+1,d===1?ek+'|'+id:ek,ctx);if(v!==undefined)out.push(v);};
+      // a tombstone removes the item, unless the item was edited after the deletion on a side that still has it
+      // (fixed ids: the same id can be a new workout on the other device)
+      const one=(id,lx,rx)=>{done.add(id);if(kf==='id'&&ctx.tomb[id]&&!(d===1&&ctx.alive(ek+'|'+id,lx,rx,ctx.tomb[id])))return;const v=merge3(bm.get(id),rx,lx,d+1,d===1?ek+'|'+id:ek,ctx);if(v!==undefined)out.push(v);};
       l.forEach(x=>one(String(x[kf]),x,rm.get(String(x[kf]))));
       r.forEach(x=>{const id=String(x[kf]);if(!done.has(id))one(id,undefined,x);});
       if(kf!=='id')out.sort((x,y)=>String(x[kf])<String(y[kf])?-1:String(x[kf])>String(y[kf])?1:0);
@@ -173,8 +178,14 @@ function merge3(b,r,l,d,ek,ctx){
 /* local / remote: states; times: {local, remote} fallback times when an entry has no edit time */
 function merge(baseS,remoteS,localS,times){
   const t=times||{};
-  const tomb=Object.assign({},(remoteS&&remoteS.tomb)||{},(localS&&localS.tomb)||{});
-  const ctx={tomb:tomb,lost:{l:false,r:false},win:ek=>{
+  // tombstones of both sides; the same id on both: the later deletion
+  const tomb=Object.assign({},(remoteS&&remoteS.tomb)||{});
+  Object.keys((localS&&localS.tomb)||{}).forEach(k=>{const v=localS.tomb[k];if(!tomb[k]||ms(v)>ms(tomb[k]))tomb[k]=v;});
+  const mtOf=(s,k)=>ms(s&&s.mt&&s.mt[k]);
+  const ctx={tomb:tomb,lost:{l:false,r:false},
+    // old tombstones hold only the day: they count as the end of that day (as strict as before)
+    alive:(k,lx,rx,at)=>Math.max(lx!==undefined?mtOf(localS,k):0,rx!==undefined?mtOf(remoteS,k):0)>(/^\d{4}-\d{2}-\d{2}$/.test(String(at))?ms(at+'T23:59:59Z'):ms(at)),
+    win:ek=>{
     const lt=ms(localS&&localS.mt&&localS.mt[ek])||ms(t.local),rt=ms(remoteS&&remoteS.mt&&remoteS.mt[ek])||ms(t.remote);
     return lt>rt?'l':'r';
   }};
@@ -262,14 +273,19 @@ async function pushNow(expect,cmp){
   const at=await writeRemote(snap,expect,plain);
   if(at==null){failedAt=expect;return false;}
   failedAt=null;
+  // while the upload ran, this window or another one may have saved: then the state still has unsent changes
+  if(LD.catchUp)LD.catchUp();
+  refresh();
   meta.remoteAt=at;setBase(snap,at);
-  meta.dirty=seq!==mySeq;meta.lastOk=new Date().toISOString();meta.uid=user.id;saveMeta();
+  meta.dirty=seq!==mySeq||canon(noMt(LD.state))!==canon(noMt(snap));meta.lastOk=new Date().toISOString();meta.uid=user.id;saveMeta();
   if(meta.dirty)again=true; // edited while the upload ran
   return true;
 }
 function adopt(r){
   setState(clone(r.state));meta.remoteAt=r.updated_at;setBase(r.state,r.updated_at);
-  meta.dirty=false;meta.lastOk=new Date().toISOString();meta.uid=user.id;saveMeta();
+  // still dirty if the result is not the cloud copy (another window's unsent changes were merged in while saving)
+  meta.dirty=canon(noMt(LD.state))!==canon(noMt(r.state));if(meta.dirty)again=true;
+  meta.lastOk=new Date().toISOString();meta.uid=user.id;saveMeta();
 }
 const spare=(s,why)=>{if(!keepSpare(clone(s),why))throw new Error(FULL);};
 /* One sync round: pull if the cloud is newer, push if we have local changes. */
@@ -343,7 +359,7 @@ function choose(keep){
     // the answer to "much less data than in the cloud": send it anyway, or take the cloud copy
     if(keep==='local'){shrink.ok=true;return syncOnce();}
     shrink=null;
-    return fetchRemote().then(rm=>{if(rm){spare(LD.state,'This device’s data before you loaded the cloud copy (it had much less in it)');adopt(rm);}LD.render();}).catch(e=>{setStatus('err',(e&&e.message)||String(e));});
+    return fetchRemote().then(rm=>{if(LD.flush)LD.flush();if(LD.catchUp)LD.catchUp();if(rm){spare(LD.state,'This device’s data before you loaded the cloud copy (it had much less in it)');adopt(rm);}LD.render();}).catch(e=>{setStatus('err',(e&&e.message)||String(e));});
   }
   if(!r)return Promise.resolve();
   choice=null;
@@ -360,7 +376,7 @@ function choose(keep){
    saved since this one last read or wrote. anc = what this window last read/wrote, other = what is stored now,
    LD.state = this window. Returns the merged state; nothing of either window is lost. */
 function mergeWindows(anc,other,mine){
-  if(stampOnly())pendDirty=true; // this window's own edits get their edit times first
+  if(!adopting&&stampOnly())pendDirty=true; // this window's own edits get their edit times first
   const ai=impOf(anc),oi=impOf(other),mi=impOf(mine);
   let out;
   if(oi&&oi!==ai&&mi===ai){keepSpare(clone(mine),'This window’s data before it took over the backup restored in your other window');out=other;}
