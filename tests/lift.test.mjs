@@ -146,6 +146,26 @@ test('volume and time budget', () => {
   eq(L.budget(null, list, 45, 5).left, 45); eq(L.budget(null, list, 0, 5).left, null);
 });
 
+test('Spec 4.1: «Short» keeps the first 3 exercises with 2 sets; a superset at place 3 stays whole (4)', () => {
+  const six = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({ id, s: 3 }));
+  const r = L.modeList(six, 'short', null);
+  eq(r.list.map(e => e.id + e.s), ['a2', 'b2', 'c2']); eq(r.rest.map(e => e.id), ['d', 'e', 'f']);
+  const ss = six.map((e, i) => i === 2 || i === 3 ? Object.assign({}, e, { g: 'X' }) : e);
+  eq(L.modeList(ss, 'short', null).list.map(e => e.id), ['a', 'b', 'c', 'd']);
+  eq(L.modeList(six, 'easy', null).list.length, 6); eq(L.modeList(six, null, null).rest, []);
+});
+test('Spec 4.3: sets logged before «Short» stay', () => {
+  const six = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({ id, s: 4 }));
+  const z = { sets: { a: [{ reps: 5 }, { reps: 5 }, { reps: 5 }], e: [{ reps: 8 }] } };
+  const r = L.modeList(six, 'short', z);
+  eq(r.list.map(e => e.id + e.s), ['a3', 'b2', 'c2', 'e4']); ok(!r.rest.some(e => e.id === 'e'));
+});
+test('Spec 4.6: last note of the exercise, the swapped one shows its own', () => {
+  const ss = [{ date: '2027-01-01', xn: { a: 'elbow ok', b: 'seat 4' } }, { date: '2027-01-03', xn: { a: '  ' } }, { date: '2027-01-05', xn: { a: 'later' } }];
+  eq(L.lastNote(ss, 'a', '2027-01-04'), { date: '2027-01-01', text: 'elbow ok' });
+  eq(L.lastNote(ss, 'b', '2027-01-04').text, 'seat 4'); eq(L.lastNote(ss, 'c', '2027-01-04'), null);
+});
+
 test('budget: in a superset only the last exercise of the group rests (report 11)', () => {
   const list = [{ id: 'a1', s: 3, rest: '60 s', g: 'A' }, { id: 'a2', s: 3, rest: '60 s', g: 'A' }];
   // a1: 3 × 45 s work, a2: 3 × (60 s rest + 45 s) → 135 + 315 = 450 s = 7.5 min

@@ -201,6 +201,17 @@ try{
     st.sessions.push({id:'gO1',gid:'O1',date:d3,type:'cardio',kind:'Zwift',min:60},{id:'gO2',gid:'O2',date:d3,type:'cardio',kind:'Zwift',min:60});G.merge();
     ok(st.sessions.filter(z=>z.date===d3&&z.gid).length===2,'two old + two new copies of two rides → two sessions, not one');
     st.sessions=keepS;st.gdel=keepDel;st.tomb=keepTomb;G.useRows({});LD.render();}
+  // Spec 4 in the gym log: «Short» folds the rest away, «Easy» shows the card with Done and «Log strength anyway»
+  {const d1=LD.add(t,1),keepD=st.days[d1],tb=LD.ui.tab;
+    st.days[d1]={plan:'A',mode:'short'};LD.ui.tab='train';LD.ui.date=d1;LD.ui.tmode='day';LD.ui.slot=null;LD.render();let v=view();
+    const main=v.split('Not today')[0];
+    ok(/Short version/.test(v)&&/Not today · \d+ more exercise/.test(v),'Short: the rest is folded under «Not today»');
+    ok((main.match(/data-a="setOk"/g)||[]).length<=8,'Short: about 3 exercises × 2 sets before the fold');
+    st.days[d1]={plan:'A',mode:'easy'};LD.render();v=view();
+    ok(/Log strength anyway/.test(v)&&/data-a="osDone"/.test(v)&&!/data-a="setOk"/.test(v),'Easy: the card instead of the log');
+    go('logAnyway',{k:d1+'|A'});ok(/data-a="setOk"/.test(view()),'«Log strength anyway» opens the log');
+    st.days[d1]={plan:'A'};LD.ui.logAnyway=null;LD.render();ok(!/Not today/.test(view()),'without the mode the full list is back');
+    if(keepD)st.days[d1]=keepD;else delete st.days[d1];LD.ui.date=t;LD.ui.tab=tb;LD.render();}
   // Spec 1: the evening push uses the whole day: skipped morning without evening → rest; an added session → both names
   {const PD=()=>window.LDPush.planDays(),d1=LD.add(t,1),keepD=st.days[d1];
     const pick=()=>PD().find(x=>x.d===d1);

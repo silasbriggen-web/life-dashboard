@@ -380,10 +380,20 @@ function liveList(tm,sess){
     if(!L.some(e=>e.id===id)&&EXALL[id]&&n)L.push(Object.assign({},EXALL[id],{g:undefined,s:n,opt:false}));});
   return L;
 }
+/* the mode of this strength session on day s (Spec 4): days[s].mode for the morning one, modePm for the evening one */
+function modeOf(tm,s){
+  const x=state.days[s]||{},p=planFor(s),pm=LP.pmOf(state.plan,s,x,PT);
+  if(p&&p.k==='s'&&p.tm===tm&&!x.skip)return x.mode||null;
+  if(pm&&pm.k==='s'&&pm.tm===tm)return x.modePm||null;
+  return null;
+}
+/* what the log shows and counts: the list with today's swaps, shortened on a «Short» day */
+const shownList=(tm,sess,s)=>LL.modeList(liveList(tm,sess),modeOf(tm,s),sess);
 function budgetHtml(tm,s){
   const sess=state.sessions.find(z=>z.date===s&&z.type===tm),max=(state.plan.templates&&state.plan.templates[tm]&&state.plan.templates[tm].max)||(PT[tm]&&PT[tm].min)||0;
   if(!max||s!==T()||dow(s)>=5)return ''; /* time limit only Mon–Fri, none at the weekend */
-  const b=LL.budgetText(LL.budget(sess,liveList(tm,sess),max,Date.now()),max);
+  const mx=modeOf(tm,s)==='short'?Math.min(max,25):max; /* «Short»: about 25 min */
+  const b=LL.budgetText(LL.budget(sess,shownList(tm,sess,s).list,mx,Date.now()),mx);
   return '<b class="'+(b.bad?'bad':'')+'">'+b.head+'</b>'+b.rest;
 }
 function updBudget(){const el=$('#tb');if(el&&ui.stm)el.innerHTML=budgetHtml(ui.stm,ui.date);}
@@ -420,12 +430,19 @@ function strengthHtml(tm,s){
   ui.stm=tm;
   const sess=state.sessions.find(z=>z.date===s&&z.type===tm),last=lastSession(tm,s);
   if(sess&&ui.sum===s+'|'+tm)return sumHtml(tm,s,sess);
-  const list=liveList(tm,sess),tpl=(state.plan.templates||{})[tm]||{};
+  const md=modeOf(tm,s),ML=shownList(tm,sess,s),list=ML.list,tpl=(state.plan.templates||{})[tm]||{};
+  /* «Easy» / «On the road» (Spec 4): no gym log, the day's text with Done; the log stays one tap away */
+  if((md==='easy'||md==='travel')&&!(sess&&sessHasData(sess))&&ui.logAnyway!==s+'|'+tm){
+    const k=planFor(s).tm===tm?'main':'pm',dn=((state.days[s]||{}).done||{})[k];
+    return '<section class="card"><div class="lab">'+(md==='easy'?'Easy instead':'On the road')+' · '+esc(TNAME[tm]||tm)+'</div><p>'+(md==='easy'?'30 min easy Zone 2 or a walk, then 10 min mobility. No intervals, no heavy sets.':'20 min, no equipment: 3 rounds of 10 push-ups, 15 squats, 10 lunges per leg, 10 dead bugs, 30 s rest.')+'</p>'
+      +'<div class="btns">'+(dn?'<span class="sm">✓ Done</span>':'<button class="btn" data-a="osDone" data-d="'+s+'" data-k="'+k+'">Done</button>')+'<button class="btn ghost" data-a="logAnyway" data-k="'+esc(s+'|'+tm)+'">Log strength anyway</button></div></section>';
+  }
   let h='<p class="os-intro"><b>'+esc(TNAME[tm])+'</b> · warm up 8 min, leave 1–2 reps in reserve on the main lifts.'+(last?' Last time: '+fmtS(last.date)+'.':' First time: start light.')+'</p>';
   const tb=budgetHtml(tm,s);
   h+='<div class="tbar sm" id="tb"'+(tb?'':' hidden')+'>'+tb+'</div>';
   if(tpl.note)h+='<p class="sm muted">'+esc(tpl.note)+'</p>';
-  list.forEach((ex,k)=>{
+  if(md==='short')h+='<p class="sm"><b>Short version</b> · the first 3 exercises, 2 working sets each.</p>';
+  const exHtml=(ex,k,list)=>{
     const cur=(sess&&sess.sets[ex.id])||[],lastS=lastSetsFor(ex.id,tm,s),lastTxt=setsTxt(ex,lastS),hn=last&&last.sets[ex.id]?hintFor(ex,last):null;
     const grp=ex.g?list.filter(e=>e.g===ex.g):[],gi=grp.indexOf(ex),ssTag=ex.g?String.fromCharCode(65+list.filter((e,j)=>j<k&&e.g&&e.g!==ex.g&&list.findIndex(f=>f.g===e.g)===j).length)+(gi+1):'';
     h+='<div class="ex'+(ex.opt?' opt':'')+(ex.g?' ss'+(gi===0?' ss-first':'')+(gi===grp.length-1?' ss-last':''):'')+'"><div class="exh"><span><b>'+esc(ex.n)+'</b>'+(ex.opt?'<span class="optb">Optional</span>':'')+'<span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></span>'
@@ -434,6 +451,8 @@ function strengthHtml(tm,s){
     if(ex.note)h+='<div class="sm muted" style="margin-top:4px">'+esc(ex.note)+'</div>';
     h+='<div class="exm"><span>'+(lastTxt?'Last: '+esc(lastTxt):'No previous session')+'</span>'+(ex.sec?'':'<label>Target <input class="in" inputmode="decimal" placeholder="kg" data-bind="targets|'+esc(ex.id)+'" data-t="n" value="'+esc(state.targets[ex.id]!=null?state.targets[ex.id]:'')+'"></label>')+'</div>';
     if(hn)h+='<div class="exm" style="margin-top:4px"><span class="sm '+(hn.up?'hint':'hint hold')+'">'+esc(hn.text)+'</span></div>';
+    const ln=LL.lastNote(state.sessions,ex.id,s);
+    if(ln)h+='<div class="sm muted" style="margin-top:4px">Last note: '+esc(ln.text)+' <em>('+esc(fmtS(ln.date))+')</em></div>';
     h+=warmHtml(ex);
     for(let i=0;i<ex.s;i++)h+=setRow(tm,ex,i,cur[i]||{},LL.suggest(ex,lastS,i));
     h+='<input class="in xnote" data-xn="'+esc(ex.id)+'" placeholder="Note for this exercise" value="'+esc(((sess&&sess.xn)||{})[ex.id]||'')+'">';
@@ -444,9 +463,15 @@ function strengthHtml(tm,s){
       if(ui.swapFor===ex.id)h+='<div class="swaps">'+(cands.length?cands.map(c=>'<button class="btn ghost" data-a="swapPick" data-orig="'+esc(orig)+'" data-to="'+esc(c.id)+'">'+esc(c.n)+'</button>').join(''):'<span class="sm muted">No alternatives known for this exercise.</span>')+'</div>';
     }
     h+='</div>';
-  });
+  };
+  list.forEach((ex,k)=>exHtml(ex,k,list));
+  if(ML.rest.length){ /* «Short»: the rest, folded away; open it to log one anyway */
+    h+='<details class="ex-rest"><summary class="sm">Not today · '+ML.rest.length+' more exercise'+(ML.rest.length>1?'s':'')+'</summary>';
+    ML.rest.forEach((ex,k)=>exHtml(ex,k,ML.rest));h+='</details>';
+  }
   h+='<section class="card"><div class="lab">Session note</div><input class="in" data-sn="1" placeholder="How did it feel?" value="'+esc(sess?sess.note:'')+'"></section>';
   const fc=LL.finishCheck(sess,list);
+  if(ui.logAnyway===s+'|'+tm&&(md==='easy'||md==='travel'))h='<p class="sm muted">'+(md==='easy'?'Easy day':'On the road')+' · logging anyway.</p>'+h;
   h+='<div class="btns"><button class="btn'+(ui.armed==='finish'?' warn':'')+'" data-a="finish">'+(ui.armed==='finish'?fc.logged+' of '+fc.total+' sets logged · tap again to finish':'Finish workout')+'</button></div>';
   return h+'<div class="rest-space" aria-hidden="true"></div>'; /* room below the last set: the rest bar never covers it */
 }
@@ -1010,7 +1035,7 @@ const ACT={
    /* the clock only counts on the day itself: a set added later to an old day gives it no duration */
    if(ui.date===T()){if(!z.start)z.start=Date.now();z.last=Date.now();}
    save();
-   const list=liveList(tm,z),k=list.findIndex(e=>e.id===id);
+   const list=shownList(tm,z,ui.date).list,k=list.findIndex(e=>e.id===id);
    /* what comes next: the next set of this exercise (or of the superset), else the next exercise */
    const left=e=>(z.sets[e.id]||[]).filter(x=>x&&x.reps!=null).length<e.s;
    const grp=k>=0&&list[k].g?list.filter(e=>e.g===list[k].g):[];
@@ -1033,7 +1058,7 @@ const ACT={
  finish:()=>{
    const z=state.sessions.find(q=>q.date===ui.date&&q.type===ui.stm);
    if(!z||!sessHasData(z)){toast('Log at least one set first');return;}
-   if(LL.finishCheck(z,liveList(ui.stm,z)).ask&&!arm('finish'))return; /* few sets logged: the button asks once */
+   if(LL.finishCheck(z,shownList(ui.stm,z,ui.date).list).ask&&!arm('finish'))return; /* few sets logged: the button asks once */
    /* the workout ends with the last ✓, not with the tap: Finish an hour later, or a second time, keeps the duration;
       a set added after Finish moves the end to that set */
    ui.armed=null;
@@ -1059,6 +1084,7 @@ const ACT={
  },
  dprev:()=>{ui.date=add(ui.date,-1);render();},
  dnext:()=>{ui.date=add(ui.date,1);render();},
+ logAnyway:t=>{ui.logAnyway=t.dataset.k;render(false);},
  slotSel:t=>{ui.slot={d:ui.date,k:t.dataset.k};ui.armed=null;ui.swapFor=null;render(false);},
  tmode:t=>{ui.tmode=t.dataset.m;ui.armed=null;ui.swapFor=null;ui.sum=null;render(false);window.scrollTo(0,0);},
  addCardio:()=>{

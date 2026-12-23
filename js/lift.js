@@ -246,10 +246,32 @@ function finishCheck(z,list){
   (list||[]).forEach(ex=>{const d=doneSets(z,ex.id);logged+=d;if(!ex.opt)total+=ex.s;});
   return {logged:logged,total:total,ask:total>0&&logged<total/2};
 }
+/* Spec 4 «Short»: the first 3 exercises (optional ones not counted), 2 working sets each; a superset that starts among
+   them stays whole. Sets already logged always stay (a kept exercise keeps at least its logged sets, another one with
+   logged sets stays in the list).
+   Returns {list, rest}: rest = the exercises left for «Not today». Other modes: the list as it is. */
+function modeList(list,mode,z){
+  list=list||[];if(mode!=='short')return {list:list,rest:[]};
+  const keep=new Set();let n=0;
+  list.forEach(ex=>{if(n>=3||ex.opt||keep.has(ex.id))return;n++;
+    if(ex.g)list.forEach(e=>{if(e.g===ex.g)keep.add(e.id);});else keep.add(ex.id);});
+  const out=[],rest=[];
+  list.forEach(ex=>{const d=doneSets(z,ex.id);
+    if(keep.has(ex.id))out.push(Object.assign({},ex,{s:Math.max(Math.min(ex.s,2),d)}));
+    else if(d)out.push(ex); /* started anyway (or before «Short» was set): it stays with all its sets */
+    else rest.push(ex);});
+  return {list:out,rest:rest};
+}
+/* the note of the last session with a note for this exercise (by its own id: a swapped exercise shows its own) */
+function lastNote(sessions,id,before){
+  let best=null;
+  (sessions||[]).forEach(z=>{const t=z&&z.xn&&z.xn[id];if(!t||!String(t).trim()||!(z.date<before))return;if(!best||z.date>best.date)best={date:z.date,text:String(t).trim()};});
+  return best;
+}
 /* a short name for tight places (rest bar): without the part in brackets */
 const shortName=n=>String(n||'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+/g,' ').trim()||String(n||'');
 
-const api={restSec:restSec,lastSetsOf:lastSetsOf,suggest:suggest,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
+const api={modeList:modeList,lastNote:lastNote,restSec:restSec,lastSetsOf:lastSetsOf,suggest:suggest,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.LDLift=Object.assign(root.LDLift||{},api);
 })(typeof window!=='undefined'?window:globalThis);
