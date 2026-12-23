@@ -45,6 +45,8 @@ function morning(t){
   const y=r[LD.add(t,-1)];
   return y&&(num(y.hrv)!=null||num(y.rhr)!=null)?{d:LD.add(t,-1),x:y}:null;
 }
+/* intervals.icu sleep quality: 1 is the best, 4 the worst (Audit 4), so it is shown as a word, not "1 / 4" */
+const SLEEPQ={1:'Great',2:'Good',3:'Average',4:'Poor'};
 /* how long ago an ISO time was, in words ("12 min ago", "5 h ago", "3 days ago"); '' when unknown */
 function agoText(iso,now){
   const ms=(now||Date.now())-Date.parse(iso||'');if(!isFinite(ms))return '';
@@ -1185,7 +1187,7 @@ function sleepDetail(){
   const S=series('sleep_h',R,t),s=sumStats(S),s7=series('sleep_h',7,t).filter(p=>p.v!=null);
   const debt=s7.reduce((a,p)=>a+Math.max(0,8-p.v),0);
   let h=back+hero('Today · Sleep',num(x.sleep_h)!=null?fmtH(num(x.sleep_h))+' asleep.':'No sleep data yet.',num(x.sleep_score)!=null?'Score '+Math.round(x.sleep_score)+'.':'',[s?'Average <b>'+fmtH(s.avg)+'</b> over '+R+' days':null],rangeSeg());
-  h+=sec('Last night',P(statsGrid([stat('Asleep',fmtH(num(x.sleep_h)),''),num(x.sleep_score)!=null?stat('Score',Math.round(x.sleep_score),''):null,num(x.sleep_q)!=null?stat('Quality',x.sleep_q,'/ 4'):null,
+  h+=sec('Last night',P(statsGrid([stat('Asleep',fmtH(num(x.sleep_h)),''),num(x.sleep_score)!=null?stat('Score',Math.round(x.sleep_score),''):null,num(x.sleep_q)!=null?stat('Quality',SLEEPQ[Math.round(num(x.sleep_q))]||x.sleep_q,''):null,
     num(x.sleep_hr)!=null?stat('Sleeping HR',Math.round(x.sleep_hr),'bpm'):null,num(x.hrv)!=null?stat('HRV',x.hrv,'ms'):null,num(x.spo2)!=null?stat('SpO₂',x.spo2,'%'):null,num(x.resp)!=null?stat('Respiration',x.resp,'br/min'):null])));
   h+=sec('Sleep debt · 7 nights',P('<div class="os-num2">'+fmtH(debt)+'</div><p class="os-note">Hours missing to 8 h, added up over the last '+s7.length+' nights. Two early nights pay most of it back.</p>'));
   h+=sec('Sleep · '+R+' days',metricBody('sleep_h',S,{noWeeks:0}));
@@ -1224,7 +1226,7 @@ function actDetail(id,d){
     run&&a.km&&a.min?stat('Pace',pace(a.min,a.km),'/km'):a.kmh?stat('Speed',a.kmh,'km/h',a.kmh_max?'max '+a.kmh_max:''):null,
     a.load!=null?stat('Load',Math.round(a.load),'TSS'):null,a.trimp?stat('TRIMP',a.trimp,''):null,a.elev?stat('Climb',a.elev,'m'):null,a.kcal?stat('Energy',a.kcal,'kcal'):null,
     a.cad?stat('Cadence',a.cad,run?'spm':'rpm'):null,a.temp!=null?stat('Temperature',Math.round(a.temp),'°C'):null,stat('Where',a.trainer?'Indoor':'Outdoor','')])));
-  if(a.watts||a.np)h+=sec('Power',P(statsGrid([a.watts?stat('Average',Math.round(a.watts),'W'):null,a.np?stat('Normalized',Math.round(a.np),'W'):null,a.w_max?stat('Max',Math.round(a.w_max),'W'):null,
+  if(a.watts||a.np)h+=sec('Power',P(statsGrid([a.watts?stat('Average',Math.round(a.watts),'W'):null,a.np?stat('Normalized',Math.round(a.np),'W'):null,a.w_max?stat('Pmax (model)',Math.round(a.w_max),'W'):null, /* intervals.icu sends no measured maximum: this is its power-model Pmax */
     a.watts&&kg?stat('Per kg',(a.watts/kg).toFixed(2),'W/kg','at '+LD.r1(kg)+' kg'):null,a['if']?stat('Intensity',a['if'],'IF'):null,a.vi?stat('Variability',a.vi,'VI','1.00 = perfectly steady'):null,
     a.ftp?stat('FTP used',a.ftp,'W'):null,a.eftp?stat('Estimated FTP',a.eftp,'W','from this ride'):null])+zoneBar(a.pz,'Power zones')));
   if(a.hr)h+=sec('Heart rate',P(statsGrid([stat('Average',Math.round(a.hr),'bpm',hrMax?Math.round(a.hr/hrMax*100)+' % of max':''),a.hr_max?stat('Max',a.hr_max,'bpm'):null,a.lthr?stat('Threshold',a.lthr,'bpm','LTHR'):null,

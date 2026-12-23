@@ -130,5 +130,14 @@ await test('Agent 24: the run hint uses the weather at the run’s own time (06:
   eq(B.weatherInfo(T, [{ p: lift, at: '06:00' }]).run, '', 'no run: no hint');
 });
 
+await test('Audit 4: sleep quality 1 (best on intervals.icu) shows as "Great", not "1 / 4"', async () => {
+  server.garmin_daily = () => ({ data: [{ date: T, data: { hrv: 55, sleep_h: 7.5, sleep_q: 1 }, updated_at: iso(0) }], error: null });
+  await G.refresh();
+  LD.ui.tab = 'today'; LD.ACT.osD({ dataset: { t: 'sleep' } });
+  const h = el('#view').innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+  ok(/Quality Great/.test(h) && !/\/ 4/.test(h), (h.match(/Last night.{0,160}/) || [''])[0]);
+  LD.ui.osD = null;
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

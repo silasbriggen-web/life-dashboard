@@ -86,6 +86,13 @@ class Curves(unittest.TestCase):
         pts = si.curve_points(self.curve("x", 10, "distance", [5000], [1500]), "distance", [5000], {}, False)
         self.assertEqual(pts["v"], [1500])
 
+    def test_pace_never_from_a_shorter_distance(self):
+        # Audit 4: the longest efforts were 9.75 and 20.5 km -> no 10 km and no half marathon time
+        pts = si.curve_points(self.curve("x", 10, "distance", [5000, 9750, 20500], [1500, 3000, 6500]), "distance", si.PACE_M, {}, False)
+        self.assertEqual(pts["x"], [5000])
+        pts = si.curve_points(self.curve("x", 10, "distance", [10050], [3100]), "distance", [10000], {}, False)
+        self.assertEqual(pts["v"], [3100])
+
     def test_power_curve_nearest_point_and_nulls(self):
         c = self.curve("42 days", 42, "secs", [1, 60, 299, 1200], [900, 400, None, 250])
         pts = si.curve_points(c, "secs", si.POWER_SECS, {}, False)

@@ -55,7 +55,18 @@ def fetch(url: str) -> list[dict]:
     return out
 
 
+def load_old(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        return old if isinstance(old, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def main() -> None:
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "brief.json")
+    old = load_old(path)
     brief: dict = {"generated": datetime.now(timezone.utc).isoformat()}
     for key, feeds in FEEDS.items():
         items = []
@@ -74,7 +85,10 @@ def main() -> None:
         print(f"{key}: {len(brief[key])}")
     if not any(brief[k] for k in FEEDS):
         sys.exit("All feeds failed or were empty: data/brief.json left unchanged.")
-    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "brief.json")
+    for k in FEEDS:  # one feed down: keep its last list instead of an empty section (Audit 4)
+        if not brief[k] and isinstance(old.get(k), list) and old[k]:
+            brief[k] = old[k]
+            print(f"::warning::{k}: feed empty or failed, kept the previous list")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(brief, f, ensure_ascii=False, indent=1)

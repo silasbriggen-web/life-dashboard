@@ -287,9 +287,12 @@ def curve_points(curve, xkey: str, targets: list, acts: dict, with_dates: bool) 
         return None
     out = {"x": [], "v": [], "d": []}
     for t in targets:
-        best = None  # index of the closest x within 3 %
+        best = None  # index of the closest x within 3 % (durations); distances only at or up to 1 % past the target,
+        # so a 9.75 km best is never shown as a 10 km time (Audit 4)
         for i, x in enumerate(xs):
-            if num(x) is None or i >= len(vs) or num(vs[i]) is None or abs(x - t) > t * 0.03:
+            if num(x) is None or i >= len(vs) or num(vs[i]) is None:
+                continue
+            if (not t <= x <= t * 1.01) if xkey == "distance" else abs(x - t) > t * 0.03:
                 continue
             if best is None or abs(x - t) < abs(xs[best] - t):
                 best = i
