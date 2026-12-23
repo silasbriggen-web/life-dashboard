@@ -58,7 +58,7 @@ class Build(unittest.TestCase):
         self.assertNotIn("hrr", a)
 
     def test_activity_without_extras_and_odd_summary(self):
-        act = {"id": 8, "type": "WeightTraining", "start_date_local": "2026-12-03T18:00:00", "interval_summary": None,
+        act = {"id": 8, "type": "WeightTraining", "start_date_local": "2026-12-03T18:00:00", "elapsed_time": 3000, "interval_summary": None,
                "icu_lap_count": 0, "polarization_index": None, "gap": None}
         a = self.run_build([], [act])[0]["activities"][0]
         for k in ("laps", "intv", "pi", "gap_kmh", "stride"):
@@ -159,27 +159,130 @@ class Extras(unittest.TestCase):
             si.add_extras(rows, "2026-12-21", True)
         self.assertEqual(rows[0]["curves"], {"at": "2026-12-21"})
 
-    def test_existing_extras_are_carried_not_refetched(self):
+    def test_stored_extras_are_not_refetched(self):
         rows = [{"date": "2026-12-21", "hrv": 50}]
         have = {"curves": {"at": "2026-12-21", "pace": {}}, "records": {"ftp": {"w": 200}}}
-        with mock.patch.object(si, "existing_extras", return_value=have), \
-                mock.patch.object(si, "daily_extras", side_effect=AssertionError("refetched")):
-            si.add_extras(rows, "2026-12-21", False)
-        self.assertEqual(rows[0]["records"], {"ftp": {"w": 200}})
+        with mock.patch.object(si, "daily_extras", side_effect=AssertionError("refetched")):
+            si.add_extras(rows, "2026-12-21", False, have)
+        self.assertEqual(rows, [{"date": "2026-12-21", "hrv": 50}])  # merge_day keeps the stored ones
+        self.assertEqual(si.merge_day(have, rows[0])["records"], {"ftp": {"w": 200}})
 
     def test_new_day_without_stored_extras_fetches(self):
         rows = [{"date": "2026-12-21"}]
-        with mock.patch.object(si, "existing_extras", return_value={}), \
-                mock.patch.object(si, "daily_extras", return_value={"curves": {"at": "x"}}) as d:
-            si.add_extras(rows, "2026-12-21", False)
+        with mock.patch.object(si, "daily_extras", return_value={"curves": {"at": "x"}}) as d:
+            si.add_extras(rows, "2026-12-21", False, None)
         d.assert_called_once()
         self.assertIn("curves", rows[0])
+
+    def test_missing_records_or_a_new_activity_fetch_again(self):
+        # Audit 4: curves there but records missing -> retried the same day; a ride after the first run -> refreshed
+        cases = (({"curves": {"at": "x"}}, []),
+                 ({"curves": {"at": "x"}, "records": {"ftp": {"w": 1}}, "activities": [{"id": "i1"}]}, [{"id": "i1"}, {"id": "i2"}]))
+        for have, acts in cases:
+            rows = [{"date": "2026-12-21", "activities": acts}]
+            with mock.patch.object(si, "daily_extras", return_value={"records": {"ftp": {"w": 2}}}) as d:
+                si.add_extras(rows, "2026-12-21", False, have)
+            d.assert_called_once()
+            self.assertEqual(rows[0]["records"], {"ftp": {"w": 2}})
+
+    def test_failed_fetch_on_a_new_day_never_deletes_stored_curves(self):
+        # Audit 4 high: extras fail on a new day -> yesterday's row keeps its curves (merged, not replaced)
+        stored = {"2026-12-20": {"date": "2026-12-20", "hrv": 50, "curves": {"at": "2026-12-20"}, "records": {"ftp": {"w": 200}}}}
+        rows = [{"date": "2026-12-20", "hrv": 51}, {"date": "2026-12-21", "hrv": 52}]
+        with mock.patch.object(si, "daily_extras", return_value={}):
+            si.add_extras(rows, "2026-12-21", False, stored.get("2026-12-21"))
+        out = [si.merge_day(stored.get(r["date"]), r) for r in rows]
+        self.assertEqual(out[0]["curves"], {"at": "2026-12-20"})
+        self.assertEqual(out[0]["records"], {"ftp": {"w": 200}})
+        self.assertEqual(out[0]["hrv"], 51)
 
     def test_extras_can_be_switched_off(self):
         rows = [{"date": "2026-12-21"}]
         with mock.patch.dict(os.environ, {"SYNC_EXTRAS": "0"}), mock.patch.object(si, "daily_extras", side_effect=AssertionError):
             si.add_extras(rows, "2026-12-21", True)
         self.assertEqual(rows, [{"date": "2026-12-21"}])
+
+
+class MergeOnUpload(unittest.TestCase):
+    """Spec 5 A: a filled field is never replaced by an empty one; shells are counted, not stored."""
+    FULL = {"id": "i1", "type": "virtual_ride", "start": "2026-12-21T18:00:00", "min": 60.0, "hr": 140, "hrz": [10, 20, 30]}
+
+    def test_full_activity_then_shell_keeps_everything(self):
+        stored = {"date": "2026-12-21", "hrv": 50, "sleep_h": 7.5, "activities": [dict(self.FULL)]}
+        shell = {"id": "i1", "type": "VirtualRide", "start_date_local": "2026-12-21T18:00:00"}
+        with mock.patch.object(si, "get_json", fake_get_json({"wellness": [{"id": "2026-12-21"}], "activities": [shell]})):
+            new = si.build("2026-12-21", "2026-12-21")[0]
+        self.assertNotIn("activities", new)
+        self.assertEqual(new["stub_n"], 1)
+        out = si.merge_day(stored, new)
+        self.assertEqual(out["activities"], [self.FULL])
+        self.assertEqual((out["hrv"], out["sleep_h"]), (50, 7.5))
+
+    def test_corrected_value_wins_and_new_activity_is_added(self):
+        stored = {"date": "2026-12-21", "rhr": 48, "activities": [dict(self.FULL)]}
+        new = {"date": "2026-12-21", "rhr": 47, "activities": [{"id": "i1", "hr": 138}, {"id": "i2", "min": 30.0}]}
+        out = si.merge_day(stored, new)
+        self.assertEqual(out["rhr"], 47)
+        self.assertEqual(out["activities"][0], {**self.FULL, "hr": 138})
+        self.assertEqual(out["activities"][1], {"id": "i2", "min": 30.0})
+
+    def test_new_day_and_zero_values(self):
+        self.assertEqual(si.merge_day(None, {"date": "2026-12-22", "hrv": 40, "stub_n": 0}), {"date": "2026-12-22", "hrv": 40, "stub_n": 0})
+        self.assertEqual(si.merge_day({"stub_n": 2}, {"stub_n": 0})["stub_n"], 0)
+
+    def test_duration_falls_back_to_elapsed_time(self):
+        acts = [{"id": 1, "type": "Ride", "start_date_local": "2026-12-21T07:00:00", "elapsed_time": 1800},
+                {"id": 2, "type": "WeightTraining", "start_date_local": "2026-12-21T08:00:00", "moving_time": 600, "elapsed_time": 3000}]
+        with mock.patch.object(si, "get_json", fake_get_json({"activities": acts})):
+            got = si.build("2026-12-21", "2026-12-21")[0]["activities"]
+        self.assertEqual([a["min"] for a in got], [30.0, 50.0])
+
+    def test_unexpected_answer_ends_the_run(self):
+        with mock.patch.object(si, "get_json", fake_get_json({"wellness": {"error": "x"}})):
+            with self.assertRaises(SystemExit):
+                si.build("2026-12-21", "2026-12-21")
+
+    @staticmethod
+    def env():
+        return mock.patch.dict(os.environ, {"SUPABASE_URL": "https://x.supabase.co", "SUPABASE_SERVICE_KEY": "sb_secret_x",
+                                            "SUPABASE_USER_ID": "u1"})
+
+    def test_read_error_means_no_write(self):
+        calls = []
+
+        def fake_call(method, url, what, **kw):
+            calls.append(method)
+            return mock.MagicMock(status_code=500)
+        with self.env(), mock.patch.object(si, "build", return_value=[{"date": "2026-12-21", "hrv": 1}]), \
+                mock.patch.object(si, "call", side_effect=fake_call), mock.patch.object(sys, "argv", ["x"]):
+            with self.assertRaises(SystemExit) as e:
+                si.main()
+        self.assertEqual(calls, ["GET"])
+        self.assertIn("Nothing uploaded", str(e.exception))
+
+    def test_main_merges_with_the_stored_rows(self):
+        stored = [{"date": "2026-12-21", "data": {"date": "2026-12-21", "hrv": 50, "sleep_h": 7.5, "curves": {"at": "x"}}}]
+        sent = []
+
+        def fake_call(method, url, what, **kw):
+            if method == "GET":
+                return mock.MagicMock(status_code=200, json=mock.MagicMock(return_value=stored))
+            sent.append(kw["data"])
+            return mock.MagicMock(status_code=201)
+        with self.env(), mock.patch.object(si, "build", return_value=[{"date": "2026-12-21", "rhr": 47}]), \
+                mock.patch.object(si, "daily_extras", return_value={}), \
+                mock.patch.object(si, "call", side_effect=fake_call), mock.patch.object(sys, "argv", ["x"]):
+            si.main()
+        data = __import__("json").loads(sent[0])[0]["data"]
+        self.assertEqual((data["hrv"], data["sleep_h"], data["rhr"], data["curves"]), (50, 7.5, 47, {"at": "x"}))
+
+    def test_upload_error_shows_no_values_or_keys(self):
+        res = mock.MagicMock(status_code=400, text='{"message":"row (hrv 55, sleep 7.5) failed"}')
+        res.json.return_value = {"code": "23502", "message": "row (hrv 55) failed"}
+        with self.env(), mock.patch.object(si, "call", return_value=res):
+            with self.assertRaises(SystemExit) as e:
+                si.upload([{"date": "2026-12-21", "hrv": 55}])
+        self.assertEqual(str(e.exception), "Supabase upload failed: HTTP 400 (code 23502)")
 
 
 if __name__ == "__main__":

@@ -137,7 +137,8 @@ def upload(rows: list[dict]) -> None:
         timeout=30,
     )
     if res.status_code >= 300:
-        sys.exit(f"Supabase upload failed: {res.status_code} {res.text}")
+        # the repo and its logs are public: no response text (Postgres errors can quote whole rows)
+        sys.exit(f"Supabase upload failed: HTTP {res.status_code}")
 
 
 def main() -> None:

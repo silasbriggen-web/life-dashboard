@@ -3,6 +3,10 @@
 intervals.icu collects Garmin (sleep, HRV, resting HR, weight, activities) and Zwift through their official
 connections, so this replaces the unofficial Garmin login that keeps breaking (401 since 14 Dec 2026).
 
+Each run reads the stored days first and merges (new value before old value, old value before empty, activities
+per id). If the stored days cannot be read, nothing is written. Activities without any duration (shells) are only
+counted (stub_n per day), never stored.
+
 Environment variables
   INTERVALS_ATHLETE_ID   your athlete id (intervals.icu → Settings → Developer Settings), e.g. i123456
   INTERVALS_API_KEY      your API key (same page). Secret: only in GitHub secrets or a local .env
@@ -73,6 +77,14 @@ def get(path: str, params: dict) -> list:
     return data if isinstance(data, list) else []
 
 
+def get_list(path: str, params: dict) -> list:
+    """Like get, but an answer that is not a list ends the run: it must never be stored as 'no data'."""
+    data = get_json(path, params)
+    if not isinstance(data, list):
+        sys.exit(f"intervals.icu {path}: unexpected answer (not a list). Nothing uploaded.")
+    return data
+
+
 def tolerant(fn, *args):
     """Optional extras (curves, records) must never break the daily sync: on any failure return None."""
     try:
@@ -138,7 +150,7 @@ def note_raw(kind: str, records: list) -> None:
 
 def build(oldest: str, newest: str) -> list[dict]:
     rows: dict[str, dict] = {}
-    wellness = get("wellness", {"oldest": oldest, "newest": newest})
+    wellness = get_list("wellness", {"oldest": oldest, "newest": newest})
     note_raw("wellness", wellness)
     for w in wellness:
         d = str(w.get("id") or "")[:10] if isinstance(w, dict) else ""
@@ -175,8 +187,9 @@ def build(oldest: str, newest: str) -> list[dict]:
             "source": "intervals.icu",
         }
     # activities take a date-time; a bare date could be read as 00:00 and miss today's rides
-    acts = get("activities", {"oldest": oldest, "newest": f"{newest}T23:59:59"})
+    acts = get_list("activities", {"oldest": oldest, "newest": f"{newest}T23:59:59"})
     note_raw("activities", acts)
+    stubs = 0
     for a in acts:
         if not isinstance(a, dict):
             continue
@@ -184,13 +197,22 @@ def build(oldest: str, newest: str) -> list[dict]:
         if not d or not a.get("id"):
             continue
         row = rows.setdefault(d, {"date": d, "source": "intervals.icu"})
-        moving, dist = num(a.get("moving_time")), num(a.get("distance"))
+        moving, dist, elapsed = num(a.get("moving_time")), num(a.get("distance")), num(a.get("elapsed_time"))
+        # an activity without any duration is a shell (e.g. a source the API may only pass on as a stub):
+        # never stored, so it cannot replace a full copy or tick off a session; only counted per day
+        row["stub_n"] = row.get("stub_n", 0)
+        if not moving and not elapsed:
+            row["stub_n"] += 1
+            stubs += 1
+            continue
+        # strength: the whole time (moving time leaves out the rests); otherwise moving time, else the whole time
+        dur = elapsed if a.get("type") == "WeightTraining" and elapsed else (moving or elapsed)
         row.setdefault("activities", []).append({k: v for k, v in {
             "id": a.get("id"),
             "type": TYPES.get(a.get("type"), str(a.get("type") or "").lower()),
             "name": a.get("name"),
             "start": a.get("start_date_local"),
-            "min": round(moving / 60, 1) if moving else None,
+            "min": round(dur / 60, 1) if dur else None,
             "km": round(dist / 1000, 2) if dist else None,
             "hr": num(a.get("average_heartrate")),
             "hr_max": num(a.get("max_heartrate")),
@@ -231,6 +253,8 @@ def build(oldest: str, newest: str) -> list[dict]:
             "pz": mins([z.get("secs") for z in a["icu_zone_times"] if isinstance(z, dict) and str(z.get("id", "")).startswith("Z")])
                   if isinstance(a.get("icu_zone_times"), list) else None,
         }.items() if v is not None})
+    if stubs:
+        print(f"{stubs} activities without duration skipped (shells)", file=sys.stderr)
     # drop empty fields so the JSON stays small
     return [{k: v for k, v in r.items() if v not in (None, [], {})} for _, r in sorted(rows.items())]
 
@@ -370,34 +394,76 @@ def daily_extras(today: str) -> dict:
     return out
 
 
-def existing_extras(today: str) -> dict:
-    """Curves/records already stored for today (so the 30-minute runs do not refetch or overwrite them)."""
+def supabase_headers() -> tuple[str, dict, str]:
     url, key, uid = env("SUPABASE_URL"), env("SUPABASE_SERVICE_KEY"), env("SUPABASE_USER_ID")
     if not (url and key and uid):
-        return {}
+        sys.exit("Set SUPABASE_URL, SUPABASE_SERVICE_KEY and SUPABASE_USER_ID.")
     headers = {"apikey": key}
-    if key.startswith("eyJ"):
+    if key.startswith("eyJ"):  # legacy service_role JWT; new sb_secret_ keys only go in the apikey header
         headers["Authorization"] = f"Bearer {key}"
-    res = call("GET", f"{url.rstrip('/')}/rest/v1/garmin_daily", "Supabase read", headers=headers,
-               params={"user_id": f"eq.{uid}", "date": f"eq.{today}", "select": "curves:data->curves,records:data->records"})
+    return url.rstrip("/"), headers, uid
+
+
+def read_stored(oldest: str, newest: str) -> dict[str, dict]:
+    """The rows already stored for the window, by date. If they cannot be read, the run ends here and nothing is
+    written: a blind upload could replace good values with empty ones (Spec 5 A)."""
+    url, headers, uid = supabase_headers()
+    res = call("GET", f"{url}/rest/v1/garmin_daily", "Supabase read", headers=headers,
+               params=[("user_id", f"eq.{uid}"), ("date", f"gte.{oldest}"), ("date", f"lte.{newest}"), ("select", "date,data")])
     if res.status_code >= 300:
-        return {}
+        sys.exit(f"Supabase read failed: HTTP {res.status_code}. Nothing uploaded, so no stored value is lost.")
     try:
         got = res.json()
     except ValueError:
-        return {}
-    row = got[0] if isinstance(got, list) and got else {}
-    return {k: v for k, v in row.items() if v} if isinstance(row, dict) else {}
+        got = None
+    if not isinstance(got, list):
+        sys.exit("Supabase read: unexpected answer. Nothing uploaded, so no stored value is lost.")
+    return {str(r.get("date")): r.get("data") for r in got if isinstance(r, dict) and isinstance(r.get("data"), dict)}
 
 
-def add_extras(rows: list[dict], today: str, dry: bool) -> None:
+def merge_fields(old: dict | None, new: dict) -> dict:
+    """New value before old value, old value before empty (0 is a value)."""
+    out = dict(old or {})
+    for k, v in new.items():
+        if v is None or v == "" or v == [] or v == {}:
+            continue
+        out[k] = v
+    return out
+
+
+def merge_day(old: dict | None, new: dict) -> dict:
+    """One stored day + the freshly built one (Spec 5 A): a filled field is never replaced by an empty one,
+    activities are merged per id (a fresh copy updates the stored one field by field, others stay)."""
+    old = old if isinstance(old, dict) else {}
+    out = merge_fields(old, {k: v for k, v in new.items() if k != "activities"})
+    acts: list[dict] = [dict(a) for a in (old.get("activities") or []) if isinstance(a, dict)]
+    pos = {str(a.get("id")): i for i, a in enumerate(acts)}
+    for a in new.get("activities") or []:
+        i = pos.get(str(a.get("id")))
+        if i is None:
+            pos[str(a.get("id"))] = len(acts)
+            acts.append(dict(a))
+        else:
+            acts[i] = merge_fields(acts[i], a)
+    if acts:
+        out["activities"] = acts
+    return out
+
+
+def add_extras(rows: list[dict], today: str, dry: bool, stored: dict | None = None) -> None:
+    """Curves and records once a day, and again when one of them is missing or a new activity came in today.
+    Stored extras are never overwritten by a failed fetch: merge_day keeps them (new before old, old before empty)."""
     if env("SYNC_EXTRAS", "1") == "0":
         return
-    have = {} if dry else (tolerant(existing_extras, today) or {})
-    ex = have if have.get("curves") else {**have, **daily_extras(today)}
+    have = stored if isinstance(stored, dict) else {}
+    row = next((r for r in rows if r["date"] == today), None)
+    known = {str(a.get("id")) for a in have.get("activities") or [] if isinstance(a, dict)}
+    new_act = any(str(a.get("id")) not in known for a in (row or {}).get("activities") or [])
+    if not dry and have.get("curves") and have.get("records") and not new_act:
+        return
+    ex = daily_extras(today)
     if not ex:
         return
-    row = next((r for r in rows if r["date"] == today), None)
     if row is None:
         row = {"date": today, "source": "intervals.icu"}
         rows.append(row)
@@ -405,21 +471,19 @@ def add_extras(rows: list[dict], today: str, dry: bool) -> None:
 
 
 def upload(rows: list[dict]) -> None:
-    url, key, uid = env("SUPABASE_URL"), env("SUPABASE_SERVICE_KEY"), env("SUPABASE_USER_ID")
-    if not (url and key and uid):
-        sys.exit("Set SUPABASE_URL, SUPABASE_SERVICE_KEY and SUPABASE_USER_ID.")
+    url, headers, uid = supabase_headers()
     payload = [{"user_id": uid, "date": r["date"], "data": r} for r in rows]
-    headers = {
-        "apikey": key,
-        "Content-Type": "application/json",
-        "Prefer": "resolution=merge-duplicates,return=minimal",
-    }
-    if key.startswith("eyJ"):  # legacy service_role JWT; new sb_secret_ keys only go in the apikey header
-        headers["Authorization"] = f"Bearer {key}"
-    res = call("POST", f"{url.rstrip('/')}/rest/v1/garmin_daily?on_conflict=user_id,date", "Supabase upload",
+    headers = {**headers, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=minimal"}
+    res = call("POST", f"{url}/rest/v1/garmin_daily?on_conflict=user_id,date", "Supabase upload",
                headers=headers, data=json.dumps(payload))
     if res.status_code >= 300:
-        sys.exit(f"Supabase upload failed: {res.status_code} {res.text[:300]}")
+        # the repo and its logs are public: only the status and the error code, never the response text
+        # (Postgres errors can quote whole rows, i.e. health values)
+        try:
+            code = (res.json() or {}).get("code")
+        except (ValueError, AttributeError):
+            code = None
+        sys.exit(f"Supabase upload failed: HTTP {res.status_code}" + (f" (code {code})" if isinstance(code, str) else ""))
 
 
 def main() -> None:
@@ -429,8 +493,11 @@ def main() -> None:
     except ValueError:
         sys.exit("SYNC_DAYS must be a whole number, e.g. 3.")
     today = date.today()  # local date: the workflow sets TZ=Europe/Zurich
-    rows = build((today - timedelta(days=days - 1)).isoformat(), today.isoformat())
-    add_extras(rows, today.isoformat(), dry)
+    oldest = (today - timedelta(days=days - 1)).isoformat()
+    rows = build(oldest, today.isoformat())
+    # read what is stored before anything is written; a dry run only looks at intervals.icu
+    stored = {} if dry else read_stored(oldest, today.isoformat())
+    add_extras(rows, today.isoformat(), dry, stored.get(today.isoformat()))
     print(f"{len(rows)} days from intervals.icu")
     if dry:
         for r in rows:
@@ -445,7 +512,7 @@ def main() -> None:
         print(json.dumps(rows, indent=2))
         return
     if rows:
-        upload(rows)
+        upload([merge_day(stored.get(r["date"]), r) for r in rows])
         print("uploaded")
 
 
