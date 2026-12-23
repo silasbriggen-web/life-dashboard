@@ -2,6 +2,12 @@
    (all pages render, flexible week swap/apply/undo/move/skip, rest bar, running workout, Claude import keeps data).
    No browser, no network, synthetic data only. Run: node tests/_smoke.cjs  (exit code 1 on a failure) */
 const fs=require('fs'),vm=require('vm'),path=require('path');
+/* a fixed clock, so the result does not depend on the day the test runs: Tuesday 22 Dec 2026, 10:00 local time
+   (the flows below assume a weekday early in the week: tomorrow and "in 3 days" are in the same week).
+   SMOKE_DAY=YYYY-MM-DD picks another day. It keeps ticking from there, so ids made from Date.now() stay unique. */
+{const RD=Date,[y,mo,da]=(process.env.SMOKE_DAY||'2026-12-22').split('-').map(Number),t0=new RD(y,mo-1,da,10,0).getTime(),r0=RD.now();
+  const now=()=>t0+(RD.now()-r0);
+  global.Date=class extends RD{constructor(...a){if(a.length)super(...a);else super(now());}static now(){return now();}};}
 const els={};
 const mk=()=>({innerHTML:'',textContent:'',value:'',className:'',style:{},dataset:{},children:[],classList:{add(){},remove(){},toggle(){},contains(){return false;}},
   addEventListener(){},removeEventListener(){},setAttribute(){},getAttribute(){return null;},removeAttribute(){},appendChild(){},remove(){},insertAdjacentHTML(){},
