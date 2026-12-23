@@ -456,7 +456,7 @@ function strengthHtml(tm,s){
     h+=warmHtml(ex);
     for(let i=0;i<ex.s;i++)h+=setRow(tm,ex,i,cur[i]||{},LL.suggest(ex,lastS,i));
     h+='<input class="in xnote" data-xn="'+esc(ex.id)+'" placeholder="Note for this exercise" value="'+esc(((sess&&sess.xn)||{})[ex.id]||'')+'">';
-    const orig=ex.swapOf||ex.id,cands=LL.candidates(EXALL[orig]||ex,EX[tm],EXALL).filter(c=>c.id!==ex.id); /* from the original: switch straight from one alternative to the other */
+    const orig=ex.swapOf||ex.id,cands=LL.candidates(EXALL[orig]||ex,EX[tm].concat(list),EXALL).filter(c=>c.id!==ex.id); /* T1: one already chosen for another exercise is not offered twice */ /* from the original: switch straight from one alternative to the other */
     if(ex.swapOf)h+='<div class="sm muted" style="margin-top:6px">Swapped for today · <button class="os-link" data-a="swapPick" data-orig="'+esc(orig)+'" data-to="">Back to '+esc((EX[tm].find(e=>e.id===orig)||{n:orig}).n)+'</button></div>';
     if(cands.length||ex.swapOf){
       h+='<div class="exm"><button class="ib t" data-a="swapOpen" data-ex="'+esc(ex.id)+'">Swap exercise</button></div>';

@@ -311,6 +311,10 @@ try{
   go('clCheck');ok(/Weight target: 0\.8 to 1\.2 kg per month/.test(strip(view())),'import preview names the weight target');
   go('clApply');ok(st.settings.wrMin===0.8&&st.settings.wrMax===1.2,'weightRate is stored sorted');
   st.weights[LD.add(t,-20)]=78;st.weights[LD.add(t,-2)]=78.6;LD.ui.tab='prog';LD.render();ok(/target band/i.test(view())&&!/NaN|undefined/.test(strip(view())),'chart shows the band');
+  {const bw=Object.keys(LD.EXALL).find(id=>LD.EXALL[id].bw&&!LD.EXALL[id].sec);
+    if(bw){st.sessions.push({id:'bwt1',date:LD.add(t,-9),type:'B',sets:{[bw]:[{kg:null,reps:6}]}},{id:'bwt2',date:LD.add(t,-5),type:'B',sets:{[bw]:[{kg:10,reps:8}]}});LD.render();
+      ok(/best reps per session/.test(view()),'M13: body-weight lifts show in Progress');
+      st.sessions=st.sessions.filter(z=>z.id!=='bwt1'&&z.id!=='bwt2');LD.render();}}
   st.settings.wrMin=null;st.settings.wrMax=null;LD.render();ok(!/shaded: target band/.test(view()),'no rate = no band');
   const wq=()=>{st.weights={};st.settings.wDismiss=null;LD.ui.tab='today';LD.render();return /os-wq/.test(view());};
   {const real=Date;global.Date=class extends real{constructor(...a){a.length?super(...a):super(real.now());}getHours(){return 8;}};

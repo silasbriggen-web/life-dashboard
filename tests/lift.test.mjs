@@ -146,6 +146,11 @@ test('volume and time budget', () => {
   eq(L.budget(null, list, 45, 5).left, 45); eq(L.budget(null, list, 0, 5).left, null);
 });
 
+test('T1: a replacement already chosen for another exercise is not offered again (template + live list)', () => {
+  const all = { lp: { id: 'lp', sg: 'leg' }, rdl: { id: 'rdl', sg: 'leg' }, hk: { id: 'hk', sg: 'leg' }, bs: { id: 'bs', sg: 'leg' } };
+  const tpl = [all.lp, all.rdl], live = L.effectiveList(tpl, { lp: 'hk' }, all);
+  eq(L.candidates(all.rdl, tpl.concat(live), all).map(c => c.id), ['bs']);
+});
 test('Spec 4.1: «Short» keeps the first 3 exercises with 2 sets; a superset at place 3 stays whole (4)', () => {
   const six = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({ id, s: 3 }));
   const r = L.modeList(six, 'short', null);
