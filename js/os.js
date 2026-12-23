@@ -36,11 +36,19 @@ function series(key,days,end){
 const mean=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 function sd(a){const m=mean(a);return a.length>1?Math.sqrt(a.reduce((x,y)=>x+(y-m)*(y-m),0)/(a.length-1)):null;}
 const baseline=(key,t)=>window.LDAmpel.baseline(rows(),key,t); // js/ampel.js, shared with the push function
-/* the newest morning: today, else yesterday (the watch may not have synced yet) */
+/* the newest morning: today (any of HRV, resting HR, sleep), else yesterday (the watch may not have synced yet).
+   Yesterday's values are only shown as such: they never give today's verdict (see assess). */
+const hasNight=x=>!!x&&(num(x.hrv)!=null||num(x.rhr)!=null||num(x.sleep_h)!=null||num(x.sleep_score)!=null);
 function morning(t){
   const r=rows();
-  for(const d of [t,LD.add(t,-1)]){const x=r[d];if(x&&(num(x.hrv)!=null||num(x.rhr)!=null))return {d:d,x:x};}
-  return null;
+  if(hasNight(r[t]))return {d:t,x:r[t]};
+  const y=r[LD.add(t,-1)];
+  return y&&(num(y.hrv)!=null||num(y.rhr)!=null)?{d:LD.add(t,-1),x:y}:null;
+}
+/* what is missing today for a verdict: '' or e.g. 'HRV missing today' */
+function missingToday(x){
+  const m=[num(x.hrv)==null?'HRV':null,num(x.rhr)==null?'resting HR':null].filter(Boolean);
+  return m.length?m.join(' and ')+' missing today':'';
 }
 /* same base as the readiness: the 60-day baseline and its spread (SD); no verdict under 14 days of data */
 function ampelFor(x,t){return window.LDAmpel.ampelFor(rows(),x,t||LD.T());}
@@ -66,13 +74,17 @@ const ADVICE={
 /* on a rest day the second line must not talk about sets and intervals */
 const ADVICE_REST={sick:ADVICE.sick[1],green:'Rest day. Walk, stretch, sleep well.',yellow:'Rest day. Good timing: walk, eat well, sleep early.',red:'Rest day. Exactly right today: sleep, walk, no extra training.'};
 /* one verdict for every page (Today, Progress, the dial): the traffic light plus where HRV and resting HR are against the normal range */
+/* the traffic light only from today's values: before the watch has synced, there is no verdict and no offer (stale) */
 function assess(t){
-  const m=morning(t),x=m?m.x:{},ci=checkin(t);
-  let a=m?ampelFor(x,t):null;if(ci&&ci.sick)a='sick';
+  const m=morning(t),stale=!!m&&m.d!==t,x=m&&!stale?m.x:{},ci=checkin(t);
+  let a=m&&!stale?ampelFor(x,t):null;
+  if(a==='green'&&ci&&ci.feel!=null&&ci.feel<=3)a='yellow'; /* feeling very low (1–3 of 10) is never green */
+  if(ci&&ci.sick)a='sick';
+  const miss=m&&!stale&&!a?missingToday(x):'';
   const N=normalRange(),hrv=num(x.hrv),rhr=num(x.rhr),parts=[];let out=0;
   const cmp=(v,r,lab,unit)=>{if(v==null||!r)return;if(v<r[0]){parts.push(lab+' '+v+' below normal');out++;}else if(v>r[1]){parts.push(lab+' '+v+' above normal');out++;}else parts.push(lab+' '+v+' '+unit+' in range');};
   if(N){cmp(hrv,N.hrv,'HRV','ms');cmp(rhr,N.rhr,'Resting HR','bpm');}
-  return {a:a,m:m,x:x,ci:ci,N:N,range:parts.join(' · '),out:out};
+  return {a:a,m:m,x:x,ci:ci,N:N,range:parts.join(' · '),out:out,stale:stale,miss:miss};
 }
 function fmtH(h){if(h==null)return '–';const m=Math.round(h*60);return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0');}
 
@@ -205,16 +217,17 @@ function ampelOffer(t,a,sls){
   return '<div class="os-ao"><span class="os-muted">'+(a==='red'?'Recovery is low. Make '+esc(LD.planName(sl.p))+' easier?':'A bit tired. Shorten '+esc(LD.planName(sl.p))+'?')+'</span><span class="os-aob">'+(a==='red'?b('easy','Easy')+b('rest','Rest'):b('short','Short'))+'</span></div>';
 }
 function today(){
-  const t=LD.T(),A=assess(t),m=A.m,x=A.x,ci=A.ci,rd=readiness(m,t),a=A.a;
+  const t=LD.T(),A=assess(t),m=A.m,x=A.x,ci=A.ci,rd=A.stale?null:readiness(m,t),a=A.a;
   const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
   const B=window.LDBrief,p=LD.planFor(t),ty=typeOf(p),tests=nextTests(t,1);
   const mon=LD.monday(t),wk=weekMinutes(mon),tot=wk.reduce((s,i)=>s+i.v,0);
   const WS=weekStats(mon),planned=WS.mins;
   const sl0=slots(t),restDay=!sl0.some(sl=>sl.p.k!=='r'),P=window.LDPlan,hmNow=String(new Date().toTimeString()).slice(0,5);
   let h=hero(longDate(t)+' · Week '+isoWeek(t),
-    a?ADVICE[a][0]:rd?'Readiness is '+rd.v+'.':P.greeting(hmNow),
-    a?'':rd?'Your normal ranges show up after 14 days of data.':'No recovery data yet.',
-    [a?(restDay?ADVICE_REST[a]:ADVICE[a][1]):'Wear the watch tonight, then readiness shows up here.',A.out?esc(A.range):null,ci?'Feeling <b>'+ci.feel+'/10</b>':null],null);
+    a?ADVICE[a][0]:A.stale?'Waiting for last night’s data.':rd?'Readiness is '+rd.v+'.':P.greeting(hmNow),
+    a?'':A.stale?'No traffic light until the watch has synced.':A.miss?esc(A.miss)+', so no traffic light.':rd?'Your normal ranges show up after 14 days of data.':'No recovery data yet.',
+    [a?(restDay?ADVICE_REST[a]:ADVICE[a][1]):A.stale?'Newest watch data: '+esc(LD.fmtD(m.d))+'. Open the Garmin app to sync.':A.miss?'Readiness uses what is there.':'Wear the watch tonight, then readiness shows up here.',A.out?esc(A.range):null,
+     ci?'<button class="os-link" data-a="osSheet" data-t="checkin">Feeling <b>'+ci.feel+'/10</b>'+(ci.sick?' · ill or pain':'')+' · change</button>':null],null);
   // Now: a running workout first, else the next open session with its one main action, and how fresh the watch data is
   /* by the clock: a morning session that is over (not logged) gives way to the evening one and shows as "not logged" */
   const NS=P.nowSlot(sl0.map(sl=>({key:sl.key,at:sl.at,mins:planMins(sl.p),done:isDone(t,sl),rest:sl.p.k==='r',sl:sl})),hmNow);
@@ -239,6 +252,7 @@ function today(){
   h+='</section>';
   if(window.LDSync&&window.LDSync.signedOutHint)h+=window.LDSync.signedOutHint(); /* e.g. the session expired */
   if(!ci&&new Date().getHours()<12)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
+  else if(!ci)h+='<p class="os-note"><button class="os-link" data-a="osSheet" data-t="checkin">Check in: how do you feel, pain or ill?</button></p>'; /* reachable all day (pain or illness can come later) */
   if(new Date().getHours()<12&&!window.LDReview.hasWeightThisWeek(LD.state.weights,t)&&LD.state.settings.wDismiss!==mon)h+='<div class="os-wq"><label for="os-wq-i"><b>Weight</b><small>None logged this week. Fasted, if you can.</small></label><input class="in" id="os-wq-i" inputmode="decimal" placeholder="kg" aria-label="Weight in kg"><button class="btn" data-a="osWSave">Save</button><button class="os-link" data-a="osWSkip">Not now</button></div>';
   // three dials
   h+='<div class="os-dials">'
@@ -253,7 +267,7 @@ function today(){
   const dn=p.k==='c'?doneToday(t):null,open=sls.some(sl=>sl.p.k!=='r'&&!isDone(t,sl));
   tp+='<div class="os-cta">'+(dn?'<span class="os-done">'+esc(dn)+'</span><button class="os-link" '+goD('act',acts(t)[0].id,t)+'>All stats →</button>':'')
     +'<button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+t+'">Adjust day</button>'
-    +(open&&a==='sick'?'<span class="os-muted">Skip it: Adjust day → Missed it.</span>':'')+'</div>'
+    +(open&&a==='sick'&&!dayOf(t).skip?'<button class="btn ghost" data-a="osSick">Skip today (ill)</button>':'')+'</div>'
     +ampelOffer(t,a,sls);
   // coming up
   let cu='<div class="os-list">';
@@ -561,11 +575,11 @@ function sheet(){
   const t=LD.T();let h='';
   if(S.t==='checkin'){
     const c=checkin(t)||{},m=morning(t),x=m?m.x:{};
-    h='<h2>Morning check-in</h2><p class="os-muted">'+esc(longDate(t))+'</p>'
+    h='<h2>'+(checkin(t)?'Your check-in':'Check-in')+'</h2><p class="os-muted">'+esc(longDate(t))+'</p>'
       +'<label class="os-fl">How do you feel after getting up?</label>'+scale('ci-feel',S.feel!=null?S.feel:c.feel,'Exhausted','Top')
       +'<label class="os-fl" for="os-ci-note">Note</label><textarea id="os-ci-note" class="in" rows="2" placeholder="Legs, mood, anything special">'+esc(S.note!=null?S.note:(c.note||''))+'</textarea>'
       +'<label class="os-cb"><input type="checkbox" id="os-ci-sick"'+((S.sick!=null?S.sick:c.sick)?' checked':'')+'> Pain or feeling ill</label>'
-      +'<div class="os-auto">From the watch: '+[num(x.sleep_h)!=null?fmtH(num(x.sleep_h))+' sleep':null,num(x.sleep_score)!=null?'score '+Math.round(x.sleep_score):null,num(x.hrv)!=null?'HRV '+x.hrv:null,num(x.rhr)!=null?'RHR '+x.rhr:null].filter(Boolean).join(' · ')+(m?'':'no data yet')+'</div>'
+      +'<div class="os-auto">From the watch'+(m&&m.d!==t?' (last synced night: '+esc(LD.fmtD(m.d))+')':'')+': '+[num(x.sleep_h)!=null?fmtH(num(x.sleep_h))+' sleep':null,num(x.sleep_score)!=null?'score '+Math.round(x.sleep_score):null,num(x.hrv)!=null?'HRV '+x.hrv:null,num(x.rhr)!=null?'RHR '+x.rhr:null].filter(Boolean).join(' · ')+(m?'':'no data yet')+'</div>'
       +'<div class="os-sheet-b"><button class="btn os-go" data-a="osSaveCheckin">Save</button></div>';
   }else if(S.t==='after'){
     const sl=slots(S.d).find(q=>q.key===S.k),f=fbOf(S.d,S.k)||{};
@@ -1036,7 +1050,7 @@ function contrib(lab,val,state,frac,sub){
   return '<div class="os-con"><div class="os-conh"><span>'+lab+'<small>'+sub+'</small></span><b>'+val+' <em style="color:'+c+'">'+state+'</em></b></div><div class="os-conb"><i style="width:'+Math.round(Math.max(.04,Math.min(1,frac))*100)+'%;background:'+c+'"></i></div></div>';
 }
 function readinessDetail(){
-  const t=LD.T(),m=morning(t),x=m?m.x:{},a=m?ampelFor(x):null,rd=readiness(m,t),r=rows(),R=LD.ui.osR||28;
+  const t=LD.T(),m=morning(t),x=m?m.x:{},A0=assess(t),a=A0.a,rd=readiness(m,t),r=rows(),R=LD.ui.osR||28;
   const hb=baseline('hrv',t),rb=baseline('rhr',t),hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score),ctl=num(x.ctl),atl=num(x.atl);
   const RD=[];for(let i=R-1;i>=0;i--){const d=LD.add(t,-i),rx=r[d];const q=rx&&num(rx.hrv)!=null?readiness({d:d,x:rx},d):null;RD.push({d:d,v:q?q.v:null});}
   const st=(z,lowGood)=>{z=lowGood?-z:z;return z>=.5?'Optimal':z>=-.5?'Good':z>=-1.5?'Fair':'Pay attention';};
@@ -1050,7 +1064,7 @@ function readinessDetail(){
   let h=back+hero('Today · Readiness',rd?rd.v+' of 100.':'No data yet.',a?ADVICE[a][0]:'',a?[ADVICE[a][1]]:[],rangeSeg());
   h+=sec('Contributors',c?P(c):empty('Waiting for watch data.'));
   h+=sec('Readiness · '+R+' days',P(lineSvg([{pts:RD}],{label:'Readiness',band:[45,55],h:180,w:640,connect:1})));
-  h+='<p class="os-note os-foot2">Readiness starts at 50, your normal day. HRV above your 60-day baseline and resting HR below it add points; short sleep, a low sleep score and both of them below normal take points away.'+' The traffic light uses the same baseline: green when HRV is at or above it and resting HR at most half a spread above it; red when HRV is 1.5 spreads below, resting HR 1.5 above, or sleep score under 50. It needs 14 days of data.'+'</p>';
+  h+='<p class="os-note os-foot2">Readiness starts at 50, your normal day. HRV above your 60-day baseline and resting HR below it add points; short sleep, a low sleep score and both of them below normal take points away.'+' The traffic light uses the same baseline and only last night’s values: green when HRV and resting HR are in your normal range (at most half a spread worse than the baseline) and the sleep score, if there is one, is 70 or more; red when HRV is 1.5 spreads below, resting HR 1.5 above, or the sleep score is under 50; a check-in feeling of 3 or less is never green. It needs 14 days of data.'+'</p>';
   return h;
 }
 function sleepDetail(){
@@ -1200,6 +1214,13 @@ Object.assign(LD.ACT,{
     if(!MODE[v]||x.mode===v)return;
     snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,{mode:v,skip:null});
     LD.toast(v==='short'?'Shorter session for today (a bit tired)':MODE[v]+' for today',{a:'osUndo',l:'Undo'});LD.render();},
+  /* ill today: skip it. After a day that was already ill nothing is caught up (only this day changes, with Undo);
+     on the first day the usual preview suggests where the session can go */
+  osSick:()=>{const t=LD.T(),y=checkin(LD.add(t,-1));
+    if(y&&y.sick){const auto=window.LDPlan.pmFor(LD.state.plan,t,LD.PT||{}),pm=window.LDPlan.pmOf(LD.state.plan,t,dayOf(t),LD.PT||{});
+      snapUndo(t,PLAN_KEYS);setDay(t,{skip:true,mode:null,why:'ill',skipPm:pm&&auto?true:null,planPm:null,modePm:null,whyPm:pm?'ill':null});
+      LD.toast('Today skipped. After being ill nothing is caught up: start again easy.',{a:'osUndo',l:'Undo'});LD.render();return;}
+    rebal({type:'skip',d:t});},
   osUnwatch:el=>{const d=el.dataset.d,id=el.dataset.id;if(!d||!id)return;setDay(d,{unauto:Object.assign({},dayOf(d).unauto,{[id]:true})});LD.toast('Watch tick undone. Tap the circle to tick by hand.');LD.render();},
   osDone:el=>{
     const d=el.dataset.d,k=el.dataset.k,dn=Object.assign({},dayOf(d).done||{});

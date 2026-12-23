@@ -14,11 +14,14 @@ function baseline(rows,key,t){
   for(let i=60;i>=1;i--){const v=num(((rows||{})[add(t,-i)]||{})[key]);if(v!=null)vals.push(v);}
   return {m:mean(vals),s:sd(vals),n:vals.length};
 }
-/* same base as the readiness: the 60-day baseline and its spread (SD); no verdict under 14 days of data */
+/* same base as the readiness: the 60-day baseline and its spread (SD); no verdict under 14 days of data.
+   Green = HRV and resting HR inside the normal range the app shows (mean ± half a spread, js/os.js normalRange)
+   and no poor sleep score. A sleep score under 50 alone is red (even when HRV or resting HR is missing). */
 function ampelCalc(rhr,hrv,sc,hb,rb){
+  if(sc!=null&&sc<50)return 'red';
   if(rhr==null||hrv==null||hb.m==null||rb.m==null||!hb.s||!rb.s||hb.n<14||rb.n<14)return null;
-  if(hrv<hb.m-1.5*hb.s||rhr>rb.m+1.5*rb.s||(sc!=null&&sc<50))return 'red';
-  if(hrv>=hb.m&&rhr<=rb.m+.5*rb.s&&(sc==null||sc>=70))return 'green';
+  if(hrv<hb.m-1.5*hb.s||rhr>rb.m+1.5*rb.s)return 'red';
+  if(hrv>=hb.m-.5*hb.s&&rhr<=rb.m+.5*rb.s&&(sc==null||sc>=70))return 'green';
   return 'yellow';
 }
 function ampelFor(rows,x,t){

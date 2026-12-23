@@ -51,6 +51,16 @@ test('ampel: green / yellow / red from the baseline', () => {
 test('ampel: no verdict without 14 days of baseline', () => {
   eq(A.ampelFor({}, { hrv: 70, rhr: 50 }, T), null);
 });
+test('ampel (Audit 1 M6): inside the shown normal range (mean ± half a spread) is green, not yellow', () => {
+  const rows = history(), hb = A.baseline(rows, 'hrv', T), rb = A.baseline(rows, 'rhr', T);
+  const lo = hb.m - hb.s / 2;
+  eq(A.ampelFor(rows, { hrv: Math.ceil(lo * 10) / 10, rhr: Math.round(rb.m), sleep_score: 80 }, T), 'green', 'at the lower edge of the range');
+  eq(A.ampelFor(rows, { hrv: Math.floor((lo - 0.3) * 10) / 10, rhr: Math.round(rb.m), sleep_score: 80 }, T), 'yellow', 'just below it');
+});
+test('ampel (Audit 1 M14): a sleep score under 50 alone is red, also when HRV or resting HR is missing', () => {
+  eq(A.ampelFor(history(), { sleep_score: 35, sleep_h: 4 }, T), 'red');
+  eq(A.ampelFor(history(), { sleep_score: 80 }, T), null, 'only a good score: no verdict');
+});
 test('the server uses the same function as the app (same input → same result)', () => {
   eq(L.morningText('green', days[0]), '🟢 Recovered – train as planned: Strength A');
 });

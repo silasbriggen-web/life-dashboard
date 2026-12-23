@@ -107,7 +107,7 @@ try{
     const ciOn=()=>{LD.ui.tab='today';LD.ui.osSheet=null;LD.render();return /Morning check-in/.test(view());};
     const nx=LD.add(t,1),hasCi=!!((st.checkins||{})[t]);
     at(8,0);if(!hasCi)ok(ciOn(),'check-in shows in the morning');
-    at(21,30);ok(!ciOn(),'no check-in at 21:30');
+    at(21,30);ok(!ciOn(),'no check-in at 21:30');ok(/data-a="osSheet" data-t="checkin"/.test(view()),'the check-in stays reachable at 21:30 (small link)');
     if(LD.monday(nx)===LD.monday(t)&&LD.planFor(nx).k!=='r'){
       at(8,0);go('osSheet',{t:'adjust',d:nx});ok(view().includes('data-to="'+t+'"'),'morning: today is a move target');
       at(21,30);LD.render();ok(!view().includes('data-to="'+t+'"'),'21:30: today is no move target');go('osClose');}
@@ -181,6 +181,17 @@ try{
    ['red','yellow'].forEach(c=>{A.ampelFor=()=>c;LD.ui.tab='today';LD.render();const v=strip(view());
      ok(c==='red'?/Easy/.test(v)&&/Rest/.test(v)&&/data-a="osAmpel"/.test(view()):/Short/.test(v)&&/data-a="osAmpel" data-v="short"/.test(view())&&!/data-v="rest"/.test(view()),c+' light offers the right buttons');});
    A.ampelFor=()=>'green';LD.render();ok(!/data-a="osAmpel"/.test(view()),'green offers nothing');
+   // Audit 1 H4: only yesterday's values (watch not synced yet): no verdict, no offer
+   A.ampelFor=()=>'red';window.LDGarmin={rows:()=>({[LD.add(t,-1)]:{hrv:50,rhr:50,sleep_h:7}})};LD.render();
+   ok(/Waiting for last night’s data/.test(strip(view()))&&!/data-a="osAmpel"/.test(view())&&!/Recovery first today/.test(strip(view())),'yesterday only: waiting, no traffic light, no offer');
+   // M14: today only sleep → says what is missing, not «after 14 days»
+   A.ampelFor=realF;window.LDGarmin={rows:()=>({[t]:{sleep_h:7.2,sleep_score:75}})};LD.render();
+   ok(/HRV and resting HR missing today/.test(strip(view()))&&!/after 14 days/.test(strip(view())),'missing values are named: '+(strip(view()).match(/.{0,30}missing.{0,30}/)||[''])[0]);
+   // T7: green, but feeling 2/10 → yellow with the offer; the check-in can be opened again to correct it
+   A.ampelFor=()=>'green';window.LDGarmin={rows:()=>({[t]:{hrv:50,rhr:50,sleep_h:7}})};st.checkins=st.checkins||{};const ci0=st.checkins[t];st.checkins[t]={feel:2,note:'',sick:false};LD.render();
+   ok(/data-a="osAmpel" data-v="short"/.test(view()),'feeling 2/10 is not green');
+   ok(/data-t="checkin"[^>]*>Feeling <b>2\/10/.test(view()),'the saved check-in can be opened again');
+   if(ci0)st.checkins[t]=ci0;else delete st.checkins[t];
    A.ampelFor=realF;window.LDGarmin=realG;if(Object.keys(dd).length)st.days[t]=dd;LD.ui.tab='more';LD.render();}
   // weight target band: import, chart, Today quick input
   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"rate","goals":{"weightRate":[1.2,0.8]}}\n```';
