@@ -74,6 +74,7 @@ function openWindow(dev, opt = {}) {
   const el = id => els[id] || (els[id] = mk());
   const on = (L, t, f) => { (L[t] = L[t] || []).push(f); };
   const w = { dev, els, el, toasts: [] };
+  { const t = el('toast'); let txt = ''; Object.defineProperty(t, 'textContent', { get: () => txt, set: v => { txt = v; w.toasts.push(v); } }); }
   const ls = {
     getItem: k => dev.get(k),
     setItem: (k, v) => {
@@ -103,7 +104,6 @@ function openWindow(dev, opt = {}) {
   vm.createContext(ctx);
   for (const [f, src] of SCRIPTS) vm.runInContext(src, ctx, { filename: f + '.js' });
   w.ctx = ctx; w.LD = ctx.LD; w.S = ctx.LDSync; w.open = true;
-  const realToast = w.LD.toast; w.LD.toast = (m, a) => { w.toasts.push(m); try { realToast(m, a); } catch (e) {} };
   w.fireDoc = (t, e) => (docL[t] || []).forEach(f => f(Object.assign({ preventDefault() {} }, e || {})));
   w.fireWin = (t, e) => (winL[t] || []).forEach(f => f(e || {}));
   w.hide = () => { document.visibilityState = 'hidden'; w.fireDoc('visibilitychange'); };
@@ -308,6 +308,72 @@ await test('A3-H2 “send anyway” sends the smaller state', async () => {
   step(); W.LD.state.sessions = W.LD.state.sessions.slice(0, 1); W.LD.state.days = {}; W.LD.state.weights = {}; W.LD.save();
   await W.sync(); await W.S.choose('local');
   eq(cloud().sessions.length, 1);
+});
+
+/* ================= Audit 3, high 4 + medium 3; Audit 2 no. 4: reset, restore ================= */
+const pages = w => ['today', 'cal', 'train', 'prog', 'more'].forEach(tab => { w.LD.ui.tab = tab; w.LD.render(); });
+await test('A2-4 restore: a valid but empty backup changes nothing before the preview is confirmed; Undo brings everything back', async () => {
+  const [, W] = await ready('phone', seed());
+  W.LD.ui.tab = 'more'; W.LD.render();
+  W.el('imp').value = '{"v":1,"settings":{"fresh":"2026-11-09"},"days":{}}';
+  W.act('importText');
+  eq(W.LD.state.sessions.length, 8, 'nothing replaced yet');
+  ok(/Backup: 0 sessions, 0 days, 0 weights/.test(W.text()) && /Now: 8 sessions, 8 days, 8 weights/.test(W.text()), 'preview: ' + (W.text().match(/Restore this backup.{0,200}/) || [''])[0]);
+  ok(/much less in it/.test(W.text()) && /all your devices/.test(W.text()), 'warns, says all devices');
+  W.act('impCancel'); eq(W.LD.state.sessions.length, 8, 'cancel keeps everything');
+  W.LD.render(); W.el('imp').value = '{"v":1,"settings":{"fresh":"2026-11-09"},"days":{}}'; W.act('importText');
+  step(); W.act('impApply');
+  eq(W.LD.state.sessions.length, 0, 'restored');
+  ok(W.S.spares()[0].state.sessions.length === 8 && /before restoring/.test(W.S.spares()[0].why), 'spare copy of the old data');
+  ok(W.toasts.some(t => /Backup restored/.test(t)), 'toast');
+  step(); W.act('undoReplace');
+  eq(W.LD.state.sessions.length, 8, 'undo');
+  await W.sync(); eq(cloud().sessions.length, 8, 'the undo reaches the cloud');
+});
+await test('A3-M3 Sim 5: a backup with the wrong structure never becomes active; a repaired one does not crash any page', async () => {
+  const [, W] = await ready('phone', seed());
+  W.LD.ui.tab = 'more'; W.LD.render();
+  W.el('imp').value = '[1,2]'; W.act('importText');
+  ok(!W.LD.ui.impPrev && W.toasts.some(t => /not a valid backup/.test(t)), 'rejected');
+  W.el('imp').value = '{"days":{},"settings":{},"sessions":{},"bench":[],"weights":"x"}'; W.act('importText');
+  eq(W.LD.state.sessions.length, 8, 'nothing replaced by the check');
+  step(); W.act('impApply');
+  ok(Array.isArray(W.LD.state.sessions) && !Array.isArray(W.LD.state.bench) && typeof W.LD.state.weights === 'object', 'types repaired');
+  pages(W);
+  await W.sync();
+  const B = openWindow(device('other')); B.signIn(); await B.sync();
+  pages(B); ok(Array.isArray(B.LD.state.sessions), 'the other device opens fine');
+});
+await test('A3-H4 Sim 6: reset on A, sync on B: both keep a spare copy, the reset can be undone', async () => {
+  const [, A] = await ready('A', seed());
+  const [, B] = await ready('B');
+  A.LD.ui.tab = 'more';
+  step(); A.act('reset'); A.act('reset');
+  eq(A.LD.state.sessions.length, 0);
+  ok(A.S.spares()[0].state.sessions.length === 8, 'A has a spare copy');
+  await A.sync(); await B.sync();
+  eq(B.LD.state.sessions.length, 0, 'B takes the reset over');
+  ok(B.S.spares()[0] && B.S.spares()[0].state.sessions.length === 8, 'B has a spare copy too');
+  step(); A.act('undoReplace'); await A.sync(); await B.sync();
+  eq(B.LD.state.sessions.length, 8, 'undo reaches B');
+});
+await test('A3-H4 Sim 6b: restoring over an entry not sent yet: the entry is in the spare copy', async () => {
+  const [, W] = await ready('phone', seed());
+  W.ctx.navigator.onLine = false;
+  step(); cardio(W, 'unsent');
+  W.LD.ui.tab = 'more'; W.LD.render();
+  W.el('imp').value = JSON.stringify(seed()); W.act('importText'); W.act('impApply');
+  ok(!hasSess(W.LD.state, 'unsent'));
+  ok(W.S.spares().some(s => hasSess(s.state, 'unsent')), 'spare copy has it');
+  W.LD.ui.tab = 'more'; W.LD.render(); ok(/Spare copies/.test(W.text()) && /Restore spare copy/.test(W.view()), 'shown in Settings → Backup');
+});
+await test('A3-H4 restore without sign-in (sync not set up): spare copy and Undo work too', async () => {
+  const dev = device('local', { [KEY]: JSON.stringify(seed()) });
+  const W = openWindow(dev, { cloud: false });
+  W.LD.ui.tab = 'more'; W.LD.render(); ok(/this device/.test(W.text()), 'text says this device');
+  W.el('imp').value = '{"v":1,"settings":{},"days":{}}'; W.act('importText'); W.act('impApply');
+  eq(W.LD.state.sessions.length, 0); eq(W.S.spares().length, 1);
+  W.act('undoReplace'); eq(W.LD.state.sessions.length, 8);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

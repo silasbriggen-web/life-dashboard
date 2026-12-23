@@ -162,7 +162,13 @@ function flush(){if(qt)save();}
 let state=load()||defaults();
 function migrate(){
   const d=defaults();
-  Object.keys(d).forEach(k=>{if(state[k]==null)state[k]=d[k];});
+  // wrong types (a broken backup or cloud copy) become the empty default, so no page crashes on them
+  const isO=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+  Object.keys(d).forEach(k=>{if(state[k]==null||(Array.isArray(d[k])?!Array.isArray(state[k]):isO(d[k])?!isO(state[k]):false))state[k]=d[k];});
+  state.sessions=state.sessions.filter(z=>isO(z)&&z.id!=null&&typeof z.date==='string');
+  state.sessions.forEach(z=>{if(z.type!=='cardio'&&!isO(z.sets))z.sets={};});
+  Object.keys(state.days).forEach(k=>{if(!isO(state.days[k]))delete state.days[k];});
+  Object.keys(state.bench).forEach(k=>{if(!Array.isArray(state.bench[k]))delete state.bench[k];else state.bench[k]=state.bench[k].filter(e=>isO(e)&&typeof e.date==='string');});
   ['settings'].forEach(k=>{Object.keys(d[k]).forEach(kk=>{if(state[k][kk]==null)state[k][kk]=d[k][kk];});});
   freshStart();
   // areas that no longer exist in the app: drop them from saved states (training data stays)
@@ -499,8 +505,18 @@ function setupHtml(){
   h+='<section class="card"><div class="lab">Body weight goal</div><p class="muted sm">Target change per month in kg (for example 0.8 to 1.2; negative to lose). It draws a band in the weight chart. Leave both empty for no band.</p><p class="muted sm" id="wr-hint" role="status"></p><div class="fgrid"><label>From<input class="in" inputmode="decimal" data-bind="settings|wrMin" data-t="n" value="'+(state.settings.wrMin!=null?state.settings.wrMin:'')+'" placeholder="kg / month"></label><label>To<input class="in" inputmode="decimal" data-bind="settings|wrMax" data-t="n" value="'+(state.settings.wrMax!=null?state.settings.wrMax:'')+'" placeholder="kg / month"></label></div></section>';
   h+='<section class="card"><div class="lab">Backup</div><p class="muted sm">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p><div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
   if(ui.bk)h+='<textarea id="bk" class="in full" readonly>'+esc(ui.bk)+'</textarea><div class="btns"><button class="btn ghost" data-a="copy" data-target="bk">Copy backup text</button></div>';
-  h+='<div class="lab" style="margin-top:16px">Restore</div><p class="muted sm">Paste the backup text, or choose the backup file. This replaces what is on this device.</p><textarea id="imp" class="in" placeholder="Paste backup text here"></textarea><div class="btns"><button class="btn ghost" data-a="importText">Restore from text</button><label class="btn ghost filebtn">Choose backup file<input type="file" id="impf" accept=".json,application/json" data-chg="importFile"></label></div>';
-  h+='<div class="btns" style="margin-top:16px"><button class="btn warn" data-a="reset">'+(ui.armed==='reset'?'Tap again to erase everything':'Reset all data')+'</button></div></section>';
+  h+='<div class="lab" style="margin-top:16px">Restore</div><p class="muted sm">Paste the backup text, or choose the backup file. You see what is in it before anything changes. Restoring replaces your data on '+everywhere()+'; the current data is kept as a spare copy.</p>';
+  if(ui.impPrev){
+    const a=counts(ui.impPrev),b=counts(state),fewer=a.s+a.d+a.w<(b.s+b.d+b.w)/2;
+    h+='<div class="acc" role="alert" style="margin-top:8px"><b>Restore this backup?</b><p class="sm">Backup: '+esc(countTxt(a))+'<br>Now: '+esc(countTxt(b))+'</p>'
+      +(fewer?'<p class="sm" style="color:var(--bad)">The backup has much less in it than what you have now.</p>':'')
+      +'<p class="muted sm">It replaces your data on '+everywhere()+'. You can undo it right after, and the current data stays as a spare copy below.</p>'
+      +'<div class="btns"><button class="btn warn" data-a="impApply">Restore</button><button class="btn ghost" data-a="impCancel">Cancel</button></div></div>';
+  }else h+='<textarea id="imp" class="in" placeholder="Paste backup text here" aria-label="Backup text"></textarea><div class="btns"><button class="btn ghost" data-a="importText">Check backup text</button><label class="btn ghost filebtn">Choose backup file<input type="file" id="impf" accept=".json,application/json" data-chg="importFile"></label></div>';
+  h+='<div class="btns" style="margin-top:16px"><button class="btn warn" data-a="reset">'+(ui.armed==='reset'?'Tap again to erase everything on '+everywhere():'Reset all data')+'</button></div>';
+  const sp=window.LDSync&&window.LDSync.sparesHtml?window.LDSync.sparesHtml():'';
+  if(sp)h+='<div class="lab" style="margin-top:16px">Spare copies</div>'+sp;
+  h+='</section>';
   return h;
 }
 
@@ -831,14 +847,32 @@ async function doExport(){
     ui.bk=json;ui.tab='more';render();toast('Copy the backup text instead');
   }
 }
-function importState(txt){
-  try{
-    const o=JSON.parse(txt);
-    if(!o||typeof o!=='object'||!o.days||!o.settings)throw new Error('bad');
-    // a restore is a deliberate replacement: the mark makes other devices take it over instead of merging their old data into it
-    state=o;migrate();if(window.LDSync)window.LDSync.markImport(state);save();applyTheme();ui.armed=null;render();toast('Backup restored');
-  }catch(e){toast('That is not a valid backup');}
+/* A backup is checked and repaired on a copy; nothing changes until you confirm the preview. */
+function checkBackup(txt){
+  let o;
+  try{o=JSON.parse(txt);}catch(e){return null;}
+  if(!o||typeof o!=='object'||Array.isArray(o)||!o.days||typeof o.days!=='object'||!o.settings||typeof o.settings!=='object')return null;
+  const prev=state;
+  try{state=o;migrate();}catch(e){o=null;}
+  state=prev;applyCustom();
+  return o;
 }
+const counts=s=>{const n=o=>o&&typeof o==='object'?Object.keys(o).length:0;return{s:(s.sessions||[]).length,d:n(s.days),w:n(s.weights)};};
+const countTxt=c=>c.s+' session'+(c.s===1?'':'s')+', '+c.d+' day'+(c.d===1?'':'s')+', '+c.w+' weight'+(c.w===1?'':'s');
+function importState(txt){
+  const o=checkBackup(txt);
+  if(!o){toast('That is not a valid backup. Nothing was changed.');return;}
+  ui.impPrev=o;ui.armed=null;render();toast('Check the preview, then tap Restore');
+}
+/* keep the current data as a spare copy (Settings → Backup) before it is replaced; false = it did not fit */
+function spareNow(why){return !window.LDSync||!window.LDSync.keepSpare||window.LDSync.keepSpare(JSON.parse(JSON.stringify(state)),why);}
+function replaceAll(o,msg){
+  ui.undo=JSON.parse(JSON.stringify(state));
+  // a restore is a deliberate replacement: the mark makes other devices take it over instead of merging their old data into it
+  state=o;migrate();if(window.LDSync)window.LDSync.markImport(state);save();applyTheme();ui.armed=null;ui.impPrev=null;ui.bk='';render();
+  toast(msg,{a:'undoReplace',l:'Undo'});
+}
+const everywhere=()=>window.LDSync&&window.LDSync.active()?'all your devices':'this device';
 async function copyText(id){
   const ta=$('#'+id);if(!ta)return;
   try{await navigator.clipboard.writeText(ta.value);toast('Copied');}
@@ -976,7 +1010,22 @@ const ACT={
  export:()=>{doExport();},
  showBackup:()=>{ui.bk=ui.bk?'':exportJson();render();},
  importText:()=>{const v=($('#imp')||{}).value||'';if(!v.trim()){toast('Paste the backup text first');return;}importState(v);},
- reset:()=>{if(!arm('reset'))return;state=defaults();if(window.LDSync)window.LDSync.markImport(state);save();applyTheme();ui.bk='';render();toast('All data erased');}
+ reset:()=>{
+   if(!arm('reset'))return;
+   if(!spareNow('Your data before “Reset all data”')){toast('Storage is full, so no spare copy could be kept. Nothing was erased. Export a backup first.');return;}
+   replaceAll(defaults(),'All data erased · a spare copy is in Settings → Backup');
+ },
+ impApply:()=>{
+   const o=ui.impPrev;if(!o)return;
+   if(!spareNow('Your data before restoring a backup')){toast('Storage is full, so no spare copy could be kept. Nothing was restored. Export a backup first.');return;}
+   replaceAll(o,'Backup restored · a spare copy of the old data is in Settings → Backup');
+ },
+ impCancel:()=>{ui.impPrev=null;render();toast('Nothing was changed');},
+ /* Undo of a restore or reset: the data from just before (also sent to the other devices as a whole again) */
+ undoReplace:()=>{
+   const u=ui.undo;if(!u)return;ui.undo=null;
+   state=u;migrate();if(window.LDSync)window.LDSync.markImport(state);save();applyTheme();render();toast('Undone: your data is back');
+ }
 };
 const CHG={
  planSel:t=>{const s=ui.date;setPath('days|'+s+'|plan',t.value||null);save();render();},
