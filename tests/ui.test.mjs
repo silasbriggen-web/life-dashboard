@@ -33,7 +33,7 @@ g.location = { hostname: 'x', protocol: 'file:', search: '', hash: '', href: 'fi
 g.innerWidth = 390; g.scrollY = 0; g.scrollTo = () => {}; g.addEventListener = () => {};
 g.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
 g.fetch = () => Promise.reject(new Error('offline'));
-g.setInterval = () => 0; g.requestAnimationFrame = f => setTimeout(f, 0);
+g.setInterval = () => 1; g.clearInterval = () => {}; g.requestAnimationFrame = f => setTimeout(f, 0);
 for (const f of ['config', 'plan', 'ampel', 'watch', 'review', 'lift', 'app', 'sync', 'garmin', 'brief', 'os']) {
   vm.runInThisContext(fs.readFileSync(path.join(dir, '..', 'js', f + '.js'), 'utf8'), { filename: f + '.js' });
 }
@@ -106,6 +106,36 @@ test('Strength in Progress: 8 lifts first, «Show all» for the rest; pull-ups a
   ok(h.includes('Best reps per session') && !h.includes('Added weight per session'), 'dips without added weight: reps curve only');
   LD.ACT.osBack(); LD.ui.liftAll = false;
   st.sessions = st.sessions.filter(z => !/^[xp]\d/.test(z.id));
+});
+
+const tick = () => new Promise(r => setTimeout(r, 5));
+const gym = () => { LD.ui.tab = 'train'; LD.ui.date = T; LD.ui.tmode = 'A'; LD.ui.osSheet = null; LD.ui.osD = null; LD.render(); };
+test('the screen stays on while a workout runs and is let go at Finish', async () => {
+  gym();
+  ok(wl.live === 0, 'no lock before the first set');
+  LD.ACT.setOk(btn({ ex: 'sq', i: '0' })); await tick();
+  ok(wl.live === 1, 'lock after the first ✓ (' + wl.req + ' requests)');
+  LD.ACT.setOk(btn({ ex: 'sq', i: '1' })); await tick();
+  ok(wl.req === 1, 'asked once, not per set');
+  LD.ui.armed = 'finish'; LD.ACT.finish(); await tick();
+  ok(wl.live === 0 && wl.rel === 1, 'let go at Finish');
+  LD.ACT.sumDone();
+  LD.state.sessions = LD.state.sessions.filter(z => z.date !== T);
+});
+test('rest timer and values not ticked yet survive a reload of the app', async () => {
+  gym();
+  LD.ACT.stp(btn({ ex: 'bp', i: '0', f: 'kg', d: '2.5' }));
+  LD.ACT.setOk(btn({ ex: 'sq', i: '0' }));
+  const live = JSON.parse(store[LD.KEY + '.live'] || 'null');
+  ok(live && live.day === T, 'saved on this device'); ok(live.rest && live.rest.end > Date.now(), 'rest end saved');
+  ok(Object.keys(live.draft || {}).some(k => /\|bp\|0$/.test(k)), 'draft of bench press set 1 saved');
+  /* a reload: the memory is gone, the saved state brings both back */
+  LD.ACT.restStop(); store[LD.KEY + '.live'] = JSON.stringify(live); LD.ui.draft = {};
+  LD.liveLoad();
+  ok(LD.restLeft() > 0, 'timer runs again with the time left'); ok(Object.keys(LD.ui.draft).length === 1, 'draft back');
+  LD.ACT.restStop(); LD.ui.draft = {}; LD.ACT.stp(btn({ ex: 'bp', i: '0', f: 'kg', d: '0' })); LD.ui.draft = {};
+  LD.state.sessions = LD.state.sessions.filter(z => z.date !== T);
+  await tick(); ok(wl.live === 0, 'no lock left');
 });
 
 (async () => {

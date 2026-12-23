@@ -369,7 +369,7 @@ function byHand(p){if(/^weights\||^days\|[^|]+\|sleep$/.test(p)){state.gsrc=stat
    edits live in ui.draft, so opening the page or tapping + / − never logs anything by itself. */
 const dkey=(tm,id,i)=>ui.date+'|'+tm+'|'+id+'|'+i;
 const draftOf=(tm,id,i)=>(ui.draft=ui.draft||{})[dkey(tm,id,i)]||null;
-function draftSet(tm,id,i,f,v){const d=ui.draft=ui.draft||{},k=dkey(tm,id,i);d[k]=d[k]||{};d[k][f]=v;}
+function draftSet(tm,id,i,f,v){const d=ui.draft=ui.draft||{},k=dkey(tm,id,i);d[k]=d[k]||{};d[k][f]=v;liveSave();}
 const lastSetsFor=(id,tm,s)=>LL.lastSetsOf(state.sessions,id,tm,s);
 /* the template with today's swaps, and exercises the day has data for that the template does not list */
 function liveList(tm,sess){
@@ -1006,38 +1006,75 @@ async function copyText(id){
    Lives outside #view so re-rendering the page does not stop it. */
 const rest={end:0,iv:null,ac:null,hide:null};
 const restSec=ex=>LL.restSec(ex); /* one rule (js/lift.js), also for «1.5 min» */
-function restEl(){let e=$('#rest');if(!e){e=document.createElement('div');e.id='rest';e.className='rtimer';e.setAttribute('role','timer');document.body.appendChild(e);}return e;}
-function restStart(sec,next){
-  rest.end=Date.now()+sec*1000;clearTimeout(rest.hide);rest.next=next||'';
-  try{const AC=window.AudioContext||window.webkitAudioContext;if(AC){rest.ac=rest.ac||new AC();if(rest.ac.state==='suspended')rest.ac.resume();}}catch(x){}
+function restEl(){let e=$('#rest');if(!e){e=document.createElement('div');e.id='rest';e.className='rtimer';e.setAttribute('role','timer');document.body.appendChild(e);
+  const s=document.createElement('div');s.id='rest-sr';s.className='sr';s.setAttribute('role','status');document.body.appendChild(s);}return e;} /* «Rest over» is said by a status region (a timer is not read out) */
+const restShown=on=>{try{document.body.classList.toggle('rt-on',!!on);}catch(x){}}; /* toasts move up above the bar */
+/* the audio can be «suspended» or, on iOS after a call or the lock screen, «interrupted»: wake it whenever it is not running */
+function audioWake(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;rest.ac=rest.ac||new AC();if(rest.ac.state!=='running'&&rest.ac.resume)rest.ac.resume().catch(()=>{});}catch(x){}}
+function restStart(sec,next,endAt){
+  rest.end=endAt||Date.now()+sec*1000;clearTimeout(rest.hide);rest.next=next||'';rest.over=false;
+  audioWake();
   const e=restEl();
   e.innerHTML='<span class="rt"><span class="rl">Rest</span><b id="restT"></b>'+(next?'<small>'+esc(next)+'</small>':'')+'</span><button class="ib t" data-a="restAdd" data-d="-15" aria-label="15 seconds less">−15</button><button class="ib t" data-a="restAdd" data-d="30" aria-label="30 seconds more">+30</button><button class="ib" data-a="restStop" aria-label="Stop the timer">×</button>';
-  e.className='rtimer show';
-  clearInterval(rest.iv);rest.iv=setInterval(restTick,250);restTick();
+  e.className='rtimer show';restShown(true);
+  clearInterval(rest.iv);rest.iv=setInterval(restTick,250);restTick();liveSave();wakeSync();
 }
 /* a short note in the same bar (superset: go straight on), hides by itself */
 function restNote(txt){
   clearInterval(rest.iv);clearTimeout(rest.hide);rest.iv=null;rest.end=0;
-  const e=restEl();e.className='rtimer show note';
+  const e=restEl();e.className='rtimer show note';restShown(true);
   e.innerHTML='<span class="rt"><b>'+esc(txt)+'</b></span><button class="ib" data-a="restStop" aria-label="Close">×</button>';
-  rest.hide=setTimeout(()=>ACT.restStop(),6000);
+  liveSave();rest.hide=setTimeout(()=>ACT.restStop(),6000);
 }
+/* when the rest is over the bar stays and counts on («Rest over +0:40») until OK or the next ✓; it beeps only when
+   it is on time (back in the app minutes later: no late beep) */
 function restTick(){
   const left=Math.ceil((rest.end-Date.now())/1000),el=$('#restT');
   if(left>0){if(el)el.textContent=fmtT(left);return;}
-  clearInterval(rest.iv);rest.iv=null;
-  const e=restEl();e.className='rtimer show done';
-  e.innerHTML='<span class="rt"><b>Rest over</b>'+(rest.next?'<small>'+esc(rest.next)+'</small>':'')+'</span><button class="ib t" data-a="restStop">OK</button>';
-  beep();try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(x){}
-  rest.hide=setTimeout(()=>ACT.restStop(),8000);
+  if(!rest.over){
+    rest.over=true;clearInterval(rest.iv);rest.iv=setInterval(restTick,1000);
+    const e=restEl();e.className='rtimer show done';
+    e.innerHTML='<span class="rt"><b>Rest over <span id="restO"></span></b>'+(rest.next?'<small>'+esc(rest.next)+'</small>':'')+'</span><button class="ib t" data-a="restStop">OK</button>';
+    const sr=$('#rest-sr');if(sr)sr.textContent='Rest over'+(rest.next?'. '+rest.next:'');
+    if(-left<30){beep();try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(x){}}
+  }
+  const o=$('#restO');if(o)o.textContent=-left>=5?'+'+fmtT(-left):'';
+  if(-left>1800)ACT.restStop(); /* half an hour later: the workout is over, the bar goes */
+}
+/* ---------- a running workout survives a reload (iOS may end the app in the background): the rest timer, the values
+   not ticked yet and the gym log as the open tab. Local to this device, not synced (nothing of it is data yet). */
+const LIVE=KEY+'.live';
+function liveSave(){
+  try{const d=ui.draft&&Object.keys(ui.draft).length?ui.draft:null,r=rest.end>Date.now()-1800e3&&rest.iv?{end:rest.end,next:rest.next||''}:null;
+    if(!d&&!r){localStorage.removeItem(LIVE);return;}
+    localStorage.setItem(LIVE,JSON.stringify({day:T(),draft:d,rest:r}));}catch(x){}
+}
+function liveLoad(){
+  let o=null;try{o=JSON.parse(localStorage.getItem(LIVE)||'null');}catch(x){}
+  if(!o||o.day!==T())return;
+  if(o.draft&&typeof o.draft==='object')ui.draft=Object.assign({},o.draft,ui.draft||{});
+  if(o.rest&&o.rest.end>Date.now()-1800e3)restStart(0,o.rest.next,o.rest.end);
+}
+/* ---------- the screen stays on during a running workout (Screen Wake Lock), so the timer stays visible on the bench.
+   Asked again when you come back to the app (the browser lets it go when the app is hidden), let go at Finish. */
+const wake={s:null,busy:false};
+function wakeWanted(){return document.visibilityState==='visible'&&!!(activeWorkout()||rest.iv);}
+function wakeSync(){
+  const want=wakeWanted(),wl=navigator.wakeLock;
+  if(want&&!wake.s&&!wake.busy&&wl&&wl.request){
+    wake.busy=true;
+    wl.request('screen').then(s=>{wake.busy=false;
+      if(!wakeWanted()){s.release().catch(()=>{});return;}
+      wake.s=s;if(s.addEventListener)s.addEventListener('release',()=>{if(wake.s===s)wake.s=null;});}).catch(()=>{wake.busy=false;});
+  }else if(!want&&wake.s){const s=wake.s;wake.s=null;s.release().catch(()=>{});}
 }
 function beep(){
   const ac=rest.ac;if(!ac)return;
   try{[0,.32].forEach(o=>{const os=ac.createOscillator(),g=ac.createGain(),t0=ac.currentTime+o;os.frequency.value=880;g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(.35,t0+.02);g.gain.exponentialRampToValueAtTime(.0001,t0+.22);os.connect(g);g.connect(ac.destination);os.start(t0);os.stop(t0+.25);});}catch(x){}
 }
 const ACT={
- restAdd:t=>{if(!rest.iv)return;rest.end=Math.max(Date.now()+1000,rest.end+(+t.dataset.d)*1000);restTick();},
- restStop:()=>{clearInterval(rest.iv);clearTimeout(rest.hide);rest.iv=null;rest.end=0;restEl().className='rtimer';},
+ restAdd:t=>{if(!rest.iv||rest.over)return;audioWake();rest.end=Math.max(Date.now()+1000,rest.end+(+t.dataset.d)*1000);restTick();liveSave();},
+ restStop:()=>{clearInterval(rest.iv);clearTimeout(rest.hide);rest.iv=null;rest.end=0;rest.over=false;restEl().className='rtimer';restShown(false);liveSave();wakeSync();},
  /* gym log: + / − on a value (2.5 kg, 1 rep), kept as a draft until ✓ */
  stp:t=>{
    const id=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f,tm=ui.stm,ex=EXALL[id];if(!ex||!tm)return;
@@ -1066,7 +1103,7 @@ const ACT={
    const sg=LL.suggest(ex,lastSetsFor(id,tm,ui.date),i),dr=draftOf(tm,id,i)||{};
    const o={kg:ex.sec?null:(dr.kg!=null?dr.kg:(v.kg!=null?v.kg:sg.kg)),reps:dr.reps!=null?dr.reps:sg.reps};
    if(dr.rir!=null)o.rir=dr.rir;
-   z.sets[id][i]=o;if(ui.draft)delete ui.draft[dkey(tm,id,i)];
+   z.sets[id][i]=o;if(ui.draft){delete ui.draft[dkey(tm,id,i)];liveSave();}
    /* the clock only counts on the day itself: a set added later to an old day gives it no duration */
    if(ui.date===T()){if(!z.start)z.start=Date.now();z.last=Date.now();}
    save();
@@ -1079,7 +1116,7 @@ const ACT={
      nx=grp.length?(grp.find(left)||list.slice(k+1).find(e=>!e.g||e.g!==list[k].g)):left(ex)?ex:list.slice(k+1).find(left);
      restStart(restSec(ex),nx?'Next: '+LL.shortName(nx.n):'Last set done');
    }else{nx=list.slice(k+1).find(e=>e.g===list[k].g);restNote('Superset · now '+(nx?LL.shortName(nx.n):'the next exercise')+', no rest');}
-   render();
+   wakeSync();render();
    /* one hand: the next open set comes to the middle of the screen, above the rest bar */
    if(nx){const j=(z.sets[nx.id]||[]).findIndex((x,q)=>q<nx.s&&!(x&&x.reps!=null)),n=j<0?(z.sets[nx.id]||[]).length:j,row=document.getElementById('set-'+nx.id+'-'+n);
      if(row&&row.scrollIntoView&&n<nx.s)try{row.scrollIntoView({block:'center',behavior:'smooth'});}catch(x){}}
@@ -1126,7 +1163,7 @@ const ACT={
    const z={id:'s'+Date.now(),date:ui.date,type:'cardio',kind:$('#cd-k').value,min:pnum($('#cd-m').value),dist:pnum($('#cd-d').value),w:pnum($('#cd-w').value),hr:pnum($('#cd-h').value),feel:pnum($('#cd-f').value),note:$('#cd-n').value.trim()};
    state.sessions.push(z);save();render();toast('Cardio saved');
  },
- delSess:t=>{if(!arm('sess'+t.dataset.id))return;const z=state.sessions.find(x=>x.id===t.dataset.id);if(z&&z.gid)[z.gid].concat(z.gids||[]).forEach(g=>{state.gdel[String(g)]=true;}); /* every source of the workout */tombstone(t.dataset.id);state.sessions=state.sessions.filter(x=>x.id!==t.dataset.id);save();render();},
+ delSess:t=>{if(!arm('sess'+t.dataset.id))return;const z=state.sessions.find(x=>x.id===t.dataset.id);if(z&&z.gid)[z.gid].concat(z.gids||[]).forEach(g=>{state.gdel[String(g)]=true;}); /* every source of the workout */tombstone(t.dataset.id);state.sessions=state.sessions.filter(x=>x.id!==t.dataset.id);save();wakeSync();render();},
  clCopy:()=>clClip(claudeExport(),'Copied – paste it into your Claude chat'),
  clInstr:()=>clClip(CLAUDE_INSTR,'Instructions copied'),
  clCheck:()=>{const v=($('#cl-imp')||{}).value||'';const r=clParse(v);if(r.err){ui.clErr=r.err;ui.clPrev=null;}else{ui.clErr='';ui.clPrev=r;}render();},
@@ -1243,8 +1280,8 @@ document.addEventListener('change',e=>{
   // a value typed into "To do now" or the day's plan: redraw once you leave the field, so the item moves to "done"
 });
 document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState==='hidden')saveIfChanged();
-  else{const n=T();if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;if(!ui.osSheet)render();}else if((ui.tab==='today'||ui.tab==='prog')&&!ui.osSheet)safeRender();} /* an open sheet keeps what you entered */
+  if(document.visibilityState==='hidden'){saveIfChanged();liveSave();}
+  else{wakeSync();if(rest.iv)audioWake();const n=T();if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;if(!ui.osSheet)render();}else if((ui.tab==='today'||ui.tab==='prog')&&!ui.osSheet)safeRender();} /* an open sheet keeps what you entered */
 });
 /* Another window of the app (browser tab + installed app) saved: take its state over, so this window never writes
    an old state back. If this window has unsaved changes, saving now merges both (saveLocal). */
@@ -1318,10 +1355,13 @@ window.LD={
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
-  unsaved:unsaved,navLocked:navLocked,
+  unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
 applyTheme();
+/* a workout still running (the app was ended in the background): straight back to the gym log, timer and values as they were */
+{const run=activeWorkout();if(run){ui.tab='train';const p=planFor(T());ui.tmode=p.k==='s'&&p.tm===run.type?'day':run.type;}}
+liveLoad();wakeSync();
 render(false);
 })();

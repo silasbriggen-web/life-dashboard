@@ -609,3 +609,9 @@
 .os-ao{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px}
 .os-ao .os-muted{flex:1 1 180px;min-width:0}
 .os-aob{display:flex;gap:8px}.os-aob .btn{min-height:44px;min-width:64px}
+
+/* ---------- live workout: read-out for screen readers, toasts above the rest bar, overtime ---------- */
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+body.rt-on .toast{bottom:calc(160px + env(safe-area-inset-bottom,0px))}
+@media (min-width:900px){body.rt-on .toast{bottom:100px}}
+:root[data-theme="os"] .rtimer #restO{font-variant-numeric:tabular-nums;font-weight:500;margin-left:4px}
