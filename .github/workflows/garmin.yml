@@ -1,10 +1,15 @@
 name: Garmin import
 
 on:
+  # Times are UTC; Switzerland is UTC+1 in winter and UTC+2 in summer. GitHub starts scheduled runs late or skips
+  # them when it is busy, most of all at :00 and :30, so the minutes are off those. A run is not guaranteed: the app
+  # shows when the import last wrote. Reliable timing needs an outside trigger (Supabase pg_cron, see README).
   schedule:
-    # every 30 min from 06:00 to 23:30 Swiss winter time (UTC+1), so a ride shows up soon after it is uploaded
-    - cron: "*/30 5-22 * * *"
-    # once a day at night: also runs the keep-alive job below
+    # before getting up, in both seasons: 03:13–05:43 winter, 04:13–06:43 summer (last night's sleep and HRV)
+    - cron: "13,43 2-4 * * *"
+    # during the day, every 30 min: 06:23–22:53 winter, 07:23–23:53 summer
+    - cron: "23,53 5-21 * * *"
+    # once a day at night: 30 days back (fills gaps after an outage) and the keep-alive job below
     - cron: "17 2 * * *"
   workflow_dispatch:
     inputs:
@@ -69,7 +74,8 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SUPABASE_USER_ID: ${{ secrets.SUPABASE_USER_ID }}
-          SYNC_DAYS: ${{ github.event.inputs.days || '3' }}
+          # the night run reaches 30 days back (safe: each run merges with the stored days, nothing is replaced by empty)
+          SYNC_DAYS: ${{ github.event.inputs.days || (github.event.schedule == '17 2 * * *' && '30') || '3' }}
         run: python garmin/sync_intervals.py
 
       - name: Fetch Garmin and upload to Supabase
