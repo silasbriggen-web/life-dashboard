@@ -142,6 +142,8 @@ async function refresh(){
     if(!q.error)(q.data||[]).forEach(x=>{scale[x.date]=+x.kg;});
     /* curves and records: the newest ones seen are kept, so they never disappear from Progress */
     const ex={};['curves','records'].forEach(k=>{const v=newestWith(rows,k)||(cache.extras||{})[k]||newestWith(cache.rows,k);if(v)ex[k]=v;});
+    /* kept once in extras; each row's own copy is dropped, so the stored cache does not grow with every day (50 agents #31) */
+    Object.keys(rows).forEach(d=>{const x=rows[d];if(x&&(x.curves||x.records)){const y=Object.assign({},x);delete y.curves;delete y.records;rows[d]=y;}});
     cache={rows:rows,scale:scale,scaleOk:!q.error,at:new Date().toISOString(),imp:imp,extras:ex,err:null};saveCache();
     if(!merge())LD.safeRender();
     return {ok:true,last:latestDate()};

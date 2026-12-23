@@ -102,6 +102,16 @@ await test('Audit 4: curves and records never disappear when the newer rows come
   ok(G.curves() && G.curves().pace, 'curves still there');
   eq(G.records().ftp.w, 230);
 });
+await test('50 agents #31: curves and records are kept once, not in every stored row', async () => {
+  server.garmin_daily = () => ({ data: [
+    { date: LD.add(T, -1), data: { hrv: 50, curves: { at: T, pace: { all: { x: [5000], v: [1480] } } }, records: { ftp: { w: 240 } } }, updated_at: iso(1) },
+    { date: T, data: { hrv: 55, curves: { at: T, pace: { all: { x: [5000], v: [1470] } } }, records: { ftp: { w: 241 } } }, updated_at: iso(1) }], error: null });
+  await G.refresh();
+  const R = G.rawRows();
+  ok(!Object.keys(R).some(d => R[d].curves || R[d].records), 'no row keeps its own copy');
+  eq(G.curves().pace.all.v[0], 1470, 'the newest curves'); eq(G.records().ftp.w, 241, 'the newest records');
+  eq(R[T].hrv, 55, 'the watch values stay');
+});
 
 await test('Spec 5 A: two shells in 7 days give "Watch details are missing since …"', async () => {
   server.garmin_daily = () => ({ data: [{ date: LD.add(T, -2), data: { hrv: 50, stub_n: 1 }, updated_at: iso(1) },
