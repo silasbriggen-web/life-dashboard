@@ -246,9 +246,10 @@ function hintFor(ex,last){
   }
   return{up:false,text:'Hold the weight, aim for '+hi+(ex.sec?' s':' reps')+' in every set'};
 }
-function setsTxt(ex,sets){
+/* rir: also the reps in reserve, e.g. "20×10 (RIR 2)" (for Claude) */
+function setsTxt(ex,sets,rir){
   const kgT=kg=>ex.bw?(kg?'BW+'+kg:'BW'):(kg!=null?kg:0);
-  return (sets||[]).filter(x=>x&&x.reps!=null).map(x=>ex.sec?x.reps+'s':(kgT(x.kg)+'×'+x.reps)).join(', ');
+  return (sets||[]).filter(x=>x&&x.reps!=null).map(x=>(ex.sec?x.reps+'s':(kgT(x.kg)+'×'+x.reps))+(rir&&x.rir!=null?' (RIR '+x.rir+')':'')).join(', ');
 }
 
 /* the exercises of a template, plus ones a logged session has data for that the template does not list (any more) */
@@ -294,7 +295,8 @@ function buildCheckin(m){
   const ss=state.sessions.filter(z=>z.type!=='cardio'&&days.indexOf(z.date)>=0&&sessHasData(z)).sort((a,b)=>a.date<b.date?-1:1);
   L.push('1. Strength:'+(ss.length?'':' none logged'));
   ss.forEach(z=>{
-    const parts=exOf(z.type,z).map(ex=>{const t=setsTxt(ex,z.sets[ex.id]);return t?ex.n+' '+t:null;}).filter(Boolean);
+    /* with RIR and the note under each exercise (Spec 7) */
+    const parts=exOf(z.type,z).map(ex=>{const t=setsTxt(ex,z.sets[ex.id],true),xn=z.xn&&z.xn[ex.id]?String(z.xn[ex.id]).trim():'';return t?ex.n+' '+t+(xn?' [note: '+xn+']':''):null;}).filter(Boolean);
     L.push('   '+DAY[dow(z.date)]+' '+z.type+': '+parts.join(' | ')+(z.note?' — '+z.note:''));
   });
   const tests=[];
@@ -309,8 +311,9 @@ function buildCheckin(m){
   });
   const wa=wAvg(m),pw=wAvg(add(m,-7));
   L.push('3. Weight: '+(wa!=null?'avg '+r1(wa)+' kg'+(pw!=null?' (previous week '+r1(pw)+' kg)':''):'no entries'));
-  const sl=dayStat(m,'sleep'),en=dayStat(m,'energy');
-  L.push('4. Sleep '+(sl!=null?'avg '+r1(sl)+' h':'–')+' · energy '+(en!=null?'avg '+r1(en)+'/10':'–'));
+  /* energy: the morning check-ins (days[].energy is not asked for any more) */
+  const sl=dayStat(m,'sleep'),en=avg(days.map(d=>((state.checkins||{})[d]||{}).feel).filter(v=>typeof v==='number'));
+  L.push('4. Sleep '+(sl!=null?'avg '+r1(sl)+' h':'–')+' · energy (morning check-in) '+(en!=null?'avg '+r1(en)+'/10':'–'));
   L.push('/silas');
   return L.join('\n');
 }
@@ -685,6 +688,9 @@ Regeln für den Block:
 - "exercises": pro Kraft-Einheit die KOMPLETTE neue Übungsliste in Reihenfolge. Bestehende Übungen behalten ihre "id" (die App speichert den Verlauf pro id). Neue Übungen bekommen eine neue kurze id. "s" Sätze, "r" [min, max] Wiederholungen.
 - "templates" (Kraft-Vorlagen, ersetzt "exercises"): {"OA": {"t": "Upper body A", "max": 45, "ex": [{"id": "pu", "n": "Pull-ups", "s": 3, "r": [6, 7], "rest": "90 s", "kg": 20, "g": "a", "opt": 1, "note": "..."}]}}. "g" = gleicher Superset-Code, "opt" = optional (Isolation als Puffer), "kg" = Gewicht fürs nächste Mal, "max" = Minuten. Ids bleiben stabil. Die App legt die Einheit selbst an. Zusätzlich möglich: "sessions" als LISTE geloggter Kraft-Einheiten [{"date","type","min","feel","energy","note","sets":{"id":[[kg,reps],...]}}] (gleiches Datum + gleiche Vorlage ersetzt), "bench": {"k5": [{"date","v"}]}, "weights": {datum: kg}, "notes": {datum: Text}. Cardio nie als Session (kommt von Garmin).
 - "plan": der Trainingsplan als Daten. "sessions" wie oben, zusätzlich "min" (Minuten), "tags" (hard, easy, legs, upper, endurance, test) und "easy" (leichtere Ersatz-Einheit). "phases": Blöcke mit "from"/"to" (to leer = offen), "name" und "week" (7 Codes Mo–So); die spätere Phase gewinnt. "tests": Testtage nach Datum (null löscht einen). "week": Grundrhythmus ausserhalb der Phasen. "replace": true ersetzt den ganzen Plan, sonst wird ergänzt. Die App plant beim Tauschen mit diesen Tags neu (keine zwei harten Tage hintereinander, nach Beinen keine harten Laufintervalle, ein Ruhetag pro Woche).
+- Wochen A/B und Abende (in "plan" und in jeder Phase): "week" = Woche A (7 Codes Mo–So). Mit "weekB" wechseln sich A und B ab. "pm" = 7 Codes für die Abend-Einheit Mo–So ("" = keine), "pmB" dasselbe für B-Wochen. "plan.ab": {"2027-01-04": "B"} legt eine einzelne Woche (Schlüssel = Montag) auf A oder B fest. Im Export steht pro Tag "evening …" für die Abend-Einheit, "(skipped)" für Ausgelassenes, "[short]"/"[easy instead]"/"[on the road]" für den Modus.
+- "opt": 1 in einer Plan-Einheit = optional (fällt bei wenig Zeit zuerst weg, im Export "(optional)").
+- "## How it felt" im Export: Morgen-Check-in (1–10, krank/Schmerz), Rückmeldung nach dem Training (1–10, Schmerz, Notiz) und Tagesnotizen der letzten 14 Tage. Kraft-Sätze stehen als kg×Wdh (RIR n), Übungsnotizen in [note: …]. Nutze das für die Planung.
 - "days": einzelne Tage auf eine Einheit setzen. Tage mit "Changed this week in the app" hat Silas selbst umgeplant: nur ändern, wenn er es will.
 - "steps": optional pro Ausdauer-Einheit, die Abschnitte in Reihenfolge (je max. 120 Zeichen). "% FTP" rechnet die App selbst in Watt um. Ohne "steps" teilt die App "d" an den Kommas auf.
 - "goals": {"weightRate": [min, max]} = Zielrate des Körpergewichts in kg pro Monat (zeichnet ein Band im Gewichtsdiagramm; [] = kein Band).
@@ -694,6 +700,20 @@ Regeln für den Block:
 - Texte im Block (Titel, Beschreibungen) auf Englisch, weil die App englisch ist.
 - Daten immer als YYYY-MM-DD. Keine Kommentare im JSON.
 - Wenn nichts für die App ändert: keinen Block.`;
+/* Spec 7: per day of the last 14 days, the morning check-in, the feedback after each session (feel, pain, note) and the
+   day's note; days without any of these are left out, and with none at all the block is left out */
+function feltLines(t){
+  const out=[],ci=state.checkins||{},fb=state.fb||{},clip=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,200);
+  for(let i=13;i>=0;i--){
+    const d=add(t,-i),parts=[],c=ci[d],n=clip((state.days[d]||{}).note);
+    if(c&&(c.feel!=null||c.sick||c.note))parts.push('check-in '+(c.feel!=null?c.feel+'/10':'–')+(c.sick?', ill or pain':'')+(clip(c.note)?' ('+clip(c.note)+')':''));
+    Object.keys(fb).filter(k=>k.slice(0,10)===d).sort().forEach(k=>{const f=fb[k]||{},key=k.slice(11),p=key==='pm'?LP.pmOf(state.plan,d,state.days[d],PT):key==='main'?planFor(d):null;
+      parts.push('after '+(p?p.t:key==='pm'?'evening session':'session')+': '+(f.feel!=null?f.feel+'/10':'–')+(f.pain?', pain':'')+(clip(f.note)?' ('+clip(f.note)+')':''));});
+    if(n)parts.push('note: '+n);
+    if(parts.length)out.push(DAY[dow(d)]+' '+d+': '+parts.join(' · '));
+  }
+  return out;
+}
 function claudeExport(){
   const t=T(),L=[];
   L.push('SILAS OS EXPORT · '+fmtD(t)+' '+pd(t).getFullYear());
@@ -702,12 +722,23 @@ function claudeExport(){
   if(c.note)L.push('Plan note: '+c.note);
   if(c.updated)L.push('Last plan change from Claude: '+fmtS(c.updated)+(c.summary?' – '+c.summary:''));
   L.push('');
+  /* the whole day (Spec 1/7): morning and evening, added sessions, time, mode, optional, skipped */
   L.push('## Next 14 days');
-  for(let i=0;i<14;i++){const s=add(t,i),p=planFor(s),o=(state.days[s]||{}).plan;L.push(DAY[dow(s)]+' '+s+': '+(/^T\d/.test(p.id||'')?'TEST':(p.id||''))+' – '+p.t+(o?' (set for this day)':''));}
-  const ph=LP.phaseAt(state.plan,t);
-  L.push('Weekly rhythm now (Mon–Sun): '+weekFor(t).join(', ')+(ph?' · phase '+(ph.name||'')+' from '+ph.from+(ph.to?' to '+ph.to:''):''));
+  const MODE_N={short:'short',easy:'easy instead',travel:'on the road'};
+  for(let i=0;i<14;i++){
+    const s=add(t,i),day=state.days[s]||{},items=LP.dayPlan(state.plan,s,day,PT);
+    const one=e=>(e.key==='pm'?'evening ':e.extra!=null?'extra ':'')+(/^T\d/.test(e.id||'')?'TEST':(e.id||''))+' – '+e.t+(e.at?' at '+e.at:'')
+      +(e.mode&&MODE_N[e.mode]?' ['+MODE_N[e.mode]+']':'')+(e.opt?' (optional)':'')+(e.skip?' (skipped)':'');
+    L.push(DAY[dow(s)]+' '+s+': '+(items.length?items.map(one).join(' + '):'–')+(day.plan||day.planPm?' (set for this day)':''));
+  }
+  /* weekly rhythm with week A / B and the evenings, now and for the coming phases */
+  const pm7=a=>Array.isArray(a)&&a.length===7,ev=a=>pm7(a)&&a.some(Boolean)?a.map(x=>x||'-').join(', '):'';
+  const rhythm=src=>(src.weekB?'week A: ':'')+(src.week||[]).join(', ')+(ev(src.pm)?' · evenings'+(ev(src.pmB)?' A':'')+': '+ev(src.pm):'')
+    +(src.weekB?' · week B: '+src.weekB.join(', '):'')+(ev(src.pmB)?' · evenings B: '+ev(src.pmB):'');
+  const ph=LP.phaseAt(state.plan,t),src=ph||(pm7(state.plan.week)?state.plan:{week:weekFor(t)});
+  L.push('Weekly rhythm now (Mon–Sun): '+rhythm(src)+(src.weekB?' · this week is '+LP.abOf(state.plan,t):'')+(ph?' · phase '+(ph.name||'')+' from '+ph.from+(ph.to?' to '+ph.to:''):''));
   const fut=(state.plan.phases||[]).filter(p=>p.from>t);
-  if(fut.length)L.push('Next phases: '+fut.map(p=>(p.name||'phase')+' '+p.from+(p.to?'–'+p.to:'')+': '+p.week.join(',')).join(' | '));
+  if(fut.length)L.push('Next phases: '+fut.map(p=>(p.name||'phase')+' '+p.from+(p.to?'–'+p.to:'')+': '+rhythm(p)).join(' | '));
   const tdays=Object.keys(state.plan.tests||{}).filter(d=>d>=t).sort();
   if(tdays.length)L.push('Test days: '+tdays.map(d=>d+' '+state.plan.tests[d].t).join(' | '));
   const why=weekDays(monday(t)).filter(d=>(state.days[d]||{}).why||(state.days[d]||{}).whyPm).map(d=>DAY[dow(d)]+': '+[state.days[d].why,state.days[d].whyPm?'evening '+state.days[d].whyPm:''].filter(Boolean).join(', '));
@@ -735,6 +766,8 @@ function claudeExport(){
   L.push('## This week so far');
   L.push(buildCheckin(monday(t)));
   if(monday(t)>TRACK){L.push('');L.push('## Last week');L.push(buildCheckin(add(monday(t),-7)));}
+  const felt=feltLines(t);
+  if(felt.length){L.push('');L.push('## How it felt (last 14 days)');felt.forEach(x=>L.push(x));}
   L.push('');
   L.push('To change the plan, end your answer with a ```lifedash block (see the project instructions).');
   return L.join('\n');
@@ -861,7 +894,7 @@ function claudeHtml(){
   const c=state.custom||{};
   let h='<section class="card"><div class="lab">Your Claude project</div><p class="muted sm">Work on your plans in the Claude project “silas” and keep the app in step:</p>'
     +'<ol class="cl-steps"><li><b>Copy for Claude</b> and paste it into a chat in the project. Claude then sees your real plan and the last weeks.</li><li>When Claude changes something, its answer ends with a <b>lifedash</b> block.</li><li>Copy the answer (or just the block), paste it below, check the preview, apply.</li></ol>'
-    +'<div class="btns"><button class="btn" data-a="clCopy">Copy for Claude</button></div>'
+    +'<div class="btns"><button class="btn" data-a="clCopy">Copy for Claude</button></div><p class="muted sm">Includes how you felt and your notes. Copied only when you tap.</p>'
     +(ui.clOut?'<textarea class="in full" readonly style="margin-top:10px">'+esc(ui.clOut)+'</textarea>':'')+'</section>';
   h+='<section class="card"><div class="lab">Import from Claude</div><textarea id="cl-imp" class="in full" placeholder="Paste Claude’s answer or the ```lifedash block here"></textarea><div class="btns"><button class="btn" data-a="clCheck">Check</button>'+(ui.clPrev?'<button class="btn ghost" data-a="clCancel">Cancel</button>':'')+'</div>';
   if(ui.clErr)h+='<p class="sm" style="color:var(--bad);margin-top:10px">'+esc(ui.clErr)+'</p>';
