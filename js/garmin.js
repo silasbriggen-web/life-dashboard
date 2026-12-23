@@ -15,12 +15,13 @@ const num=v=>(v==null||v===''||isNaN(+v))?null:+v;
 function kindFor(a,date){return window.LDWatch.kindOfActivity(a.type,a.min,date);} /* the same mapping as the auto-tick (js/watch.js) */
 
 /* the rows with each workout once (js/watch.js dedupe); the raw rows in the cache stay as they came */
-let ded=null,dedOf=null;
+const dm=new WeakMap(); /* row → row with deduped activities (rows are replaced on refresh, not changed) */
 function dedRows(){
-  if(dedOf!==cache.rows){ded={};dedOf=cache.rows;const W=window.LDWatch;
-    Object.keys(cache.rows||{}).forEach(d=>{const r=cache.rows[d];
-      ded[d]=r&&Array.isArray(r.activities)&&r.activities.length>1&&W&&W.dedupe?Object.assign({},r,{activities:W.dedupe(r.activities)}):r;});}
-  return ded;
+  const R=cache.rows||{},W=window.LDWatch;let out=null;
+  if(W&&W.dedupe)Object.keys(R).forEach(d=>{const r=R[d];if(!r||!Array.isArray(r.activities)||r.activities.length<2)return;
+    let x=dm.get(r);if(!x||x.n!==r.activities.length){x={n:r.activities.length,row:Object.assign({},r,{activities:W.dedupe(r.activities)})};dm.set(r,x);}
+    if(x.row.activities.length!==r.activities.length){out=out||Object.assign({},R);out[d]=x.row;}});
+  return out||R; /* nothing to join: the rows as they are */
 }
 const dedRow=d=>dedRows()[d];
 /* Imported sessions saved twice: the same workout from both sources (same group now), or a session from the old
