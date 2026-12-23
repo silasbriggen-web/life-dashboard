@@ -198,12 +198,18 @@ try{
    window.LDGarmin={rows:()=>({[t]:{activities:[{id:991,type:'running',start:t+' 07:05:00',min:40}]}})};
    LD.ui.tab='today';LD.render();ok(/os-from/.test(view())&&/data-a="osUnwatch"/.test(view()),'a watch run ticks the planned run, marked "from watch"');
    go('osUnwatch',{d:t,id:'991'});LD.render();ok(!/os-from/.test(view())&&st.days[t].unauto['991'],'one tap undoes it');
+   go('osRewatch');LD.render();ok(/os-from/.test(view())&&!st.days[t].unauto,'Undo in the toast puts the watch tick back (report 20)');
+   go('osUnwatch',{d:t,id:'991'});go('osSheet',{t:'adjust',d:t});go('osAdj',{v:'orig'});ok(!(st.days[t]||{}).unauto,'«Original plan» brings it back too');st.days[t]=Object.assign({},st.days[t],{plan:'RUN_E'});
+   window.LDGarmin={rows:()=>({[t]:{activities:[{id:993,type:'running',start:t+' 07:05:00',min:6}]}})};LD.render();
+   ok(!/os-from/.test(view()),'a 6 min run does not tick a planned 45 min run (Audit 1 H3)');
    window.LDGarmin={rows:()=>({[t]:{activities:[{id:992,type:'cycling',start:t+' 07:05:00',min:60}]}})};delete st.days[t].unauto;LD.render();
    ok(!/os-from/.test(view())&&st.days[t].plan==='RUN_E','a ride does not tick a planned run and moves nothing');
    window.LDGarmin=realG;if(dd)st.days[t]=dd;else delete st.days[t];LD.render();}
   // traffic light → plan: one tap, existing mode, Undo
   {const kept=JSON.stringify(st.days[t]||null);st.days[t]=Object.assign({},st.days[t]);delete st.days[t].mode;delete st.days[t].skip;
+   const m0=LDOS.weekStats(LD.monday(t)).mins;
    go('osAmpel',{v:'easy'});ok(st.days[t].mode==='easy','Easy sets the existing mode for today');
+   if(LD.planFor(t).k!=='r')ok(LDOS.weekStats(LD.monday(t)).mins!==m0||LDOS.slots(t)[0].p.min===40,'Easy changes the planned minutes of the week (T4): '+m0+' → '+LDOS.weekStats(LD.monday(t)).mins);
    go('osUndo');ok(!(st.days[t]||{}).mode,'Undo takes the mode back');
    go('osAmpel',{v:'short'});ok(st.days[t].mode==='short','Short sets the short mode');go('osUndo');
    go('osAmpel',{v:'rest'});ok(LD.ui.osSheet&&LD.ui.osSheet.t==='rebal','Rest opens the usual preview, nothing moves yet');LD.ui.osSheet=null;

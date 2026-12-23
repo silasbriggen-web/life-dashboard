@@ -75,5 +75,27 @@ test('one mapping for import and auto-tick: WeightTraining is strength, VirtualR
   eq(W.kindOfActivity('walking', 30, D), null); eq(W.kindOfActivity('hiking', 60, D), 'Walk / hike');
   eq(W.kindOfActivity('rowing', 30, D), 'Other'); eq(W.kindOfActivity('rowing', 10, D), null);
 });
+/* Audit 1 H3 / report 20 */
+test('H3 a 6 min warm-up does not tick the evening run; the real run later does', () => {
+  const slots = [{ key: 'main', sport: 'strength', at: '06:00', mins: 50 }, { key: 'pm', sport: 'run', at: '18:00', mins: 45 }];
+  eq(keys(W.matchWatch({ slots, acts: [act(1, 'running', '06:02', 6)] })), []);
+  const r = W.matchWatch({ slots, acts: [act(1, 'running', '06:02', 6), act(2, 'running', '18:10', 44)] });
+  eq(r.ticks.pm.id, '2');
+});
+test('H3 a 9 min ride to work does not tick the bike intervals', () => {
+  eq(keys(W.matchWatch({ slots: [{ key: 'pm', sport: 'ride', at: '18:00', mins: 60 }], acts: [act(1, 'cycling', '07:30', 9)] })), []);
+  eq(W.minFor({ mins: 60 }), 24); eq(W.minFor({ mins: 20 }), 15); eq(W.minFor({ easy: true, mins: 60 }), 20);
+});
+test('H3 two candidates for one slot: the longest wins', () => {
+  const r = W.matchWatch({ slots: [{ key: 'main', sport: 'run', at: '07:00', mins: 45 }], acts: [act(1, 'running', '07:00', 18), act(2, 'running', '07:30', 42)] });
+  eq(r.ticks.main.id, '2'); eq(r.shown.map(a => a.id), [1]);
+});
+test('Spec 4: a session on «Easy» is ticked by a ride, run or walk of 20 min or more', () => {
+  const sl = [{ key: 'main', sport: 'strength', at: '06:00', mins: 40, easy: true }];
+  eq(W.matchWatch({ slots: sl, acts: [act(1, 'cycling', '07:00', 30)] }).ticks.main.id, '1');
+  eq(W.matchWatch({ slots: sl, acts: [act(1, 'walking', '12:00', 25)] }).ticks.main.id, '1');
+  eq(keys(W.matchWatch({ slots: sl, acts: [act(1, 'walking', '12:00', 15)] })), []);
+  eq(keys(W.matchWatch({ slots: [{ key: 'main', sport: 'run', at: '06:00', mins: 45 }], acts: [act(1, 'walking', '12:00', 50)] })), [], 'a walk never ticks a normal run');
+});
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

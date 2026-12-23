@@ -141,9 +141,9 @@ function kindOf(z){
 function sessMin(z){return z.type==='cardio'?(num(z.min)||0):(num(z.min)||50);}
 /* Strength sessions the watch recorded (Garmin → intervals.icu). They count as done on days without sets logged in the app. */
 function watchLifts(from,to){
-  const r=rows(),out=[];
+  const r=rows(),out=[],gd=LD.state.gdel||{};
   Object.keys(r).forEach(d=>{if(d<from||d>to)return;(r[d].activities||[]).forEach(a=>{
-    if(window.LDWatch.sportOfActivity(a.type)==='strength')out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
+    if(window.LDWatch.sportOfActivity(a.type)==='strength'&&!gd[String(a.id)])out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
   return out;
 }
 function done(from,to){
@@ -208,12 +208,19 @@ function row(left,right,sub,cls,attrs){
 
 /* ================= TODAY ================= */
 /* red or yellow light: the day's morning session can be made easier with one tap (existing modes, with Undo); never automatic */
+/* the session the offer is for: the hardest open one of the day, morning or evening (Audit 1 M7); a done morning
+   leaves the evening (Spec 1) */
+function hardestOpen(t,sls){
+  const W=sl=>{const tg=sl.p.tags||[];return (tg.indexOf('hard')>=0?3:0)+(sl.p.k==='s'&&tg.indexOf('legs')>=0?2:sl.p.k==='s'?1:0)+planMins(sl.p)/1000;};
+  return sls.filter(q=>(q.key==='main'||q.key==='pm')&&q.p.k!=='r'&&!isDone(t,q)).sort((x,y)=>W(y)-W(x))[0]||null;
+}
 function ampelOffer(t,a,sls){
   if(a!=='red'&&a!=='yellow')return '';
-  const sl=sls.find(q=>q.key==='main'&&q.p.k!=='r'&&!isDone(t,q));
+  const sl=hardestOpen(t,sls);
   if(!sl)return '';
-  if(dayOf(t).mode)return '<div class="os-ao"><span class="os-muted">'+(a==='yellow'&&dayOf(t).mode==='short'?'Shorter session for today, as you are a bit tired.':esc(MODE[dayOf(t).mode])+' is on for today.')+'</span></div>';
-  const b=(v,l)=>'<button class="btn ghost" data-a="osAmpel" data-v="'+v+'">'+l+'</button>';
+  const md=slotMode(t,sl),ev=sl.key==='pm'?' tonight':' today';
+  if(md)return '<div class="os-ao"><span class="os-muted">'+(a==='yellow'&&md==='short'?'Shorter session'+ev+', as you are a bit tired.':esc(MODE[md])+' is on'+ev+'.')+'</span></div>';
+  const b=(v,l)=>'<button class="btn ghost" data-a="osAmpel" data-v="'+v+'" data-k="'+sl.key+'">'+l+'</button>';
   return '<div class="os-ao"><span class="os-muted">'+(a==='red'?'Recovery is low. Make '+esc(LD.planName(sl.p))+' easier?':'A bit tired. Shorten '+esc(LD.planName(sl.p))+'?')+'</span><span class="os-aob">'+(a==='red'?b('easy','Easy')+b('rest','Rest'):b('short','Short'))+'</span></div>';
 }
 function today(){
@@ -367,8 +374,8 @@ function weekStats(m){
     o.log=false;
     if(!sls.length||sls.every(sl=>sl.p.k==='r'||(sl.p.opt&&!isDone(d,sl))))o.n.Rest++; /* a done optional session makes it no rest day */
     sls.forEach(sl=>{const p=sl.p,dn=isDone(d,sl);if(p.k==='r')return;
-      if(p.opt&&!dn){o.optN++;o.optMins+=planMins(p);return;}
-      o.allN++;if(dn)o.doneN++;o.mins+=planMins(p);const ty=typeOf(p).t;if(o.n[ty]!=null)o.n[ty]++;
+      if(p.opt&&!dn){o.optN++;o.optMins+=slotMins(d,sl);return;}
+      o.allN++;if(dn)o.doneN++;o.mins+=slotMins(d,sl); /* «Short» / «Easy» count with their own minutes (Audit 1 T4) */const ty=typeOf(p).t;if(o.n[ty]!=null)o.n[ty]++;
       if(testName(p)||/interval|sweet|threshold|vo2|×|test/i.test((p.t||'')+' '+(p.id||'')))o.keys.push(DAYN[dw(d)]+' · '+LD.planName(p));});});
   return o;
 }
@@ -402,11 +409,11 @@ function slots(d){
 function autoMap(d){
   const sls=slots(d),W=window.LDWatch,PL=window.LDPlan,x=dayOf(d);
   const own=LD.state.sessions.filter(z=>z.date===d&&LD.sessHasData(z)),lifts=own.filter(z=>z.type!=='cardio'&&!z.watch);
-  const acts=(rows()[d]||{}).activities||[];
+  const gdel=LD.state.gdel||{},acts=((rows()[d]||{}).activities||[]).filter(a=>!gdel[String(a.id)]); /* a watch session deleted in the app ticks nothing */
   const list=acts.map(a=>({id:a.id,type:a.type,start:a.start,min:a.min}))
     .concat(lifts.map(z=>({id:'s'+z.id,type:'strength',own:true,min:z.min})))
     .concat(own.filter(z=>z.type==='cardio'&&!(z.gid&&acts.some(a=>String(a.id)===String(z.gid)))).map(z=>({id:'s'+z.id,type:/ride|zwift|bike/i.test(z.kind||'')?'cycling':/run/i.test(z.kind||'')?'running':'other',own:true,min:z.min})));
-  const r=W.matchWatch({slots:sls.map(sl=>({key:sl.key,at:sl.at,sport:W.sportOfSlot(sl.p,PL.sport)})),acts:list,lifted:lifts.length>0,skip:x.unauto});
+  const r=W.matchWatch({slots:sls.map(sl=>({key:sl.key,at:sl.at,sport:W.sportOfSlot(sl.p,PL.sport),mins:slotMins(d,sl),easy:slotMode(d,sl)==='easy'})),acts:list,lifted:lifts.length>0,skip:x.unauto});
   const out=new Map();Object.keys(r.ticks).forEach(k=>out.set(k,r.ticks[k]));
   return out;
 }
@@ -420,6 +427,14 @@ const isDone=(d,sl)=>autoDone(d,sl)||!!((dayOf(d).done||{})[sl.key]);
 const checkin=d=>((LD.state.checkins||{})[d])||null;
 const fbOf=(d,k)=>((LD.state.fb||{})[d+'|'+k])||null;
 const MODE={short:'Short on time',travel:'On the road',easy:'Easy instead'};
+/* the mode of a slot (main: days[d].mode, evening: modePm) and its minutes (Spec 4): strength «Short» 25, endurance
+   «Short» half, «Easy» 40 (30 + 10 mobility), «On the road» 20; without a mode the planned minutes */
+const slotMode=(d,sl)=>sl.key==='main'?dayOf(d).mode||null:sl.key==='pm'?dayOf(d).modePm||null:null;
+function modeMins(p,mode){
+  const m=planMins(p);if(!mode||!p||p.k==='r')return m;
+  return mode==='short'?(p.k==='s'?25:Math.round(m/2)):mode==='easy'?40:mode==='travel'?20:m;
+}
+const slotMins=(d,sl)=>modeMins(sl.p,slotMode(d,sl));
 function modeText(p,mode){
   if(mode==='short')return p.k==='s'?'Short version (~25 min): only the first 3 exercises, 2 working sets each.':'Half the time, same intensity. Warm-up and cool-down stay.';
   if(mode==='travel')return '20 min, no equipment: 3 rounds of 10 push-ups, 15 squats, 10 lunges per leg, 10 dead bugs, 30 s rest.';
@@ -834,7 +849,7 @@ function trainBottom(){
 
 /* ---------- cardio from Garmin (via intervals.icu): nothing to type in ---------- */
 const NOT_CARDIO=/strength|yoga|pilates|breath|meditation|stretch|mobility/;
-function acts(s){const r=rows()[s]||{};return (r.activities||[]).filter(a=>!NOT_CARDIO.test(String(a.type||'').toLowerCase())&&window.LDWatch.sportOfActivity(a.type)!=='strength');}
+function acts(s){const r=rows()[s]||{},gd=LD.state.gdel||{};return (r.activities||[]).filter(a=>!gd[String(a.id)]&&!NOT_CARDIO.test(String(a.type||'').toLowerCase())&&window.LDWatch.sportOfActivity(a.type)!=='strength');}
 function actName(a){const t=String(a.type||'');return /virtual_ride|indoor/.test(t)?'Zwift ride':/cycl|ride/.test(t)?'Ride':/run/.test(t)?(a.trainer?'Treadmill run':'Run'):/swim/.test(t)?'Swim':/walk|hik/.test(t)?'Walk':(a.name||'Cardio');}
 function actKind(a){const n=actName(a);return /ride/i.test(n)?'Ride':/run/i.test(n)?'Run':'Other';}
 function pace(min,km){const x=Math.round(min*60/km);return Math.floor(x/60)+':'+String(x%60).padStart(2,'0');}
@@ -1262,11 +1277,11 @@ Object.assign(LD.ACT,{
     if(!(v>=30&&v<=250)){LD.toast('Enter your weight in kg, for example 78.4');return;}
     LD.state.weights[t]=LD.r1(v);LD.byHand('weights|'+t);LD.save();LD.toast('Weight saved');LD.render();},
   osWSkip:()=>{LD.state.settings.wDismiss=LD.monday(LD.T());LD.save();LD.render();},
-  osAmpel:el=>{const d=LD.T(),v=el.dataset.v,x=dayOf(d);
-    if(v==='rest'){rebal({type:'skip',d:d});return;} /* the usual preview: nothing is moved before you confirm */
-    if(!MODE[v]||x.mode===v)return;
-    snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,{mode:v,skip:null});sealUndo();
-    LD.toast(v==='short'?'Shorter session for today (a bit tired)':MODE[v]+' for today',{a:'osUndo',l:'Undo'});LD.render();},
+  osAmpel:el=>{const d=LD.T(),v=el.dataset.v,x=dayOf(d),pm=el.dataset.k==='pm';
+    if(v==='rest'){rebal(pm?{type:'skip',slot:'pm',d:d}:{type:'skip',d:d});return;} /* the usual preview: nothing is moved before you confirm */
+    if(!MODE[v]||(pm?x.modePm:x.mode)===v)return;
+    snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,pm?{modePm:v}:{mode:v,skip:null});sealUndo();
+    LD.toast((v==='short'?'Shorter session':MODE[v])+(pm?' tonight':' for today')+(v==='short'?' (a bit tired)':''),{a:'osUndo',l:'Undo'});LD.render();},
   /* ill today: skip it. After a day that was already ill nothing is caught up (only this day changes, with Undo);
      on the first day the usual preview suggests where the session can go */
   osSick:()=>{const t=LD.T(),y=checkin(LD.add(t,-1));
@@ -1274,7 +1289,9 @@ Object.assign(LD.ACT,{
       snapUndo(t,PLAN_KEYS);setDay(t,{skip:true,mode:null,why:'ill',skipPm:pm&&auto?true:null,planPm:null,modePm:null,whyPm:pm?'ill':null});sealUndo();
       LD.toast('Today skipped. After being ill nothing is caught up: start again easy.',{a:'osUndo',l:'Undo'});LD.render();return;}
     rebal({type:'skip',d:t});},
-  osUnwatch:el=>{const d=el.dataset.d,id=el.dataset.id;if(!d||!id)return;setDay(d,{unauto:Object.assign({},dayOf(d).unauto,{[id]:true})});LD.toast('Watch tick undone. Tap the circle to tick by hand.');LD.render();},
+  /* a wrong watch tick: one tap takes it off; Undo in the toast (or «Original plan» of the day) puts it back */
+  osUnwatch:el=>{const d=el.dataset.d,id=el.dataset.id;if(!d||!id)return;setDay(d,{unauto:Object.assign({},dayOf(d).unauto,{[id]:true})});LD.ui.unwatch={d:d,id:id};LD.toast('Watch tick taken off.',{a:'osRewatch',l:'Undo'});LD.render();},
+  osRewatch:()=>{const u=LD.ui.unwatch;if(!u)return;LD.ui.unwatch=null;const o=Object.assign({},dayOf(u.d).unauto);delete o[u.id];setDay(u.d,{unauto:Object.keys(o).length?o:null});LD.toast('Watch tick back');LD.render();},
   osDone:el=>{
     const d=el.dataset.d,k=el.dataset.k,dn=Object.assign({},dayOf(d).done||{});
     if(dn[k])delete dn[k];else dn[k]=true;

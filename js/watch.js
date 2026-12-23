@@ -48,29 +48,36 @@ function periodOf(start){
 }
 const slotPeriod=sl=>periodOf('T'+(sl.at||''))||(sl.key==='pm'?'pm':'am');
 
-/* slots: [{key, sport, at}] · acts: [{id, type, start, min, own}] (own = a session logged in the app, no start time)
+/* the shortest activity that counts for a slot (Audit 1 H3): an «Easy» slot takes 20 min of anything easy;
+   otherwise at least 40 % of the planned minutes and never under 15 min (a warm-up or a ride to work ticks nothing) */
+function minFor(s){return s.easy?20:s.mins>0?Math.max(15,Math.round(.4*s.mins)):15;}
+/* slots: [{key, sport, at, mins, easy}] · acts: [{id, type, start, min, own}] (own = a session logged in the app, no start time)
    lifted: a gym log exists for the day → watch strength never ticks a session · skip: {activityId:true} (undone by hand)
+   An activity without a duration (a gym log) is not checked for length. The longest activity gets the slot first
+   (an evening run of 45 min beats a 6 min warm-up), morning or evening is still decided by the start time.
+   A slot on «Easy» (mode easy) accepts a ride, run or walk of 20 min or more (Spec 4).
    Returns {ticks:{slotKey:{id,own,sport,min,start}}, shown:[activities that ticked nothing]} */
 function matchWatch(o){
   const slots=(o.slots||[]).filter(s=>s&&s.sport),skip=o.skip||{},ticks={},shown=[];
-  const acts=(o.acts||[]).map(a=>({a:a,sp:sportOfActivity(a.type)})).filter(x=>x.sp&&!skip[String(x.a.id)])
-    .sort((x,y)=>String(x.a.start||'~')<String(y.a.start||'~')?-1:1);
+  const len=x=>{const m=num(x.a.min);return m==null?1e9:m;};
+  const acts=(o.acts||[]).map(a=>({a:a,sp:sportOfActivity(a.type)||(/walk|hik/i.test(String(a.type||''))?'walk':null)})).filter(x=>x.sp&&!skip[String(x.a.id)])
+    .sort((x,y)=>len(y)-len(x)||(String(x.a.start||'~')<String(y.a.start||'~')?-1:1));
   acts.forEach(x=>{
-    const a=x.a,sp=x.sp,per=periodOf(a.start);
+    const a=x.a,sp=x.sp,per=periodOf(a.start),m=num(a.min);
     let hit=null;
     if(!(sp==='strength'&&o.lifted&&!a.own)){
-      const free=slots.filter(s=>!ticks[s.key]);
-      const exact=s=>s.sport===sp,any=s=>s.sport==='any'&&sp!=='strength';
+      const free=slots.filter(s=>!ticks[s.key]&&(m==null||m>=minFor(s)));
+      const exact=s=>!s.easy&&s.sport===sp,any=s=>s.easy?sp!=='strength':s.sport==='any'&&sp!=='strength'&&sp!=='walk';
       const fits=[[exact,true],[exact,false],[any,true],[any,false]];
       for(let i=0;i<fits.length&&!hit;i++)hit=free.find(s=>fits[i][0](s)&&(!fits[i][1]||(per&&slotPeriod(s)===per)))||null;
     }
-    if(hit)ticks[hit.key]={id:String(a.id),own:!!a.own,sport:sp,min:num(a.min),start:a.start||null};
-    else shown.push(a);
+    if(hit)ticks[hit.key]={id:String(a.id),own:!!a.own,sport:sp,min:m,start:a.start||null};
+    else if(sp!=='walk')shown.push(a);
   });
   return {ticks:ticks,shown:shown};
 }
 
-const API={sportOfActivity:sportOfActivity,isIndoorRide:isIndoorRide,kindOfActivity:kindOfActivity,sportOfSlot:sportOfSlot,periodOf:periodOf,matchWatch:matchWatch};
+const API={sportOfActivity:sportOfActivity,isIndoorRide:isIndoorRide,kindOfActivity:kindOfActivity,sportOfSlot:sportOfSlot,periodOf:periodOf,matchWatch:matchWatch,minFor:minFor};
 root.LDWatch=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 })(typeof window!=='undefined'?window:globalThis);
