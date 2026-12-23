@@ -230,6 +230,12 @@ test('superset: the timer starts only after the last exercise of the group', () 
   const list = [{ id: 'a', g: 'x' }, { id: 'b', g: 'x' }, { id: 'c' }, { id: 'd', g: 'y' }];
   eq([0, 1, 2, 3].map(i => L.isGroupLast(list, i)), [false, true, true, true]);
 });
+test('50 agents #11: rest after a superset set when the later partner has no open sets', () => {
+  const list = [{ id: 'a', g: 1, s: 4 }, { id: 'b', g: 1, s: 3 }];
+  eq(L.restAfter(list, 0, e => e.id === 'b'), false, 'partner still open: no rest');
+  eq(L.restAfter(list, 0, () => false), true, 'partner done: rest');
+  eq(L.restAfter(list, 1, () => true), true, 'last of the group: rest');
+});
 
 test('swap: effectiveList replaces by id and keeps group and optional; candidates share the swap group', () => {
   const all = { aa: exA, bb: { id: 'bb', n: 'Beta', sg: 'push', s: 4, r: [5, 5] }, cc: { id: 'cc', n: 'Gamma', sg: 'push' }, dd: { id: 'dd', sg: 'pull' } };

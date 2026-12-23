@@ -154,6 +154,9 @@ test('pace chart: m:ss on the axis (not whole minutes), faster on top, date and 
 test('narrow ranges get a decimal on the axis; phone charts are as wide as the panel', () => {
   const pts = [7.2, 7.6, 7.9].map((v, i) => ({ d: LD.add(T, -i), v }));
   ok(g.LDOS.paceMS(299.6) === '5:00' && g.LDOS.paceMS(245) === '4:05', 'pace m:ss rounds first (50 agents #14): ' + g.LDOS.paceMS(299.6));
+  const SM = g.LDOS.sessMin, y = LD.add(LD.T(), -1);
+  ok(SM({ type: 'A', date: y, start: 1e12, last: 1e12 + 35 * 60000 }) === 35 && SM({ type: 'A', date: y }) === 50 && SM({ type: 'A', date: y, min: 61, start: 0, last: 1 }) === 61,
+    'strength without Finish counts first to last set (50 agents #45)');
   const s = g.LDOS.lineSvg([{ pts }], { label: 'Sleep', w: 640, h: 150 });
   const labs = [...s.matchAll(/text-anchor="end">([^<]+)</g)].map(m => m[1]);
   labs.length = 3; /* the three axis numbers (the end date is the last right-aligned text) */

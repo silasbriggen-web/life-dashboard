@@ -285,6 +285,13 @@ function isGroupLast(list,i){
   for(let j=i+1;j<list.length;j++)if(list[j].g===g)return false;
   return true;
 }
+/* rest after this set? Also when the later partners of the superset have no open sets left (50 agents #11) */
+function restAfter(list,i,open){
+  if(isGroupLast(list,i))return true;
+  const g=list[i].g;
+  for(let j=i+1;j<list.length;j++)if(list[j].g===g&&open(list[j]))return false;
+  return true;
+}
 const doneSets=(z,id)=>((z&&z.sets&&z.sets[id])||[]).filter(x=>x&&x.reps!=null).length;
 function volume(z){
   let kgs=0,sets=0;
@@ -337,7 +344,7 @@ function lastNote(sessions,id,before){
 /* a short name for tight places (rest bar): without the part in brackets */
 const shortName=n=>String(n||'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+/g,' ').trim()||String(n||'');
 
-const api={bwSeries:bwSeries,modeList:modeList,lastNote:lastNote,restSec:restSec,lastOf:lastOf,lastSetsOf:lastSetsOf,suggest:suggest,advise:advise,advStep:advStep,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
+const api={bwSeries:bwSeries,modeList:modeList,lastNote:lastNote,restSec:restSec,lastOf:lastOf,lastSetsOf:lastSetsOf,suggest:suggest,advise:advise,advStep:advStep,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,restAfter:restAfter,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.LDLift=Object.assign(root.LDLift||{},api);
 })(typeof window!=='undefined'?window:globalThis);

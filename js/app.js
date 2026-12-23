@@ -1232,7 +1232,7 @@ const ACT={
    const left=e=>(z.sets[e.id]||[]).filter(x=>x&&x.reps!=null).length<e.s;
    const grp=k>=0&&list[k].g?list.filter(e=>e.g===list[k].g):[];
    let nx;
-   if(k<0||LL.isGroupLast(list,k)){
+   if(k<0||LL.restAfter(list,k,left)){
      nx=grp.length?(grp.find(left)||list.slice(k+1).find(e=>!e.g||e.g!==list[k].g)):left(ex)?ex:list.slice(k+1).find(left);
      restStart(restSec(ex),nx?'Next: '+LL.shortName(nx.n):'Last set done');
    }else{nx=list.slice(k+1).find(e=>e.g===list[k].g);restNote('Superset · now '+(nx?LL.shortName(nx.n):'the next exercise')+', no rest');}

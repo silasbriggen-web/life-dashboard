@@ -178,7 +178,13 @@ function kindOf(z){
   const k=String(z.kind||'');
   return /run|lauf/i.test(k)?'Run':/ride|bike|zwift|rad|cycl/i.test(k)?'Ride':'Other';
 }
-function sessMin(z){return z.type==='cardio'?(num(z.min)||0):(num(z.min)||50);}
+/* a strength day without Finish: first to last set (as Finish counts it), else 50 min (50 agents #45) */
+function sessMin(z){
+  if(z.type==='cardio')return num(z.min)||0;
+  const m=num(z.min);if(m)return m;
+  if(z.start&&z.last&&z.date<LD.T()){const d=Math.round((z.last-z.start)/60000);if(d>=5&&d<=240)return d;}
+  return 50;
+}
 /* Strength sessions the watch recorded (Garmin → intervals.icu). They count as done on days without sets logged in the app. */
 /* an activity counts as deleted when any id of it is (the same workout can come from two sources, js/watch.js dedupe) */
 const idsOf=a=>(a.ids||[a.id]).map(String),gone=(a,gd)=>idsOf(a).some(i=>gd[i]);
@@ -1551,6 +1557,6 @@ function planPick(d,id){
   snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
   LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
 }
-window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness,unlinkMove:unlinkMove,paceMS:paceMS};
+window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness,unlinkMove:unlinkMove,paceMS:paceMS,sessMin:sessMin};
 LD.render();
 })();
