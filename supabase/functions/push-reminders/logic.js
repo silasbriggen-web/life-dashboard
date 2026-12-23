@@ -73,7 +73,9 @@ export function morningOpen(prefs, z, sent) {
  */
 export function decide({ now, prefs, days, rows, sent }) {
   const z = zurich(now), out = [];
-  const byDate = (d) => (days || []).find((x) => x.d === d);
+  // a badly formed days value ({}, "x", [null]) must not throw: it counts as "no plan"
+  const list = Array.isArray(days) ? days.filter((x) => x && typeof x === "object") : [];
+  const byDate = (d) => list.find((x) => x.d === d);
   const m = prefs.morning;
 
   if (morningOpen(prefs, z, sent)) {

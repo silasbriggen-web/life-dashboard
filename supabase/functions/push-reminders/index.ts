@@ -67,6 +67,8 @@ Deno.serve(async (req) => {
   let sent = 0, failed = 0, messages = 0;
 
   for (const u of users ?? []) {
+   // one user's bad data must not stop the reminders of the others
+   try {
     const prefs = mergePrefs(u.prefs);
     const keys = ["morning", "evening", "week"].map((k) => `${k}|${z.date}`);
     const { data: done } = await sb.from("push_sent").select("key").eq("user_id", u.user_id).in("key", keys);
@@ -90,6 +92,9 @@ Deno.serve(async (req) => {
       const r = await sendAll(subs, item);
       sent += r.sent; failed += r.failed; messages++;
     }
+   } catch (e) {
+    console.error("push-reminders: user skipped", (e as Error)?.message ?? e);
+   }
   }
 
   await sb.from("push_sent").delete().lt("sent_at", new Date(now - 3 * 864e5).toISOString());

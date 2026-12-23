@@ -63,9 +63,11 @@ function planDays(){
   }
   return out;
 }
+/* every signed-in device sends the plan for the reminders (not only the one with a push subscription):
+   a plan change or "ill" entered on the laptop must reach the morning and evening messages on the phone */
 async function upload(force){
   const sb=client(),u=user();
-  if(!sb||!u||!navigator.onLine||!local.endpoint)return;
+  if(!sb||!u||!navigator.onLine)return;
   const body={prefs:prefs(),days:planDays()},js=JSON.stringify(body);
   if(!force&&js===local.last)return;
   const r=await sb.from('push_prefs').upsert({user_id:u.id,prefs:body.prefs,days:body.days});
@@ -163,12 +165,14 @@ if(/[?&]tab=today\b/.test(location.search))setTimeout(goToday,0);
 /* ---------- wiring ---------- */
 window.LDPush={html:html,upload:upload,prefs:prefs,planDays:planDays};
 LD.hooks.save.push(schedule);
+if(LD.hooks.synced)LD.hooks.synced.push(schedule); // data taken over from the cloud changes the plan too
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')schedule();});
 setInterval(()=>{if(document.visibilityState==='visible')upload(false).catch(()=>{});},10*60000);
 // once the sign-in is restored after start: refresh the data and check this device's subscription
 (function waitForUser(n){
   if(user()){
-    upload(true).catch(()=>{});
+    // the first upload comes after the first sync (hooks.synced); this one only covers a device that stays offline from the cloud
+    setTimeout(()=>{upload(true).catch(()=>{});},8000);
     if(local.endpoint&&supported)navigator.serviceWorker.getRegistration().then(r=>r&&r.pushManager.getSubscription()).then(s=>{
       if(s===null){local.endpoint=null;saveLocal();LD.render();} // subscription expired or permission removed
     }).catch(()=>{});

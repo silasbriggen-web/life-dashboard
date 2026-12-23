@@ -23,7 +23,7 @@
 <div id="toast" class="toast" role="status"></div>
 <div id="modalroot"></div>
 <script src="js/config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
 <script src="js/plan.js"></script>
 <script src="js/ampel.js"></script>
 <script src="js/watch.js"></script>
@@ -51,7 +51,12 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'&&!devHost){
       document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{});});
     }).catch(()=>{});
     let reloading=false;
-    navigator.serviceWorker.addEventListener('controllerchange',()=>{if(reloading)return;reloading=true;location.reload();});
+    // a window with a running workout, sets not ticked yet or an open sheet is not reloaded by itself: it offers "Reload now"
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{
+      if(reloading)return;const L=window.LD,go=()=>{reloading=true;location.reload();};
+      const busy=L&&((L.activeWorkout&&L.activeWorkout())||L.ui.osSheet||(L.ui.draft&&Object.keys(L.ui.draft).length));
+      if(busy)L.updateReady(go);else go();
+    });
   });
 }
 </script>

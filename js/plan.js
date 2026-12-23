@@ -225,7 +225,8 @@ function migrateState(st){
 }
 
 /* ---------- plan blocks from Claude: {"plan":{...}} ---------- */
-function parsePlan(o,known){
+/* known(id): a known session code; knownTest(id) (optional): a known test id, unknown ones are dropped with a warning */
+function parsePlan(o,known,knownTest){
   const warn=[],out={replace:!!o.replace};
   const key=k=>String(k).toUpperCase().replace(/[^A-Z0-9_]/g,'');
   if(o.sessions&&typeof o.sessions==='object'){
@@ -269,7 +270,10 @@ function parsePlan(o,known){
       if(v===null&&isDate(d)){out.tests[d]=null;return;}
       if(!isDate(d)||!v||!v.t){warn.push('Test '+d+' skipped');return;}
       const t={t:String(v.t).slice(0,80),d:String(v.d||'').slice(0,400),k:['s','c'].indexOf(v.k)>=0?v.k:'c'};
-      if(Array.isArray(v.tests))t.tests=v.tests.map(String).slice(0,12);
+      if(Array.isArray(v.tests)){
+        t.tests=v.tests.map(String).slice(0,12);
+        if(knownTest){const bad=t.tests.filter(x=>!knownTest(x));if(bad.length){warn.push('Test '+d+': unknown test '+bad.join(', ')+' skipped');t.tests=t.tests.filter(x=>knownTest(x));}}
+      }
       if(Array.isArray(v.tags))t.tags=v.tags.map(String).filter(x=>TAGS.indexOf(x)>=0);
       out.tests[d]=t;
     });

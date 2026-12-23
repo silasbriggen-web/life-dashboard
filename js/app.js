@@ -278,7 +278,7 @@ function storageBanner(){
 
 /* ================= TODAY ================= */
 function testsHtml(p,s){
-  return '<div class="tests">'+p.tests.map(id=>{
+  return '<div class="tests">'+p.tests.filter(id=>BMD[id]).map(id=>{ /* an unknown test id (old import) is skipped, not a crash */
     const b=BMD[id],e=(state.bench[id]||[]).find(x=>x.date===s);
     const v=e?(b.time?fmtT(e.v):e.v):'';
     return '<label class="trow"><span>'+esc(b.n)+'<small>'+esc(b.u)+'</small></span><input class="in" inputmode="'+(b.time?'text':'decimal')+'" placeholder="'+(b.time?'m:ss':(b.u||'value'))+'" data-chg="testin" data-id="'+id+'" data-date="'+s+'" value="'+esc(v)+'"></label>';
@@ -731,7 +731,7 @@ function clParse(text){
   }
   const knownKey=k=>!!(PT[k]||(out.sessions&&out.sessions[k]));
   const wk=(a,name)=>{if(!Array.isArray(a))return undefined;const w=a.map(x=>String(x).toUpperCase());if(w.length!==7||!w.every(knownKey)){out.warn.push(name+' skipped (needs 7 known session codes)');return undefined;}return w;};
-  if(o.plan&&typeof o.plan==='object'){const r=LP.parsePlan(o.plan,knownKey);out.plan=r.plan;out.warn=out.warn.concat(r.warn);}
+  if(o.plan&&typeof o.plan==='object'){const r=LP.parsePlan(o.plan,knownKey,id=>!!BMD[id]);out.plan=r.plan;out.warn=out.warn.concat(r.warn);}
   // older blocks: "week" and "phases" outside "plan" become plan phases from today / from their date
   const legW=o.week?wk(o.week,'week'):null,legP=Array.isArray(o.phases)?o.phases.map(p=>({from:p&&p.from,to:null,name:'',week:wk(p&&p.week,'phase week')})).filter(p=>isDate(p.from)&&p.week):[];
   if(legW)legP.push({from:T(),to:null,name:'Week from Claude',week:legW});
@@ -872,7 +872,8 @@ function applyTheme(){
   const dark=th==='dark'||(th==='auto'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.querySelectorAll('meta[name="theme-color"]').forEach(m=>m.setAttribute('content',th==='os'?'#141a24':dark?'#0d0c1f':'#f4f5fc'));
 }
-function exportJson(){return JSON.stringify(state,null,2);}
+/* the scale key is like a password: not in backup files (restoring keeps the key of this device) */
+function exportJson(){const o=Object.assign({},state);if(o.scale){o.scale=Object.assign({},o.scale);delete o.scale.token;}return JSON.stringify(o,null,2);}
 async function doExport(){
   const json=exportJson(),name='life-dashboard-backup-'+T()+'.json';
   const done=()=>{state.settings.lastExport=T();save();toast('Backup saved');render();};
@@ -910,8 +911,9 @@ function importState(txt){
 }
 /* keep the current data as a spare copy (Settings → Backup) before it is replaced; false = it did not fit */
 function spareNow(why){return !window.LDSync||!window.LDSync.keepSpare||window.LDSync.keepSpare(JSON.parse(JSON.stringify(state)),why);}
-function replaceAll(o,msg){
+function replaceAll(o,msg,keepKey){
   ui.undo=JSON.parse(JSON.stringify(state));
+  if(keepKey&&state.scale&&state.scale.token&&!(o.scale&&o.scale.token))o.scale=state.scale; // backups have no scale key
   // a restore is a deliberate replacement: the mark makes other devices take it over instead of merging their old data into it
   state=o;migrate();if(window.LDSync)window.LDSync.markImport(state);save();applyTheme();ui.armed=null;ui.impPrev=null;ui.bk='';render();
   toast(msg,{a:'undoReplace',l:'Undo'});
@@ -1065,7 +1067,7 @@ const ACT={
  impApply:()=>{
    const o=ui.impPrev;if(!o)return;
    if(!spareNow('Your data before restoring a backup')){toast('Storage is full, so no spare copy could be kept. Nothing was restored. Export a backup first.');return;}
-   replaceAll(o,'Backup restored · a spare copy of the old data is in Settings → Backup');
+   replaceAll(o,'Backup restored · a spare copy of the old data is in Settings → Backup',true);
  },
  wList:()=>{ui.wList=!ui.wList;render();},
  /* a deleted weigh-in stays deleted: the scale or Garmin do not fill that day in again */

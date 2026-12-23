@@ -6,7 +6,7 @@ import vm from 'vm';
 
 // DS_JS=<folder> runs the same tests against other versions of the scripts (to check that they catch the old bugs)
 const JS = f => readFileSync(process.env.DS_JS ? process.env.DS_JS + '/' + f + '.js' : new URL('../js/' + f + '.js', import.meta.url), 'utf8');
-const SCRIPTS = ['plan', 'ampel', 'watch', 'review', 'lift', 'app', 'sync', 'os'].map(f => [f, JS(f)]);
+const SCRIPTS = ['plan', 'ampel', 'watch', 'review', 'lift', 'app', 'sync', 'os', 'push'].map(f => [f, JS(f)]);
 const clone = o => JSON.parse(JSON.stringify(o));
 const KEY = 'silas.life.v1';
 
@@ -31,7 +31,8 @@ function mockClient(dev) {
   const rowOf = () => server.row; // one user table is enough; another account uses server.rows
   return {
     auth: { onAuthStateChange(cb) { cbs.push(cb); }, signOut: async () => cbs.forEach(cb => cb('SIGNED_OUT', null)) },
-    from() {
+    from(tbl) {
+      if (tbl === 'push_prefs') return { upsert(v) { server.prefs = clone(v); return Promise.resolve({ error: null }); } };
       return {
         select() { const q = { eq() { return q; }, async maybeSingle() { const r = rowOf(); return { data: r ? clone(r) : null, error: null }; } }; return q; },
         insert(v) { return { select() { return { async single() {
@@ -485,6 +486,34 @@ await test('A2-5 check-in: feel, note and tick survive going to another app and 
   ok(/id="os-ci-sick" checked/.test(v), 'tick kept');
   W.act('osSaveCheckin');
   eq(W.LD.state.checkins[T0].feel, 7);
+});
+
+/* ================= Audit 3 medium: unknown test ids ================= */
+await test('A3-M9 Sim 21: an unknown test id from Claude is dropped with a warning; an old one in the plan does not crash Training', async () => {
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(seed()) }), { cloud: false });
+  W.LD.ui.tab = 'more'; W.LD.render();
+  W.el('cl-imp').value = '```lifedash\n{"lifedash":1,"summary":"t","plan":{"tests":{"' + T0 + '":{"t":"Test day","k":"s","tests":["foo","k5"]}}}}\n```';
+  W.act('clCheck');
+  ok(/unknown test foo skipped/.test(W.text()), 'warning: ' + (W.text().match(/.{0,60}foo.{0,40}/) || [''])[0]);
+  W.LD.state.plan.tests[T0] = { t: 'Old test day', k: 's', tests: ['foo', 'k5'] };
+  W.LD.ui.tab = 'train'; W.LD.ui.date = T0; W.LD.ui.tmode = 'day'; W.LD.render();
+  ok(/5 km time/.test(W.text()) && !/foo/.test(W.text()), 'Training renders the known test only');
+});
+
+await test('A3-M7 Sim 20: the laptop without its own push subscription sends the plan and “ill” for the reminders', async () => {
+  const [, W] = await ready('laptop', seed());
+  W.LD.state.checkins = { [T0]: { feel: 3, sick: true } }; W.LD.save();
+  await W.ctx.LDPush.upload(false);
+  ok(server.prefs && server.prefs.days.some(d => d.d === T0 && d.sick), 'push_prefs: ' + JSON.stringify(server.prefs && server.prefs.days[0]));
+});
+
+await test('A3 low: the scale key is not in the backup; restoring a backup keeps this device’s key', async () => {
+  const st = seed(); st.scale = { token: 'SECRET-TOKEN', at: '2026-12-01T00:00:00Z' };
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(st) }), { cloud: false });
+  W.LD.ui.tab = 'more'; W.act('showBackup');
+  ok(!/SECRET-TOKEN/.test(W.view()) && /2026-12-01/.test(W.view()), 'backup text without the key');
+  W.el('imp').value = JSON.stringify(seed()); W.act('importText'); W.act('impApply');
+  eq(W.LD.state.scale.token, 'SECRET-TOKEN');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

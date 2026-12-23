@@ -55,6 +55,14 @@ test('the server uses the same function as the app (same input → same result)'
   eq(L.morningText('green', days[0]), '🟢 Recovered – train as planned: Strength A');
 });
 
+test('Audit 3 Sim 19: a badly formed days value ({}, "x", [null]) does not throw', () => {
+  const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_score: 85, sleep_h: 7.8 };
+  for (const bad of [{}, 'x', [null], null]) {
+    const r = L.decide({ now: ms(T, '07:05'), prefs: P, days: bad, rows, sent: new Set() });
+    eq(r.length, 1);
+  }
+});
+
 /* ---- morning message ---- */
 test('morning: nothing before the watch data is there', () => {
   eq(run('07:00', history()), []);
