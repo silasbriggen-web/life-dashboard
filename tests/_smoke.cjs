@@ -323,6 +323,11 @@ try{
      if(/data-a="nav" data-id="train"/.test(nb)){ok(/data-a="osAmpel"/.test(nb),c+': offer in the Now card');ok(!/class="btn os-go" data-a="nav"/.test(nb),c+': Start steps back');
        ok((view().match(/data-a="osAmpel" data-v="(easy|short)"/g)||[]).length===1,c+': offered once');}});
    A.ampelFor=()=>'green';LD.render();ok(!/data-a="osAmpel"/.test(view()),'green offers nothing');
+   // 50 agents #04: a chosen mode can be turned off in one tap
+   A.ampelFor=()=>'red';LD.render();{const kk=(view().match(/data-a="osAmpel" data-v="easy" data-k="(\w+)"/)||[])[1];
+    if(kk){go('osAmpel',{v:'easy',k:kk});const off=(view().match(/data-a="osModeOff" data-k="(\w+)"/)||[])[1];ok(off===kk,'mode on: «Turn off» offered');
+     go('osModeOff',{k:kk});ok(!(kk==='pm'?st.days[t].modePm:st.days[t].mode),'«Turn off» takes the mode back');}}
+   A.ampelFor=()=>'green';LD.render();
    // Audit 1 H4: only yesterday's values (watch not synced yet): no verdict, no offer
    A.ampelFor=()=>'red';window.LDGarmin={rows:()=>({[LD.add(t,-1)]:{hrv:50,rhr:50,sleep_h:7}})};LD.render();
    ok(/Waiting for last night’s data/.test(strip(view()))&&!/data-a="osAmpel"/.test(view())&&!/Recovery first today/.test(strip(view())),'yesterday only: waiting, no traffic light, no offer');

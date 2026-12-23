@@ -267,7 +267,7 @@ function ampelOffer(t,a,sls){
   const sl=hardestOpen(t,sls);
   if(!sl)return '';
   const md=slotMode(t,sl),ev=sl.key==='pm'?' tonight':' today';
-  if(md)return '<div class="os-ao"><span class="os-muted">'+(a==='yellow'&&md==='short'?'Shorter session'+ev+', as you are a bit tired.':esc(MODE[md])+' is on'+ev+'.')+'</span></div>';
+  if(md)return '<div class="os-ao"><span class="os-muted">'+(a==='yellow'&&md==='short'?'Shorter session'+ev+', as you are a bit tired.':esc(MODE[md])+' is on'+ev+'.')+'</span><span class="os-aob"><button class="btn ghost" data-a="osModeOff" data-k="'+sl.key+'">Turn off</button></span></div>'; /* back to the full session in one tap (50 agents #04) */
   const b=(v,l)=>'<button class="btn ghost" data-a="osAmpel" data-v="'+v+'" data-k="'+sl.key+'">'+l+'</button>';
   return '<div class="os-ao"><span class="os-muted">'+(a==='red'?'Recovery is low. Make '+esc(LD.planName(sl.p))+' easier?':'A bit tired. Shorten '+esc(LD.planName(sl.p))+'?')+'</span><span class="os-aob">'+(a==='red'?b('easy','Easy')+b('rest','Rest'):b('short','Short'))+'</span></div>';
 }
@@ -1429,6 +1429,9 @@ Object.assign(LD.ACT,{
     if(!MODE[v]||(pm?x.modePm:x.mode)===v)return;
     snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,pm?{modePm:v}:{mode:v,skip:null});sealUndo();
     LD.toast((v==='short'?'Shorter session':MODE[v])+(pm?' tonight':' for today')+(v==='short'?' (a bit tired)':''),{a:'osUndo',l:'Undo'});LD.render();},
+  osModeOff:el=>{const d=LD.T(),pm=el.dataset.k==='pm';if(!(pm?dayOf(d).modePm:dayOf(d).mode))return;
+    snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,pm?{modePm:null}:{mode:null});sealUndo();
+    LD.toast('Full session'+(pm?' tonight':' today'),{a:'osUndo',l:'Undo'});LD.render();},
   /* ill today: skip it. After a day that was already ill nothing is caught up (only this day changes, with Undo);
      on the first day the usual preview suggests where the session can go */
   osSick:()=>{const t=LD.T(),y=checkin(LD.add(t,-1));
