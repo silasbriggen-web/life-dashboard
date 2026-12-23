@@ -258,6 +258,13 @@ function parsePlan(o,known,knownTest){
       if(v.easy)s.easy=key(v.easy);
       if(v.opt)s.opt=1;
       if(Array.isArray(v.steps))s.steps=v.steps.slice(0,12).map(x=>String(x).slice(0,120)).filter(Boolean);
+      /* wk: workout steps for the watch and Zwift (js/workout.js). Only a complete list with a target on every step
+         is kept; anything else is dropped with the reason, a target is never taken from the text */
+      if(v.wk!=null){
+        const W=root.LDWorkout||(typeof require==='function'?require('./workout.js'):null);
+        const r=W?W.forPlan(v.wk):{err:'workout.js missing'};
+        if(r.err)warn.push('Session '+k+': workout steps (wk) skipped, '+r.err);else if(s.k==='c')s.wk=r.wk;else warn.push('Session '+k+': workout steps (wk) only for cardio sessions');
+      }
       out.sessions[id]=s;
     });
   }
