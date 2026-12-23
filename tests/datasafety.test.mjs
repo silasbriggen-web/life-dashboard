@@ -559,6 +559,17 @@ await test('A3-M7 Sim 20: the laptop without its own push subscription sends the
   ok(server.prefs && server.prefs.days.some(d => d.d === T0 && d.sick), 'push_prefs: ' + JSON.stringify(server.prefs && server.prefs.days[0]));
 });
 
+await test('Agent 25/26: the plan for the reminders goes up only after this device has synced (an old plan never overwrites the server)', async () => {
+  const dev = device('old-laptop', { [KEY]: JSON.stringify(seed()) });
+  const W = openWindow(dev); W.signIn(); // signed in, the first sync has not run yet
+  W.LD.state.checkins = { [T0]: { feel: 3, sick: true } }; W.LD.save();
+  await W.ctx.LDPush.upload(true);
+  ok(!server.prefs, 'nothing sent before the sync');
+  await W.sync();
+  await W.ctx.LDPush.upload(false);
+  ok(server.prefs && server.prefs.days.length, 'sent after the sync');
+});
+
 await test('A3 low: the scale key is not in the backup; restoring a backup keeps this device’s key', async () => {
   const st = seed(); st.scale = { token: 'SECRET-TOKEN', at: '2026-12-01T00:00:00Z' };
   const W = openWindow(device('x', { [KEY]: JSON.stringify(st) }), { cloud: false });
