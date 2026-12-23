@@ -133,6 +133,58 @@ class Acceptance(Base):
                 self.assertTrue(all(v.get("id") and not v.get("err") for v in w.row["sent"].values()))
 
 
+class PatchFails(World):
+    """Supabase refuses the save number `n` (1 = the first)."""
+
+    def __init__(self, days, n):
+        super().__init__(days)
+        self.n = n
+
+    def request(self, method, url, **kw):
+        if method == "PATCH":
+            self.n -= 1
+            if self.n == 0:
+                return 500, None
+        return super().request(method, url, **kw)
+
+
+class NoDoubles(Base):
+    def test_save_fails_before_sending_nothing_is_sent_then_once(self):
+        w = PatchFails(entry("2027-01-06"), 1)
+        self.go(w)
+        self.assertEqual(w.own(), {})
+        self.go(w)
+        self.go(w)
+        self.assertEqual(len(w.own()), 1)
+
+    def test_save_fails_after_sending_not_created_again(self):
+        w = PatchFails(entry("2027-01-06"), 2)
+        self.go(w)
+        self.go(w)
+        self.go(w)
+        self.assertEqual(len(w.own()), 1)
+        self.assertIn("interrupted", w.row["sent"]["2027-01-06|main"]["err"])
+
+    def test_no_answer_is_not_sent_again_until_send_again(self):
+        w = World(entry("2027-01-06"))
+        w.fail["POST"] = [pw.NO_ANSWER]
+        self.go(w)
+        self.go(w)
+        self.assertEqual(len([c for c in w.calls if c[0] == "POST"]), 1)
+        w.row["days"] = entry("2027-01-06", again="1")
+        self.go(w)
+        self.assertEqual(len(w.own()), 1)
+        self.assertNotIn("err", w.row["sent"]["2027-01-06|main"])
+
+    def test_move_with_a_failed_save_after_the_delete_leaves_one_event(self):
+        w = PatchFails(entry("2027-01-06"), 3)  # 2 saves for the first run, the third is the one after the delete
+        self.go(w)
+        w.row["days"] = entry("2027-01-07")
+        for _ in range(3):
+            self.go(w)
+        self.assertEqual([v["start_date_local"][:10] for v in w.own().values()], ["2027-01-07"])
+
+
 class Safety(Base):
     def test_dry_run_without_the_variable_sends_and_writes_nothing_and_logs_only_counts(self):
         for val in (None, "", "0", "true", "yes"):
