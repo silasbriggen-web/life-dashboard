@@ -1005,7 +1005,7 @@ async function copyText(id){
 /* Rest timer: starts by itself when you enter the reps of a set, beeps when the rest is over.
    Lives outside #view so re-rendering the page does not stop it. */
 const rest={end:0,iv:null,ac:null,hide:null};
-function restSec(ex){const m=String(ex.rest||'').match(/(\d+)(?:\s*[–-]\s*(\d+))?\s*(min|s)/);if(!m)return 90;const a=+m[1],b=m[2]?+m[2]:a;return Math.round((a+b)/2*(m[3]==='min'?60:1));}
+const restSec=ex=>LL.restSec(ex); /* one rule (js/lift.js), also for «1.5 min» */
 function restEl(){let e=$('#rest');if(!e){e=document.createElement('div');e.id='rest';e.className='rtimer';e.setAttribute('role','timer');document.body.appendChild(e);}return e;}
 function restStart(sec,next){
   rest.end=Date.now()+sec*1000;clearTimeout(rest.hide);rest.next=next||'';

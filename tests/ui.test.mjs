@@ -85,6 +85,29 @@ test('the rest timer has its own class; rest-day marks keep theirs', () => {
   ok(/\.rtimer\{position:fixed/.test(css), 'timer rule');
 });
 
+test('Strength in Progress: 8 lifts first, «Show all» for the rest; pull-ups and dips have their own curves', () => {
+  const ids = ['sq', 'bp', 'cr', 'bss', 'lr', 'idb', 'cab', 'sp', 'fp', 'rdl', 'lp', 'lat'];
+  const st = LD.state;
+  ids.forEach((id, i) => st.sessions.push({ id: 'x' + i, date: LD.add(T, -20 + i), type: 'A', sets: { [id]: [{ kg: 40 + i, reps: 8 }] } }));
+  [[-14, 0, 6], [-7, 2.5, 6], [-2, 5, 7]].forEach((q, i) => st.sessions.push({ id: 'p' + i, date: LD.add(T, q[0]), type: 'B', sets: { pu: [{ kg: q[1], reps: q[2] }], dip: [{ kg: null, reps: 8 + i }] } }));
+  LD.ui.tab = 'prog'; LD.ui.osD = null; LD.ui.liftAll = false; LD.render();
+  let h = view();
+  const n = (h.match(/data-t="lift"/g) || []).length;
+  ok(n === 8, '8 lifts at first, got ' + n);
+  ok(/data-a="osLiftAll"[^>]*>Show all 14 lifts/.test(h), 'Show all button with the count');
+  LD.ACT.osLiftAll(); h = view();
+  ok((h.match(/data-t="lift"/g) || []).length === 14, 'all 14 after Show all');
+  ok(h.includes('data-id="pu"') && h.includes('data-id="dip"'), 'pull-ups and dips listed');
+  LD.ACT.osD(btn({ t: 'lift', id: 'pu' })); h = view();
+  ok(h.includes('Best reps per session') && h.includes('Added weight per session'), 'pull-ups: reps and added weight curves');
+  ok(h.includes('BW+5×7'), 'best set with added weight'); ok(!/No sets yet|NaN|undefined/.test(h), 'no empty state, no NaN');
+  LD.ACT.osBack();
+  LD.ACT.osD(btn({ t: 'lift', id: 'dip' })); h = view();
+  ok(h.includes('Best reps per session') && !h.includes('Added weight per session'), 'dips without added weight: reps curve only');
+  LD.ACT.osBack(); LD.ui.liftAll = false;
+  st.sessions = st.sessions.filter(z => !/^[xp]\d/.test(z.id));
+});
+
 (async () => {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('ok   ' + name); } catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); }

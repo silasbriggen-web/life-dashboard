@@ -180,7 +180,17 @@ function diffLines(state,x,fmtD,bench){
 
 /* ---------- the gym log: pure helpers ---------- */
 const r2=n=>Math.round(n*100)/100;
-function restSec(ex){const m=String((ex&&ex.rest)||'').match(/(\d+)(?:\s*[–-]\s*(\d+))?\s*(min|s)/);if(!m)return 90;const a=+m[1],b=m[2]?+m[2]:a;return Math.round((a+b)/2*(m[3]==='min'?60:1));}
+/* «90 s», «2–3 min», also with decimals from an imported plan: «1.5 min» / «1,5 min» = 90 s (not 5 min) */
+function restSec(ex){const m=String((ex&&ex.rest)||'').replace(/(\d),(\d)/g,'$1.$2').match(/(\d+(?:\.\d+)?)(?:\s*[–-]\s*(\d+(?:\.\d+)?))?\s*(min|s)/);if(!m)return 90;const a=+m[1],b=m[2]?+m[2]:a;return Math.round((a+b)/2*(m[3]==='min'?60:1));}
+/* body-weight lifts (pull-ups, dips …): per session the best reps and the most added weight, by date */
+function bwSeries(sessions,exId){
+  const by={};
+  (sessions||[]).forEach(z=>{if(!z||z.type==='cardio')return;((z.sets||{})[exId]||[]).forEach(x=>{if(!x||x.reps==null)return;
+    const o=by[z.date]||(by[z.date]={d:z.date,reps:0,kg:0,top:null});const kg=x.kg>0?+x.kg:0;
+    if(x.reps>o.reps)o.reps=x.reps;if(kg>o.kg)o.kg=kg;
+    if(!o.top||kg>o.top.kg||(kg===o.top.kg&&x.reps>o.top.reps))o.top={kg:kg,reps:x.reps};});});
+  return Object.keys(by).sort().map(k=>by[k]);
+}
 /* last logged sets of an exercise before a date: of the same template first, else of any template */
 function lastSetsOf(sessions,exId,tm,before){
   const has=z=>z&&z.type!=='cardio'&&z.date<before&&((z.sets||{})[exId]||[]).some(x=>x&&x.reps!=null);
@@ -271,7 +281,7 @@ function lastNote(sessions,id,before){
 /* a short name for tight places (rest bar): without the part in brackets */
 const shortName=n=>String(n||'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+/g,' ').trim()||String(n||'');
 
-const api={modeList:modeList,lastNote:lastNote,restSec:restSec,lastSetsOf:lastSetsOf,suggest:suggest,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
+const api={bwSeries:bwSeries,modeList:modeList,lastNote:lastNote,restSec:restSec,lastSetsOf:lastSetsOf,suggest:suggest,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.LDLift=Object.assign(root.LDLift||{},api);
 })(typeof window!=='undefined'?window:globalThis);

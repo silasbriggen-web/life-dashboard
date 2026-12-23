@@ -198,5 +198,21 @@ test('short name for the rest bar drops the part in brackets', () => {
   eq(L.shortName('Pull-ups'), 'Pull-ups'); eq(L.shortName('(only)'), '(only)');
 });
 
+test('rest times with decimals from an imported plan: 1.5 min is 90 s, not 5 min', () => {
+  eq(L.restSec({ rest: '1.5 min' }), 90); eq(L.restSec({ rest: '1,5 min' }), 90);
+  eq(L.restSec({ rest: '2–3 min' }), 150); eq(L.restSec({ rest: '90 s' }), 90); eq(L.restSec({ rest: '' }), 90);
+});
+test('body-weight lifts: best reps and most added weight per session, by date', () => {
+  const S = [
+    { date: '2026-12-10', type: 'B', sets: { pu: [{ kg: null, reps: 6 }, { kg: null, reps: 5 }] } },
+    { date: '2026-12-03', type: 'B', sets: { pu: [{ kg: 5, reps: 4 }, { kg: 0, reps: 7 }, { kg: 5, reps: null }] } },
+    { date: '2026-12-17', type: 'B', sets: { pu: [{ kg: 2.5, reps: 6 }, { kg: 2.5, reps: 7 }] } },
+    { date: '2026-12-17', type: 'cardio', kind: 'Run' }
+  ];
+  eq(L.bwSeries(S, 'pu').map(q => [q.d, q.reps, q.kg, q.top.kg + '×' + q.top.reps]),
+    [['2026-12-03', 7, 5, '5×4'], ['2026-12-10', 6, 0, '0×6'], ['2026-12-17', 7, 2.5, '2.5×7']]);
+  eq(L.bwSeries(S, 'dip'), []);
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

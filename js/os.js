@@ -1099,22 +1099,29 @@ function prog(){
     const pts=series(q[0],28,t);if(pts.some(p=>p.v!=null))mo+=trend(q[0],q[1],q[2],pts,{sub:q[3],fmt:(METRIC[q[0]]||{}).f,lowGood:(METRIC[q[0]]||{}).low});});
   if(mo)h+=sec('More from the watch','<div class="os-panel os-trends">'+mo+'</div>');
   // strength: estimated max per lift
-  const EXA=LD.EXALL||{};let lf='';
-  Object.keys(EXA).map(id=>EXA[id]).filter(e=>!e.sec&&!e.bw).map(ex=>({ex:ex,es:LD.e1Entries(ex.id)})).filter(q=>q.es.length)
-    .sort((a,b)=>a.es[a.es.length-1].date<b.es[b.es.length-1].date?1:-1).slice(0,8)
-    .forEach(q=>{const c=e1Clean(q.es),iso=q.ex.r&&q.ex.r[0]>=10;
-      /* isolation work (10+ reps): the top weight per session, a 1-rep max says little there (same rule as the lift detail) */
-      const pts=iso?LD.state.sessions.filter(z=>z.type!=='cardio'&&!c.odd.has(z.date)).map(z=>({d:z.date,v:((z.sets||{})[q.ex.id]||[]).reduce((a,x)=>x&&x.reps!=null&&x.kg!=null&&x.kg>(a||0)?x.kg:a,null)})).filter(p=>p.v!=null).sort((a,b)=>a.d<b.d?-1:1)
-        :c.es.map(e=>({d:e.date,v:e.v}));
-      lf+=trend('lift-'+q.ex.id,esc(q.ex.n),'kg',pts,{sub:iso?'top weight per session':'estimated 1-rep max',go:goD('lift',q.ex.id)});});
-  /* M13: body-weight lifts (pull-ups …): the best reps per session; added weight shows in the lift detail */
-  Object.keys(EXA).map(id=>EXA[id]).filter(e=>e.bw&&!e.sec).forEach(ex=>{
-    const pts=LD.state.sessions.filter(z=>z.type!=='cardio'&&LD.sessHasData(z)).map(z=>({d:z.date,v:((z.sets||{})[ex.id]||[]).reduce((a,x)=>x&&x.reps>0&&x.reps>(a||0)?x.reps:a,null)})).filter(p=>p.v!=null).sort((a,b)=>a.d<b.d?-1:1);
-    if(pts.length)lf+=trend('lift-'+ex.id,esc(ex.n),'reps',pts,{sub:'best reps per session',go:goD('lift',ex.id)});});
-  if(lf)h+=sec('Strength',P(lf).replace('os-panel os-pad','os-panel os-trends'));
+  h+=sec('Strength',strengthList(),'','os-strength');
   return h;
 }
 
+/* every trained lift, the most recent first: 8 at first, «Show all» for the rest (on 3 strength days some fall out
+   of 8). Weighted lifts: the estimated max (isolation work: the top weight); body-weight lifts (pull-ups, dips): the best
+   reps per session, the added weight in the detail page */
+function strengthList(){
+  const EXA=LD.EXALL||{},L=[];
+  Object.keys(EXA).map(id=>EXA[id]).filter(e=>!e.sec).forEach(ex=>{
+    if(ex.bw){const s=window.LDLift.bwSeries(LD.state.sessions,ex.id);if(s.length)L.push({ex:ex,last:s[s.length-1].d,pts:s.map(q=>({d:q.d,v:q.reps})),unit:'reps',sub:s.some(q=>q.kg>0)?'best reps per session · added weight in the details':'best reps per session'});return;}
+    const es=LD.e1Entries(ex.id);if(!es.length)return;
+    const c=e1Clean(es),iso=ex.r&&ex.r[0]>=10;
+    /* isolation work (10+ reps): the top weight per session, a 1-rep max says little there (same rule as the lift detail) */
+    const pts=iso?LD.state.sessions.filter(z=>z.type!=='cardio'&&!c.odd.has(z.date)).map(z=>({d:z.date,v:((z.sets||{})[ex.id]||[]).reduce((a,x)=>x&&x.reps!=null&&x.kg!=null&&x.kg>(a||0)?x.kg:a,null)})).filter(p=>p.v!=null).sort((a,b)=>a.d<b.d?-1:1)
+      :c.es.map(e=>({d:e.date,v:e.v}));
+    L.push({ex:ex,last:es[es.length-1].date,pts:pts,unit:'kg',sub:iso?'top weight per session':'estimated 1-rep max'});});
+  if(!L.length)return empty('Log a strength session: every lift gets its curve here.');
+  L.sort((a,b)=>a.last<b.last?1:a.last>b.last?-1:0);
+  const all=!!LD.ui.liftAll,shown=all?L:L.slice(0,8);
+  return '<div class="os-panel os-trends">'+shown.map(q=>trend('lift-'+q.ex.id,esc(q.ex.n),q.unit,q.pts,{sub:q.sub,go:goD('lift',q.ex.id)})).join('')
+    +(L.length>8?'<button class="os-more" data-a="osLiftAll" aria-expanded="'+all+'">'+(all?'Show the 8 most recent':'Show all '+L.length+' lifts')+'</button>':'')+'</div>';
+}
 /* ================= DETAILS: more stats, one tap deeper ================= */
 const goD=(t,id,d)=>'data-a="osD" data-t="'+t+'"'+(id!=null?' data-id="'+esc(String(id))+'"':'')+(d?' data-d="'+d+'"':'');
 const back='<button class="os-back" data-a="osBack"><span aria-hidden="true">‹</span> Back</button>';
@@ -1259,6 +1266,7 @@ function e1Clean(all){
 }
 function liftDetail(exId){
   const ex=(LD.EXALL||{})[exId];if(!ex)return back+hero('Lift','Not found.','',[],null);
+  if(ex.bw)return bwDetail(ex);
   const all=LD.e1Entries(exId),ss=LD.state.sessions.filter(z=>z.type!=='cardio'&&((z.sets||{})[exId]||[]).some(x=>x&&x.reps!=null)).sort((a,b)=>a.date<b.date?-1:1);
   /* outliers (e.g. an old entry in another unit, twice the weight): far from the median, left out of chart, delta and records */
   const C=e1Clean(all),odd=C.odd,es=C.es,ok=ss.filter(z=>!odd.has(z.date));
@@ -1279,6 +1287,23 @@ function liftDetail(exId){
   if(!iso&&es.length>1)h+=sec('Estimated max',P(lineSvg([{pts:es.map(e=>({d:e.date,v:e.v}))}],{label:'Estimated max',h:170,w:640,connect:1})));
   if(vol.length>1){const vs=vol.slice(-12);h+=sec('Volume per session',P(barsSvg(vs.map(v=>({l:LD.fmtS(v.d),v:v.v,tip:LD.fmtS(v.d)+' · '+Math.round(v.v)+' kg'})),{label:'Volume',h:130,w:420,fs:13,every:vs.length>6?2:1})));}
   if(ss.length)h+=sec('Sessions',P(tbl(['Date','Sets','Volume'],ss.slice(-10).reverse().map(z=>[LD.fmtS(z.date)+(odd.has(z.date)?' <em class="os-muted">outlier</em>':''),esc(LD.setsTxt(ex,z.sets[exId])),Math.round(z.sets[exId].reduce((a,x)=>a+((x&&x.reps!=null)?(x.kg||0)*x.reps:0),0))+' kg']))));
+  return h;
+}
+/* pull-ups, dips and other body-weight lifts: progress is more reps or more added weight, so both get a curve */
+function bwDetail(ex){
+  const S=window.LDLift.bwSeries(LD.state.sessions,ex.id),last=S[S.length-1],first=S[0];
+  const ss=LD.state.sessions.filter(z=>z.type!=='cardio'&&((z.sets||{})[ex.id]||[]).some(x=>x&&x.reps!=null)).sort((a,b)=>a.date<b.date?-1:1);
+  const bt=t=>(t.kg?'BW+'+LD.r1(t.kg):'BW')+'×'+t.reps;
+  let best=null;S.forEach(q=>{if(!best||q.top.kg>best.kg||(q.top.kg===best.kg&&q.top.reps>best.reps))best=Object.assign({d:q.d},q.top);});
+  const maxR=S.reduce((a,q)=>!a||q.reps>a.reps?q:a,null),addKg=S.some(q=>q.kg>0);
+  let h=back+hero('Strength · '+esc(ex.n),last?esc(bt(last.top))+'.':'No sets yet.',last?'Best set last time.':'',
+    [S.length>1?'Best reps <b>'+(last.reps-first.reps>=0?'+':'')+(last.reps-first.reps)+'</b> since '+LD.fmtS(first.d):null,addKg&&S.length>1?'Added weight <b>'+(last.kg-first.kg>=0?'+':'')+LD.r1(last.kg-first.kg)+' kg</b>':null,S.length+' sessions'],null);
+  if(!S.length)return h;
+  h+=sec('Numbers',P(statsGrid([best?stat('Best set',bt(best),'',LD.fmtS(best.d)):null,maxR?stat('Most reps',maxR.reps,'reps',LD.fmtS(maxR.d)):null,
+    addKg?stat('Most added',LD.r1(S.reduce((a,q)=>Math.max(a,q.kg),0)),'kg'):null,stat('Plan',ex.s+'×'+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1]),'','rest '+ex.rest)])));
+  if(S.length>1)h+=sec('Best reps per session',P(lineSvg([{pts:S.map(q=>({d:q.d,v:q.reps}))}],{label:'Best reps per session',h:170,w:640,connect:1,unit:' reps',fy:v=>String(Math.round(v))})));
+  if(addKg&&S.length>1)h+=sec('Added weight per session',P(lineSvg([{pts:S.map(q=>({d:q.d,v:q.kg}))}],{label:'Added weight per session',h:150,w:640,connect:1,unit:' kg'})));
+  h+=sec('Sessions',P(tbl(['Date','Sets','Best'],ss.slice(-10).reverse().map(z=>{const q=S.find(x=>x.d===z.date);return [LD.fmtS(z.date),esc(LD.setsTxt(ex,z.sets[ex.id])),q?esc(bt(q.top)):'–'];}))));
   return h;
 }
 function detail(){
@@ -1436,6 +1461,7 @@ Object.assign(LD.ACT,{
   osDay:el=>{LD.ui.tab='train';LD.ui.date=el.dataset.date;LD.ui.tmode='day';LD.render(false);window.scrollTo(0,0);},
   osToday:()=>{LD.ui.date=LD.T();LD.render();},
   osAllTests:()=>{LD.ui.bAll=!LD.ui.bAll;LD.render();},
+  osLiftAll:()=>{LD.ui.liftAll=!LD.ui.liftAll;LD.render();},
   osFeel:el=>{
     const id=el.dataset.id,st=LD.state;let z=st.sessions.find(q=>q.gid===id);
     if(!z&&window.LDGarmin&&window.LDGarmin.merge){window.LDGarmin.merge();z=st.sessions.find(q=>q.gid===id);}
