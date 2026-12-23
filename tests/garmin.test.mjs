@@ -41,6 +41,10 @@ const server = { garmin_daily: () => ({ data: [], error: null }), scale_weights:
 const sb = { from(tbl) { const q = { select: () => q, eq: () => q, gte: () => q, order: () => q, then: (a, b) => Promise.resolve(server[tbl]()).then(a, b) }; return q; } };
 let signedIn = true;
 g.LDSync = Object.assign({}, g.LDSync, { client: () => sb, user: () => (signedIn ? { id: 'u1' } : null) });
+/* weather for today: frost at 06:00, mild at 17:00 */
+store[LD.KEY + '.weather8'] = JSON.stringify({ at: Date.now(), d: {
+  daily: { time: [T], temperature_2m_max: [9], temperature_2m_min: [-3], precipitation_probability_max: [10], weather_code: [0] },
+  hourly: { time: [T + 'T06:00', T + 'T17:00'], temperature_2m: [-2, 8], precipitation_probability: [0, 10], weather_code: [0, 0] } } });
 for (const f of ['garmin', 'brief', 'os']) load(f);
 const G = g.LDGarmin;
 
@@ -114,6 +118,16 @@ await test('Task: "loaded" only on real success; an error or no sign-in says so'
   signedIn = false; r = await G.refresh(); ok(/Sign in/.test(G.resultText(r))); signedIn = true;
   server.garmin_daily = () => ({ data: [{ date: T, data: { hrv: 55 }, updated_at: iso(0) }], error: null });
   r = await G.refresh(); ok(/Watch data loaded · newest: today/.test(G.resultText(r)), G.resultText(r));
+});
+
+await test('Agent 24: the run hint uses the weather at the run’s own time (06:00 frost, not 17:00), and an evening run counts', async () => {
+  const B = g.LDBrief, run = { id: 'RUN', t: 'Easy run' }, lift = { id: 'UA', t: 'Upper A', k: 's' };
+  const am = B.weatherInfo(T, [{ p: run, at: '06:00' }]);
+  ok(/Run at 06:00: -2°/.test(am.run) && /Treadmill/.test(am.run), am.run);
+  const pm = B.weatherInfo(T, [{ p: lift, at: '06:00' }, { p: run, at: '17:00' }]);
+  ok(/Run at 17:00: 8°/.test(pm.run) && !/Treadmill/.test(pm.run), pm.run);
+  eq(B.weatherInfo(T, [{ p: run, at: '06:00', done: true }]).run, '', 'done: no hint');
+  eq(B.weatherInfo(T, [{ p: lift, at: '06:00' }]).run, '', 'no run: no hint');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

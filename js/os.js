@@ -292,7 +292,7 @@ function today(){
     +dial(planned?tot/planned:null,(tot/60).toFixed(1),'h','This week','of '+(planned/60).toFixed(1)+' h planned'+(WS.optMins?' + '+(WS.optMins/60).toFixed(1)+' optional':''),'var(--os-acc)',goD('week',null,mon))
     +'</div>';
   // today's sessions + weather
-  const w=B?B.weatherInfo(t):null,sls=slots(t);
+  const sls=slots(t),w=B?B.weatherInfo(t,sls.map(sl=>({p:sl.p,at:sl.at,done:isDone(t,sl)}))):null; /* run hint at the run's own time */
   let tp=sls.length?sls.map((sl,i)=>slotHtml(t,sl,i===0)).join(''):'<p class="os-desc">Skipped. Nothing to catch up.</p>';
   if(w&&!w.fail)tp+='<div class="os-wx"><span><b>'+w.mx+'°</b> / '+w.mn+'° · '+esc(w.label)+' · rain '+(w.rain!=null?w.rain+' %':'–')+'</span>'+(w.run?'<span class="os-muted">'+esc(w.run)+'</span>':'')+'</div>';
   const dn=p.k==='c'?doneToday(t):null,open=sls.some(sl=>sl.p.k!=='r'&&!isDone(t,sl));

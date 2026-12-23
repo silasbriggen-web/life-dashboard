@@ -64,14 +64,18 @@ function hourVal(d,day,hh,key){
 const RUNS=/RUN|R800|K5/;
 
 applyWx();
-/* data for the Today page (os.js draws it) */
-function weatherInfo(t){
+/* data for the Today page (os.js draws it). sessions: the day's sessions [{p, at:'06:00', done}] (os.js slots);
+   the run hint uses the weather at the time of the first open run (morning or evening), 17:00 when it has no time */
+const isRun=p=>!!p&&(RUNS.test(p.id||'')||/run/i.test(p.t||''));
+function weatherInfo(t,sessions){
   if(!weather||!weather.d||!weather.d.daily)return wxFail?{fail:1}:null;
   const d=weather.d,i=d.daily.time.indexOf(t);if(i<0)return null;
-  const p=LD.planFor(t),run=RUNS.test(p.id||'')||/run/i.test(p.t||'');
-  const t17=hourVal(d,t,'17','temperature_2m'),r17=hourVal(d,t,'17','precipitation_probability');
+  const list=Array.isArray(sessions)?sessions:[{p:LD.planFor(t),at:null}];
+  const r=list.filter(s=>s&&isRun(s.p)),s=r.find(x=>!x.done)||null;
+  const hh=s&&/^\d{1,2}:\d\d$/.test(s.at||'')?String(s.at).split(':')[0].padStart(2,'0'):'17';
+  const tH=s?hourVal(d,t,hh,'temperature_2m'):null,rH=s?hourVal(d,t,hh,'precipitation_probability'):null;
   return {mx:Math.round(d.daily.temperature_2m_max[i]),mn:Math.round(d.daily.temperature_2m_min[i]),rain:d.daily.precipitation_probability_max[i],label:CODE(d.daily.weather_code[i]),
-    run:run&&t17!=null?((t17<3||(r17!=null&&r17>=50))?'Treadmill today: under 3 °C or rain likely.':(((LD.state.custom||{}).runHint)||'Outside is fine. Dress warm.')):''};
+    run:s&&tH!=null?'Run at '+hh+':00: '+Math.round(tH)+'°'+(rH!=null?', rain '+rH+' %':'')+'. '+((tH<3||(rH!=null&&rH>=50))?'Treadmill today: under 3 °C or rain likely.':(((LD.state.custom||{}).runHint)||'Outside is fine. Dress warm.')):''};
 }
 /* one line per day for the week tiles: max/min, rain chance and a kind for the icon */
 function dayWx(t){
