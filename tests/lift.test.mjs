@@ -323,5 +323,9 @@ test('body-weight lifts: best reps and most added weight per session, by date', 
   eq(L.bwSeries(S, 'dip'), []);
 });
 
+test('advise: different weights per set → no single value for all sets', () => {
+  eq(L.advise(BX, { date: '2027-02-01', sets: [{ kg: 100, reps: 10, rir: 3 }, { kg: 80, reps: 10, rir: 3 }, { kg: 80, reps: 10, rir: 3 }] }, { date: '2027-02-03' }), null);
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

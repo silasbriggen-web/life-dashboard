@@ -231,6 +231,9 @@ function advise(ex,last,ctx){
   const sec=!!ex.sec,field=sec?'reps':'kg',step=advStep(ex,ctx.step),lo=ex.r[0],hi=ex.r[1],n=sets.length,want=ex.s||n;
   const kgs=sets.map(x=>typeof x.kg==='number'&&isFinite(x.kg)?x.kg:null);
   if(!sec&&!ex.bw&&kgs.every(v=>v==null))return null; /* weights never logged: nothing to build on */
+  /* different weights per set (top set and lighter ones, a pyramid): one value for all open sets would be too heavy,
+     so no advice; every set keeps its own last weight (suggest) */
+  if(!sec&&kgs.some(v=>(v||0)!==(kgs[0]||0)))return null;
   const base=sec?Math.max.apply(null,sets.map(x=>x.reps)):Math.max.apply(null,kgs.map(v=>v||0));
   const reps=sets.map(x=>x.reps),rirs=sets.map(x=>x.rir).filter(v=>typeof v==='number'),minRir=rirs.length===n?Math.min.apply(null,rirs):null;
   const u=sec?' s':'',same=reps.every(v=>v===reps[0]);
