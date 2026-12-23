@@ -1159,15 +1159,18 @@ document.addEventListener('visibilitychange',()=>{
 });
 /* Another window of the app (browser tab + installed app) saved: take its state over, so this window never writes
    an old state back. If this window has unsaved changes, saving now merges both (saveLocal). */
-window.addEventListener('storage',e=>{
-  if(e.key!==KEY||e.newValue==null||e.newValue===lastRaw)return;
+window.addEventListener('storage',e=>{if(e.key===KEY&&e.newValue!=null)fromOtherWindow(e.newValue);});
+function fromOtherWindow(raw){
+  if(raw===lastRaw)return;
   if(qt||JSON.stringify(state)!==lastRaw){save();safeRender();return;}
-  let o=null;try{o=JSON.parse(e.newValue);}catch(x){}
-  if(!o||typeof o!=='object')return;
-  state=o;lastRaw=e.newValue;migrate();
+  let o=null;try{o=JSON.parse(raw);}catch(x){}
+  if(!o||typeof o!=='object'||Array.isArray(o))return;
+  state=o;lastRaw=raw;migrate();
   hooks.reload.forEach(f=>{try{f();}catch(x){}});
   applyTheme();if(!ui.osSheet)safeRender();
-});
+}
+/* sync.js calls this before it decides anything: in case the storage event of the other window got lost */
+function catchUp(){let cur=null;try{cur=localStorage.getItem(KEY);}catch(e){}if(cur!=null)fromOtherWindow(cur);}
 // While the app stays open: once a minute check whether something new became due (or the day changed).
 setInterval(()=>{
   if(document.visibilityState!=='visible')return;
@@ -1211,7 +1214,7 @@ window.LD={
   KEY:KEY,KINDS:KINDS,BMD:BMD,
   get state(){return state;},
   setState(o){state=o;migrate();saveLocal();applyTheme();ui.armed=null;safeRender();},
-  save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,byHand:byHand,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
+  save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,catchUp:catchUp,byHand:byHand,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},

@@ -284,7 +284,8 @@ async function syncOnce(){
     for(let i=0;i<5&&!ok;i++){
       const remote=await fetchRemote();
       if(LD.flush)LD.flush(); // typing of the last moment counts as a change of this device before anything is decided
-      refresh(); // another window may have synced while we waited
+      if(LD.catchUp)LD.catchUp(); // another window may have saved (its storage event may not have arrived)
+      refresh(); // ... or synced while we waited
       if(!remote){ok=await pushNow(null,null);continue;} // first device: this becomes the cloud copy
       if(!meta.remoteAt){
         // First sync on this device. A backup restored here before signing in: ask which data to keep.

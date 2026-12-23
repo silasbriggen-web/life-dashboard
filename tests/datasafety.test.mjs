@@ -192,6 +192,17 @@ await test('A3-H1 Sim 3b: both windows change something, the old one without the
   ok(hasSess(cloud(), 'fromW2') && cloud().days[T0].note === 'from W1', 'cloud has both');
 });
 
+await test('A3-H1 the other window has unsent changes, its event is lost, the OLD window syncs: it sends the new state, not its old one', async () => {
+  const [dev, W1] = await ready('laptop', seed());
+  const W2 = openWindow(dev); W2.signIn(); await W2.sync();
+  W2.ctx.navigator.onLine = false;
+  step(); cardio(W2, 'unsentW2');
+  dev.queue = [];
+  await W1.sync();
+  ok(hasSess(cloud(), 'unsentW2'), 'cloud: ' + ids(cloud()));
+  ok(hasSess(W1.LD.state, 'unsentW2'), 'the old window shows it now');
+});
+
 /* ================= Audit 3, high 2: unreadable or missing local state ================= */
 for (const [label, spoil] of [['truncated', d => d.store.set(KEY, d.get(KEY).slice(0, 40))], ['deleted', d => d.store.delete(KEY)]]) {
   await test('A3-H2 Sim 4: local state ' + label + ', app starts and goes to the background: the cloud is not emptied', async () => {
