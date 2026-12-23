@@ -1254,8 +1254,10 @@ function sleepDetail(){
   const t=LD.T(),m=morning(t),x=m?m.x:{},R=LD.ui.osR||28;
   const S=series('sleep_h',R,t),s=sumStats(S),s7=series('sleep_h',7,t).filter(p=>p.v!=null);
   const debt=s7.reduce((a,p)=>a+Math.max(0,8-p.v),0);
-  let h=back+hero('Today · Sleep',num(x.sleep_h)!=null?fmtH(num(x.sleep_h))+' asleep.':'No sleep data yet.',num(x.sleep_score)!=null?'Score '+Math.round(x.sleep_score)+'.':'',[s?'Average <b>'+fmtH(s.avg)+'</b> over '+R+' days':null],rangeSeg());
-  h+=sec('Last night',P(statsGrid([stat('Asleep',fmtH(num(x.sleep_h)),''),num(x.sleep_score)!=null?stat('Score',Math.round(x.sleep_score),''):null,num(x.sleep_q)!=null?stat('Quality',SLEEPQ[Math.round(num(x.sleep_q))]||x.sleep_q,''):null,
+  /* before the watch has synced, the newest night is an older one: say which (50 agents #18) */
+  const old=m&&m.d!==t?' ('+LD.fmtS(m.d)+')':'';
+  let h=back+hero('Today · Sleep',num(x.sleep_h)!=null?fmtH(num(x.sleep_h))+' asleep'+esc(old)+'.':'No sleep data yet.',num(x.sleep_score)!=null?'Score '+Math.round(x.sleep_score)+'.':'',[s?'Average <b>'+fmtH(s.avg)+'</b> over '+R+' days':null],rangeSeg());
+  h+=sec(old?'Newest night'+old:'Last night',P(statsGrid([stat('Asleep',fmtH(num(x.sleep_h)),''),num(x.sleep_score)!=null?stat('Score',Math.round(x.sleep_score),''):null,num(x.sleep_q)!=null?stat('Quality',SLEEPQ[Math.round(num(x.sleep_q))]||x.sleep_q,''):null,
     num(x.sleep_hr)!=null?stat('Sleeping HR',Math.round(x.sleep_hr),'bpm'):null,num(x.hrv)!=null?stat('HRV',x.hrv,'ms'):null,num(x.spo2)!=null?stat('SpO₂',x.spo2,'%'):null,num(x.resp)!=null?stat('Respiration',x.resp,'br/min'):null])));
   h+=sec('Sleep debt · 7 nights',P('<div class="os-num2">'+fmtH(debt)+'</div><p class="os-note">Hours missing to 8 h, added up over the last '+s7.length+' nights. Two early nights pay most of it back.</p>'));
   h+=sec('Sleep · '+R+' days',metricBody('sleep_h',S,{noWeeks:0}));
@@ -1319,7 +1321,8 @@ function actDetail(id,d){
 /* e1RM entries without outliers (an entry 60 % above or below the median, e.g. a different unit); needs 3 entries */
 function e1Clean(all){
   const s=all.map(e=>e.v).sort((x,y)=>x-y),med=s.length?s[Math.floor(s.length/2)]:null;
-  const odd=new Set(all.length>=3?all.filter(e=>e.v>med*1.6||e.v<med/1.6).map(e=>e.date):[]);
+  /* only a unit slip (kg / lb ≈ 2.2×) is odd; real progress over months stays (it cut at 1.6×) (50 agents #13) */
+  const odd=new Set(all.length>=3?all.filter(e=>e.v>med*2||e.v<med/2).map(e=>e.date):[]);
   return {es:all.filter(e=>!odd.has(e.date)),odd:odd};
 }
 function liftDetail(exId){
@@ -1557,6 +1560,6 @@ function planPick(d,id){
   snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
   LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
 }
-window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness,unlinkMove:unlinkMove,paceMS:paceMS,sessMin:sessMin};
+window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness,unlinkMove:unlinkMove,paceMS:paceMS,sessMin:sessMin,e1Clean:e1Clean};
 LD.render();
 })();

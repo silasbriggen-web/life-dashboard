@@ -157,6 +157,8 @@ test('narrow ranges get a decimal on the axis; phone charts are as wide as the p
   const SM = g.LDOS.sessMin, y = LD.add(LD.T(), -1);
   ok(SM({ type: 'A', date: y, start: 1e12, last: 1e12 + 35 * 60000 }) === 35 && SM({ type: 'A', date: y }) === 50 && SM({ type: 'A', date: y, min: 61, start: 0, last: 1 }) === 61,
     'strength without Finish counts first to last set (50 agents #45)');
+  const EC = g.LDOS.e1Clean([{ date: 'a', v: 40 }, { date: 'b', v: 50 }, { date: 'c', v: 70 }, { date: 'd', v: 165 }]);
+  ok(!EC.odd.has('c') && EC.odd.has('d'), 'e1RM: progress to 1.75× stays, a kg/lb slip goes (50 agents #13)');
   const s = g.LDOS.lineSvg([{ pts }], { label: 'Sleep', w: 640, h: 150 });
   const labs = [...s.matchAll(/text-anchor="end">([^<]+)</g)].map(m => m[1]);
   labs.length = 3; /* the three axis numbers (the end date is the last right-aligned text) */
