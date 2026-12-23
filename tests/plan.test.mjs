@@ -1,5 +1,6 @@
 /* Plan logic tests. Run: node tests/plan.test.mjs (no framework, no dependencies). */
 import { createRequire } from 'module';
+import { readFileSync } from 'fs';
 const require = createRequire(import.meta.url);
 const P = require('../js/plan.js');
 
@@ -209,43 +210,43 @@ test('planFor: before the first imported phase there is no plan (no built-in wee
 });
 
 /* ---------- migrate ---------- */
-// The old code, as it was before state.plan (planAuto + weekFor), to compare day by day.
+// The rule of an old state without state.plan, now built only from its own private data (no dates in the public code).
 function oldPlanAuto(st, s) {
   const L = P.LEGACY, c = st.custom || {}, PT = JSON.parse(JSON.stringify(L.sessions));
   Object.keys(c.sessions || {}).forEach(k => { const v = c.sessions[k]; if (v && v.t) PT[k] = Object.assign({}, PT[k] || {}, v); });
-  Object.keys(PT).forEach(k => { PT[k].id = k; });
-  const fe = st.settings.footballEnd, fb = s < fe;
-  if (L.tests[s]) return 'T' + s;
-  if (s < '2026-11-01') return 'PREP';
-  if (s < L.start) return 'TRIP';
-  if (s >= '2026-12-26' && s <= '2027-01-01') return 'DELOAD';
+  const fe = st.settings.footballEnd, early = !!fe && s < fe;
+  if (s < '2026-11-15') return 'REST'; // before the state's first entry (bench k5)
   let w = c.week ? { week: c.week, weekAfterFootball: c.weekAfterFootball } : null;
   (c.phases || []).filter(p => p && p.from && p.from <= s).sort((a, b) => a.from < b.from ? -1 : 1).forEach(p => { w = p; });
-  const pick = w ? (fb ? w.week : (w.weekAfterFootball || w.week)) : null;
-  const wk = Array.isArray(pick) && pick.length === 7 ? pick : (fb ? L.weekFB : L.weekNoFB);
+  const pick = w ? (early ? w.week : (w.weekAfterFootball || w.week)) : null;
+  const wk = Array.isArray(pick) && pick.length === 7 ? pick : L.week;
   const id = wk[P.dow(s)];
-  return PT[id] ? id : (fb ? L.weekFB : L.weekNoFB)[P.dow(s)];
+  return PT[id] ? id : L.week[P.dow(s)];
 }
 function oldState() {
   return {
     v: 1,
-    settings: { theme: 'auto', footballEnd: '2026-12-07' },
+    settings: { theme: 'auto', footballEnd: '2026-12-10' },
     days: { '2026-11-20': { plan: 'RIDE', sleep: 7.5 }, '2026-12-01': { note: 'x' } },
     weights: { '2026-11-20': 80.1 }, measures: [], bench: { k5: [{ date: '2026-11-15', v: 1290 }] },
     sessions: [{ id: 's1', date: '2026-11-18', type: 'A', sets: {} }], targets: {}, weeks: {},
     custom: {
       sessions: { MOB: { t: 'Mobility + core', d: '30 min', k: 'r' }, RIDE: { t: 'Long ride', d: '2 h Z2', k: 'c' } },
       week: ['A', 'FB', 'B', 'FB', 'C', 'RIDE', 'MOB'],
+      weekAfterFootball: ['A', 'RUN_E', 'B', 'RUN_I', 'C', 'RIDE', 'MOB'],
       phases: [{ from: '2027-01-04', week: ['A', 'RUN_I', 'B', 'ZW_SS', 'C', 'RIDE', 'REST'] }],
       exercises: { A: [{ id: 'sq', n: 'Back squat', s: 4, r: [5, 8] }] }
     }
   };
 }
 
-test('migrate: every past and future day shows the same session as before', () => {
+test('migrate: an old state without plan gets its plan from its own private data, day by day', () => {
   const st = oldState(), before = JSON.parse(JSON.stringify(st));
   P.migrateState(st);
-  ok(st.plan && st.plan.phases.length > 2, 'plan with phases');
+  ok(st.plan && st.plan.phases.length >= 3, 'plan with phases');
+  eq(P.planFor(st.plan, '2026-12-01').id, 'RUN_I', 'own week before settings.footballEnd (FB unknown → base week)');
+  eq(P.planFor(st.plan, '2026-12-15').id, 'RUN_E', 'own week after it');
+  eq(P.planFor(st.plan, '2026-11-01').k, 'r', 'before the first entry: rest, nothing missed');
   let s = '2026-10-15', n = 0;
   while (s <= '2027-04-30') {
     const old = st.days[s] && st.days[s].plan ? st.days[s].plan : oldPlanAuto(before, s);
@@ -255,6 +256,31 @@ test('migrate: every past and future day shows the same session as before', () =
   }
   ok(n > 190);
   eq(P.planFor(st.plan, '2026-11-20', st.days['2026-11-20']).t, 'Long ride', 'custom session text kept');
+});
+
+test('migrate: a saved plan (with its own dates, tests and phases) stays exactly as it is', () => {
+  const plan = { v: 1, from: 'legacy', sessions: { X: { t: 'Trip week', k: 'r' }, FB: { t: 'Team training', k: 'c' } },
+    week: ['A', 'FB', 'B', 'FB', 'C', 'RIDE', 'RUN_E'], templates: {},
+    phases: [{ from: '2031-03-01', to: '2031-03-07', name: 'Away', week: ['X', 'X', 'X', 'X', 'X', 'X', 'X'] }],
+    tests: { '2031-02-20': { t: 'Test day 1', k: 's', tests: ['sq5'] } } };
+  const st = { plan: JSON.parse(JSON.stringify(plan)), days: { '2031-01-05': { sleep: 7 } }, sessions: [{ id: 's', date: '2031-01-05' }], bench: {}, settings: { footballEnd: '2031-01-01' } };
+  P.migrateState(st);
+  eq(st.plan, plan, 'unchanged');
+  eq(P.planFor(st.plan, '2031-03-03').id, 'X');
+  eq(P.planFor(st.plan, '2031-02-20').id, 'T2031-02-20');
+  eq(P.planFor(st.plan, '2031-03-11').id, 'FB', 'own session from the private plan');
+});
+
+test('privacy: the public plan code has no calendar dates and nothing personal', () => {
+  const L = JSON.stringify(P.LEGACY);
+  ok(!/\d{4}-\d{2}-\d{2}/.test(L), 'no dates in LEGACY');
+  ok(!/football|match|deload|travel|trip|prep/i.test(L), 'no personal sessions in LEGACY');
+  const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  ok(!/'T20\d\d-\d\d-\d\d'/.test(app), 'no dated test days in app.js');
+  ok(!/footballEnd:'\d/.test(app), 'no football end date in the defaults');
+  const brief = readFileSync(new URL('../js/brief.js', import.meta.url), 'utf8');
+  const m = /latitude=([\d.]+)&longitude=([\d.]+)/.exec(brief);
+  ok(m && m.slice(1).every(x => !/\.\d\d/.test(x)), 'weather point rounded to one decimal');
 });
 
 test('migrate: user data untouched, runs once, new installs get the neutral plan', () => {

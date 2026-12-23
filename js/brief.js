@@ -1,6 +1,7 @@
-/* Morning brief on Today: weather in Thun (Open-Meteo, live), SRF news and sport, new studies,
+/* Morning brief on Today: regional weather (Open-Meteo, live), SRF news and sport, new studies,
    and what training comes today and tomorrow. News come from data/brief.json, which a GitHub Action
-   (brief/brief.py) refreshes every morning. Nothing here is personal; nothing is sent anywhere. */
+   (brief/brief.py) refreshes every morning. The weather point is rounded to one decimal (about 10 km),
+   so it names a region, not an address. Nothing is sent anywhere. */
 (function(){
 'use strict';
 const LD=window.LD;
@@ -11,7 +12,7 @@ const load=k=>{try{return JSON.parse(localStorage.getItem(k)||'null');}catch(e){
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
 let weather=load(WKEY),brief=load(BKEY),wxFail=false;
 
-const WX='https://api.open-meteo.com/v1/forecast?latitude=46.758&longitude=7.628'
+const WX='https://api.open-meteo.com/v1/forecast?latitude=46.8&longitude=7.6'
   +'&hourly=temperature_2m,precipitation_probability,weather_code'
   +'&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,sunrise,sunset'
   +'&timezone=Europe%2FZurich&forecast_days=8';

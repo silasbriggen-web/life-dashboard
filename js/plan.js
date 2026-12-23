@@ -147,36 +147,22 @@ function planFor(plan,s,day,S){
 }
 
 /* ---------- migration of states from before state.plan ----------
-   Until Dec 2026 the plan was code (sessions, test days, a football and a later rhythm, a deload).
-   These values are only used to turn an old saved state into state.plan, so past days keep their sessions. */
+   Until Dec 2026 the plan was code. Every synced device has had state.plan since then (it lives in the private data,
+   with its own dates, phases and test days). This public code keeps only the neutral sessions and the old base week,
+   no calendar dates and nothing personal: a saved state without state.plan (an old backup) gets its plan from its own
+   private data (custom week, custom phases, custom sessions, settings.footballEnd), and days before its first entry
+   show as rest, so nothing in the past turns into "missed". */
 const LEGACY={
-  prepEnd:'2026-11-01',start:'2026-11-07',deload:['2026-12-26','2027-01-01'],footballEnd:'2026-12-07',
-  weekFB:['A','FB','B','FB','C','RIDE','RUN_E'],weekNoFB:['A','RUN_I','B','ZW_SS','C','RIDE','RUN_E'],
+  week:['A','RUN_I','B','ZW_SS','C','RIDE','RUN_E'],
   sessions:{
     A:{t:'Strength A · squat + push',d:'About 60 min. Squat, bench, row, split squat, lateral raise, leg raise.',k:'s',tm:'A'},
     B:{t:'Strength B · pull + upper body',d:'About 60 min. Pull-ups, incline press, row, shoulder press, face pulls, arms.',k:'s',tm:'B'},
     C:{t:'Strength C · hips + full body',d:'About 60 min. RDL, leg press, dips, pulldown, calves, core.',k:'s',tm:'C'},
-    FB:{t:'Football training',d:'Eat 1–2 h before, shower and snack after.',k:'c'},
-    MATCH:{t:'Match day',d:'Play the match. Next day is rest or a very easy walk.',k:'c'},
-    RIDE:{t:'Long easy ride (Zwift / road)',d:'90 min in November, building to 180 min by January. Zone 2. On match weekends: play the match instead.',k:'c'},
+    RIDE:{t:'Long easy ride (Zwift / road)',d:'90–180 min in Zone 2.',k:'c'},
     RUN_E:{t:'Easy run',d:'40–60 min, Zone 2: you can speak in full sentences. Then 10 min mobility.',k:'c'},
     RUN_I:{t:'Run intervals',d:'15 min easy, 5 × 3 min hard / 2 min jog, 10 min cool-down. Below 0 °C do it indoors.',k:'c',easy:'RUN_E'},
     ZW_SS:{t:'Zwift sweet spot',d:'15 min warm-up, 3 × 10 min at 88–93 % FTP with 5 min easy between, 10 min cool-down.',k:'c',easy:'RIDE'},
-    DELOAD:{t:'Travel / deload',d:'Max. 2–3 short bodyweight sessions (25 min: push-ups, split squats, pull-ups if there is a bar). Walk a lot, keep protein and creatine.',k:'r'},
-    REST:{t:'Rest day',d:'Walk, mobility, sleep.',k:'r'},
-    PREP:{t:'Prep day',d:'Get everything ready for the first week.',k:'r'},
-    TRIP:{t:'Before the plan starts',d:'No training pressure. Walk a lot, get ready for the start.',k:'r'}
-  },
-  tests:{
-    '2026-11-07':{t:'Easy ride · Zwift 60 min',d:'Zone 2. Roll out gently.',k:'c'},
-    '2026-11-08':{t:'Easy run · 30 min',d:'Zone 2. Gentle start.',k:'c'},
-    '2026-11-09':{t:'Test day 1 · body + strength',d:'Fasted at home: weight, circumferences, 3 photos, watch values. Gym: squat 5RM, bench 5RM, push-ups max. Stop a set at RPE 9, never grind.',k:'s',tests:['rhr','vo2','sq5','bp5','pushups']},
-    '2026-11-10':{t:'Football',d:'Training as normal. No test.',k:'c'},
-    '2026-11-11':{t:'Test day 2 · pull + hinge',d:'Gym: pull-ups max, RDL 8RM, shoulder press 8RM, cable row 10RM, plank.',k:'s',tests:['pullups','rdl8','sp8','row10','plank']},
-    '2026-11-12':{t:'Football',d:'Training as normal. No test.',k:'c'},
-    '2026-11-13':{t:'Test day 3 · athletics + FTP',d:'Mobility check (table in the Training week doc) and standing jump. Later: Zwift ramp test for your FTP.',k:'s',tests:['sj','ftp']},
-    '2026-11-14':{t:'Match, or very easy 30 min',d:'If you play a match, move the 5 km test to Sat 21 Nov.',k:'c'},
-    '2026-11-15':{t:'5 km test + check-in',d:'Morning: 5 km on time (flat, 15 min warm-up). Later: weekly check-in with all test results.',k:'c',tests:['k5']}
+    REST:{t:'Rest day',d:'Walk, mobility, sleep.',k:'r'}
   }
 };
 function hasHistory(st){
@@ -184,31 +170,40 @@ function hasHistory(st){
   const n=o=>o&&typeof o==='object'?Object.keys(o).length:0;
   return n(st.days)>0||(st.sessions||[]).length>0||n(st.custom)>0||Object.keys(st.bench||{}).some(k=>(st.bench[k]||[]).length);
 }
-/* the old plan of a saved state, as state.plan (same session on every date as the old code) */
+/* the first date a saved state has an entry for (a day, a session, a weight, a test result) */
+function firstEntry(st){
+  const d=[];
+  Object.keys((st&&st.days)||{}).forEach(k=>d.push(k));
+  Object.keys((st&&st.weights)||{}).forEach(k=>d.push(k));
+  ((st&&st.sessions)||[]).forEach(x=>{if(x)d.push(x.date);});
+  Object.keys((st&&st.bench)||{}).forEach(k=>((st.bench[k])||[]).forEach(x=>{if(x)d.push(x.date);}));
+  return d.filter(isDate).sort()[0]||null;
+}
+/* the plan of an old saved state, as state.plan, built from the state's own private data */
 function legacyPlan(st){
-  const L=LEGACY,c=(st&&st.custom)||{},fe=(st&&st.settings&&isDate(st.settings.footballEnd))?st.settings.footballEnd:L.footballEnd;
+  const L=LEGACY,c=(st&&st.custom)||{},fe=(st&&st.settings&&isDate(st.settings.footballEnd))?st.settings.footballEnd:null;
   const S=cp(L.sessions);
   Object.keys(c.sessions||{}).forEach(k=>{const v=c.sessions[k];if(v&&v.t)S[k]=Object.assign({},S[k]||{},cp(v));});
   const oldWeek=s=>{
-    const fb=s<fe;
+    const early=!!fe&&s<fe;
     let w=c.week?{week:c.week,weekAfterFootball:c.weekAfterFootball}:null;
     (c.phases||[]).filter(p=>p&&p.from&&p.from<=s).sort(byFrom).forEach(p=>{w=p;});
-    const pick=w?(fb?w.week:(w.weekAfterFootball||w.week)):null,def=fb?L.weekFB:L.weekNoFB;
-    const wk=Array.isArray(pick)&&pick.length===7?pick:def;
-    return wk.map((id,i)=>S[id]?id:def[i]);
+    const pick=w?(early?w.week:(w.weekAfterFootball||w.week)):null;
+    const wk=Array.isArray(pick)&&pick.length===7?pick:L.week;
+    return wk.map((id,i)=>S[id]?id:L.week[i]);
   };
   const all=id=>[id,id,id,id,id,id,id];
-  const phases=[{from:'2000-01-01',to:add(L.prepEnd,-1),name:'Before the plan',week:all('PREP')},{from:L.prepEnd,to:add(L.start,-1),name:'Before the plan',week:all('TRIP')}];
-  const pts=[L.start,fe,L.deload[0],add(L.deload[1],1)].concat((c.phases||[]).map(p=>p&&p.from).filter(isDate))
-    .filter(d=>d>=L.start).sort().filter((d,i,a)=>a.indexOf(d)===i);
+  const first=firstEntry(st),phases=[];
+  if(first)phases.push({from:'2000-01-01',to:add(first,-1),name:'Before the plan',week:all('REST')});
+  const pts=[first||'2000-01-01',fe].concat((c.phases||[]).map(p=>p&&p.from)).filter(isDate)
+    .filter(d=>!first||d>=first).sort().filter((d,i,a)=>a.indexOf(d)===i);
   pts.forEach((from,i)=>{
     const to=i+1<pts.length?add(pts[i+1],-1):null;
-    const dl=from>=L.deload[0]&&from<=L.deload[1];
-    const ph={from:from,to:to,name:dl?'Deload':from<fe?'Football season':'Base',week:dl?all('DELOAD'):oldWeek(from)};
+    const ph={from:from,to:to,name:'Base',week:oldWeek(from)};
     const last=phases[phases.length-1];
     if(last&&last.name===ph.name&&last.week.join()===ph.week.join()&&last.to&&add(last.to,1)===from)last.to=to;else phases.push(ph);
   });
-  return {v:1,from:'legacy',sessions:S,week:oldWeek('2999-01-01'),phases:phases,tests:cp(L.tests)};
+  return {v:1,from:'legacy',sessions:S,week:oldWeek('2999-01-01'),phases:phases,tests:{}};
 }
 /* give a saved state its state.plan; never touches days, sessions, bench, weights or custom */
 function migrateState(st){

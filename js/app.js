@@ -73,7 +73,7 @@ const BM=[
 ];
 const BMD={};BM.forEach(b=>{BMD[b.id]=b;});
 const KINDS=['Zwift ride','Road ride','Run','Football training','Match','Swim','Walk / hike','Other'];
-const PLAN_OPTS=['A','B','C','FB','MATCH','RIDE','RUN_E','RUN_I','ZW_SS','REST'];
+const PLAN_OPTS=['A','B','C','RIDE','RUN_E','RUN_I','ZW_SS','REST'];
 /* ---------- plan + overrides (from your Claude project, see More → Claude) ----------
    state.plan (sessions, weekly rhythm, phases, test days) and state.custom (strength exercises, notes, goal, focus)
    live in your private data (synced), not in this public code. Applied on load and after every sync. */
@@ -120,7 +120,7 @@ let loaded='missing';
 let lastRaw=null;
 function defaults(){return{
  v:1,
- settings:{theme:'auto',footballEnd:'2026-12-07',startWeight:null,wrMin:null,wrMax:null,wDismiss:null,lastExport:null,schedOpen:true,work:{on:false,start:'08:00',end:'17:00'}},
+ settings:{theme:'auto',startWeight:null,wrMin:null,wrMax:null,wDismiss:null,lastExport:null,schedOpen:true,work:{on:false,start:'08:00',end:'17:00'}},
   days:{},weights:{},measures:[],
  bench:{},
  sessions:[],targets:{},weeks:{},wreviews:{},
@@ -570,7 +570,7 @@ function setupHtml(){
   return h;
 }
 
-const PNAME={A:'Strength A',B:'Strength B',C:'Strength C',FB:'Football',MATCH:'Match day',RIDE:'Long ride',RUN_E:'Easy run',RUN_I:'Run intervals',ZW_SS:'Zwift session',DELOAD:'Travel week',REST:'Rest day',PREP:'Prep day',TRIP:'Before the start','T2026-11-07':'Easy ride','T2026-11-08':'Easy run','T2026-11-09':'Test day 1','T2026-11-10':'Football','T2026-11-11':'Test day 2','T2026-11-12':'Football','T2026-11-13':'Test day 3','T2026-11-14':'Match or rest','T2026-11-15':'5 km test'};
+const PNAME={A:'Strength A',B:'Strength B',C:'Strength C',RIDE:'Long ride',RUN_E:'Easy run',RUN_I:'Run intervals',ZW_SS:'Zwift session',REST:'Rest day'};
 const planName=p=>PNAME[p.id]||LP.shortTitle(p.t);
 
 /* strength: e1RM, PR, warm-ups, curves */
