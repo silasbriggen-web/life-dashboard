@@ -169,7 +169,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('messag
 if(/[?&]tab=today\b/.test(location.search))setTimeout(goToday,0);
 
 /* ---------- wiring ---------- */
-window.LDPush={html:html,upload:upload,prefs:prefs,planDays:planDays};
+window.LDPush={html:html,upload:upload,prefs:prefs,planDays:planDays,disable:disable};
 LD.hooks.save.push(schedule);
 if(LD.hooks.synced)LD.hooks.synced.push(()=>{synced=true;schedule();}); // data taken over from the cloud changes the plan too
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')schedule();});

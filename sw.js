@@ -1,6 +1,6 @@
 /* Service worker: makes the app open offline.
    Bump VERSION whenever you change any app file, so phones and desktops pick up the update. */
-const VERSION = 'ld-2026-12-24-11';
+const VERSION = 'ld-2026-12-24-12';
 const CORE = [
   './',
   'index.html',
@@ -35,7 +35,10 @@ self.addEventListener('install', e => {
     const c = await caches.open(VERSION);
     // cache: 'reload' skips the browser's HTTP cache (GitHub Pages sends max-age=600), so an update never stores old files
     await c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })));
-    try { await c.add(new Request(CDN, { mode: 'cors' })); } catch (err) { /* offline install: sync lib loads later */ }
+    // the sync lib URL is versioned: take the copy of the old cache over, so a shaky network during an update never loses it (50 agents #32)
+    const old = await caches.match(CDN);
+    if (old) await c.put(CDN, old);
+    else try { await c.add(new Request(CDN, { mode: 'cors' })); } catch (err) { /* offline install: sync lib loads later */ }
   })());
 });
 

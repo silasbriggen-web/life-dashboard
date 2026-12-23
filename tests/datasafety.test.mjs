@@ -328,6 +328,10 @@ await test('A3-M2 Sim 2: five switches to the background without typing send not
   eq(JSON.parse(W.dev.get(KEY + '.sync')).dirty, false);
   ok(W.S.spares()[0].why === 'important', 'spare copy still there');
   ok(m0);
+  /* 50 agents #43: one tap on «Delete spare copy» only arms it, the second deletes */
+  const n0 = W.S.spares().length, t = { dataset: { i: '0' } };
+  W.LD.ACT.spareDrop(t); eq(W.S.spares().length, n0, 'first tap keeps the copy');
+  W.LD.ACT.spareDrop(t); eq(W.S.spares().length, n0 - 1, 'second tap deletes it');
 });
 
 /* ================= Audit 3, medium 1: typing in the first moment ================= */

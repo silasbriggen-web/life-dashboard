@@ -462,7 +462,7 @@ async function doAuth(kind){
 }
 /* spare copies: shown in Settings → Backup, signed in or not */
 function sparesHtml(){
-  return spares().map((sp,i)=>'<div class="acc" style="margin-top:10px"><b>Spare copy from '+LD.esc(LD.fmtS(String(sp.at||'').slice(0,10)))+' '+LD.esc(String(sp.at||'').slice(11,16))+'</b><p class="muted sm">'+LD.esc(sp.why||'')+'. '+LD.esc(summary(sp.state))+'. Restore it only if something is missing.</p><div class="btns"><button class="btn ghost" data-a="spareUse" data-i="'+i+'">Restore spare copy</button><button class="btn ghost" data-a="spareDrop" data-i="'+i+'">Delete spare copy</button></div></div>').join('');
+  return spares().map((sp,i)=>'<div class="acc" style="margin-top:10px"><b>Spare copy from '+LD.esc(LD.fmtS(String(sp.at||'').slice(0,10)))+' '+LD.esc(String(sp.at||'').slice(11,16))+'</b><p class="muted sm">'+LD.esc(sp.why||'')+'. '+LD.esc(summary(sp.state))+'. Restore it only if something is missing.</p><div class="btns"><button class="btn ghost" data-a="spareUse" data-i="'+i+'">Restore spare copy</button><button class="btn ghost" data-a="spareDrop" data-i="'+i+'">'+(LD.ui&&LD.ui.armed==='spd'+i?'Tap again to delete':'Delete spare copy')+'</button></div></div>').join('');
 }
 /* "12 sessions, 40 days, 9 weights" */
 function summary(s){
@@ -486,12 +486,14 @@ function spareUse(t){
   if(!wr(SPARE,list)||!keepSpare(cur,'This was on screen before you restored the spare copy')){wr(SPARE,spares().length?spares():[sp]);LD.toast(FULL);LD.render();return;}
   setState(clone(sp.state));markImport(LD.state);LD.save();LD.toast('Spare copy restored');
 }
-function spareDrop(t){const list=spares();list.splice(spareIdx(t),1);if(list.length)wr(SPARE,list);else del(SPARE);LD.render();}
+/* deleting a spare copy cannot be undone: the second tap within 3 s deletes (50 agents #43) */
+function spareDrop(t){if(LD.arm&&!LD.arm('spd'+spareIdx(t)))return;const list=spares();list.splice(spareIdx(t),1);if(list.length)wr(SPARE,list);else del(SPARE);LD.render();}
 Object.assign(LD.ACT,{
   syncIn:()=>doAuth('in'),
   syncUp:()=>doAuth('up'),
   syncNow:()=>{syncOnce().then(()=>{if(window.LDGarmin)return window.LDGarmin.refresh();});},
-  syncOut:async()=>{await sb.auth.signOut();},
+  /* signing out also ends this device's reminders (its push_subs row), while it may still write (50 agents #35) */
+  syncOut:async()=>{try{if(window.LDPush&&window.LDPush.disable)await window.LDPush.disable();}catch(e){}await sb.auth.signOut();},
   syncKeepLocal:()=>{choose('local').then(()=>LD.render());},
   syncKeepCloud:()=>{choose('cloud').then(()=>LD.render());},
   spareUse:spareUse,
