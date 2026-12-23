@@ -7,11 +7,18 @@
   --t1:rgba(255,255,255,.1);--t2:rgba(255,255,255,.1);--t3:rgba(255,255,255,.1);--t4:rgba(255,255,255,.1);
   --os-ink:#f4f6fa;--os-ink2:rgba(244,246,250,.55);--os-track:rgba(255,255,255,.12);--os-ring:#2a3341;
   --hair:rgba(255,255,255,.08);
+  /* design tokens: one grey for secondary text (≥4.5:1 on the glass below), one glass, one focus ring,
+     a type scale (11 · 12 · 13 · 15 · 17 · 22 · 30) and a spacing scale (4 · 8 · 12 · 16 · 24 · 28) */
+  --muted:rgba(236,241,248,.76);--os-faint:rgba(236,241,248,.62);
+  --os-panel:rgba(20,26,36,.56);--os-panel-hi:rgba(20,26,36,.56);--os-border:rgba(255,255,255,.14);
+  --focus:#e9c46a;--acc-text:#f6e3ad;--ok-text:#c9f3d9;--ink:#f4f6fa;--ink-inv:#121821;
+  --fs-xs:11px;--fs-s:12px;--fs-m:13px;--fs-b:15px;--fs-l:17px;--fs-xl:22px;--fs-xxl:30px;
+  --sp1:4px;--sp2:8px;--sp3:12px;--sp4:16px;--sp5:24px;--sp6:28px;--r-card:22px;--r-pill:999px;
   color-scheme:dark;background:#141a24;
 }
 :root[data-theme="os"] body{background:transparent;font-family:Inter,"SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased;font-size:15px}
 :root[data-theme="os"] body::before{content:"";position:fixed;inset:0;z-index:-1;background:#141a24 url(../img/bg.jpg) center 30%/cover no-repeat}
-:root[data-theme="os"] body::after{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(12,16,24,.1) 0%,rgba(12,16,24,.25) 45%,rgba(12,16,24,.7) 100%)}
+:root[data-theme="os"] body::after{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(12,16,24,.3) 0%,rgba(12,16,24,.42) 45%,rgba(12,16,24,.74) 100%)}
 :root[data-theme="os"] #app{max-width:760px;padding:18px 18px 24px}
 @media (min-width:900px){
   :root[data-theme="os"] body{padding-bottom:40px;padding-left:0}
@@ -22,7 +29,7 @@
 @media (min-width:1400px){:root[data-theme="os"] #app{max-width:1220px;padding-left:120px}}
 
 /* ---------- surfaces ---------- */
-.os-panel,:root[data-theme="os"] .card,:root[data-theme="os"] .ex{background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.11);border-radius:22px;
+.os-panel,:root[data-theme="os"] .card,:root[data-theme="os"] .ex{background:var(--os-panel);border:1px solid var(--os-border);border-radius:var(--r-card);
   -webkit-backdrop-filter:blur(24px) saturate(135%);backdrop-filter:blur(24px) saturate(135%)}
 .os-panel{padding:6px 18px}
 :root[data-theme="os"] .card{padding:18px;margin:0 0 14px;box-shadow:none}
@@ -34,7 +41,7 @@
 :root[data-theme="os"] .ib{background:rgba(255,255,255,.09);border:0;color:var(--fg);border-radius:999px}
 :root[data-theme="os"] .in,:root[data-theme="os"] .sel{background:rgba(255,255,255,.07);border:1px solid transparent;color:var(--fg);border-radius:12px}
 :root[data-theme="os"] .in:focus,:root[data-theme="os"] .sel:focus{border-color:rgba(255,255,255,.35);outline:none;background:rgba(255,255,255,.1)}
-:root[data-theme="os"] .in::placeholder{color:rgba(244,246,250,.35)}
+:root[data-theme="os"] .in::placeholder{color:var(--os-faint)}
 :root[data-theme="os"] .sel option{background:#1c2330;color:#fff}
 :root[data-theme="os"] .seg{background:rgba(255,255,255,.07);border:0;border-radius:999px;padding:4px;overflow-x:auto;scrollbar-width:none;display:flex;gap:2px}
 :root[data-theme="os"] .seg::-webkit-scrollbar{display:none}
@@ -84,7 +91,6 @@
 .os-sh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 2px 10px;min-height:32px}
 .os-h2{font-size:17px;font-weight:600;letter-spacing:-.01em;margin:0;color:#fff}
 .os-empty{color:var(--muted);font-size:14px;margin:6px 2px}
-.os-note{font-size:13px;color:var(--muted);margin:8px 0 0}
 .os-list{display:flex;flex-direction:column}
 .os-r{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:13px 0;border-top:1px solid var(--hair);font-size:14px;color:#fff;text-decoration:none;min-width:0}
 .os-list>.os-r:first-child,.os-list>:first-child{border-top:0}
@@ -131,7 +137,7 @@
 .os-wx b{color:#fff;font-weight:600}
 .os-cta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--hair)}
 .os-go{min-height:44px;padding:10px 20px;font-size:15px}
-.os-nowb{margin:-10px 0 18px;padding:14px 18px;border-radius:20px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.os-nowb{margin:-10px 0 18px;padding:14px 18px;border-radius:20px;background:var(--os-panel);border:1px solid var(--os-border);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
 .os-nowl{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
 .os-nowt{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--os-acc)}
 .os-nowr{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
@@ -161,9 +167,9 @@
 .os-mark i{display:block;width:1px;height:10px;margin:0 auto 3px;background:rgba(255,255,255,.4)}
 .os-mark b{display:block;font-size:11px;font-weight:600;white-space:nowrap}
 .os-mark small{font-size:11px;color:var(--muted)}
-.os-ends{display:flex;justify-content:space-between;font-size:11px;color:rgba(244,246,250,.45)}
+.os-ends{display:flex;justify-content:space-between;font-size:11px;color:var(--os-faint)}
 .os-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
-.os-day{text-align:left;font:inherit;color:var(--fg);background:rgba(255,255,255,.06);border:1px solid transparent;border-radius:18px;padding:12px;min-height:150px;display:flex;flex-direction:column;gap:8px;align-items:flex-start;cursor:pointer;
+.os-day{text-align:left;font:inherit;color:var(--fg);background:var(--os-panel);border:1px solid transparent;border-radius:18px;padding:12px;min-height:150px;display:flex;flex-direction:column;gap:8px;align-items:flex-start;cursor:pointer;
   -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);transition:background .15s}
 .os-day:hover{background:rgba(255,255,255,.1)}
 .os-day.today{border-color:rgba(255,255,255,.7);background:rgba(255,255,255,.12)}
@@ -173,9 +179,9 @@
 .os-dh small{font-size:12px;color:var(--muted)}
 .os-dt{font-size:14px;font-weight:500;line-height:1.3}
 .os-ok{margin-top:auto;font-size:12px;color:#c9f3d9}
-.os-miss{margin-top:auto;font-size:12px;color:rgba(244,246,250,.45)}
+.os-miss{margin-top:auto;font-size:12px;color:var(--os-faint)}
 @media (max-width:899px){
-  .os-days{grid-template-columns:1fr;gap:0;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.11);border-radius:22px;padding:4px 16px;-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
+  .os-days{grid-template-columns:1fr;gap:0;background:var(--os-panel);border:1px solid var(--os-border);border-radius:var(--r-card);padding:4px 16px;-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
   .os-day{min-height:0;background:none;border:0;border-top:1px solid var(--hair);border-radius:0;padding:12px 0;display:grid;grid-template-columns:64px auto 1fr auto;align-items:center;column-gap:10px;-webkit-backdrop-filter:none;backdrop-filter:none}
   .os-day:first-child{border-top:0}
   .os-day.today{background:none;border-color:var(--hair)}
@@ -189,7 +195,7 @@
 
 /* ---------- Training ---------- */
 :root[data-theme="os"] .os-modes{margin:0 0 18px}
-.os-sel{min-height:34px!important;padding:4px 10px!important;font-size:13px!important;border-radius:999px!important}
+.os-sel{min-height:44px!important;padding:4px 10px!important;font-size:13px!important;border-radius:999px!important}
 .os-intro{font-size:14px;color:rgba(244,246,250,.72);margin:0 2px 14px}
 .os-intro b{color:#fff}
 :root[data-theme="os"] .ex{padding:16px 18px;margin:0 0 12px;box-shadow:none}
@@ -349,7 +355,7 @@
 .os-conb{height:6px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}
 .os-conb i{display:block;height:100%;border-radius:999px}
 .os-up{color:#c9f3d9}.os-down{color:#ffd0ca}
-.os-chev{color:rgba(244,246,250,.35);font-size:20px;line-height:1;margin-left:6px}
+.os-chev{color:var(--os-faint);font-size:20px;line-height:1;margin-left:6px}
 .os-tr{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto 14px}
 .os-tap{cursor:pointer}
 .os-tap:hover .os-rt b{text-decoration:underline;text-decoration-color:rgba(255,255,255,.3)}
@@ -449,7 +455,7 @@
 .os-fuelrow .os-rl,.os-fuelrow>span:nth-child(2){text-align:left;white-space:normal;font-size:14px;line-height:1.45}
 .os-sheet .os-r{align-items:flex-start;gap:12px}
 .os-sheet .os-when{min-width:58px}
-.os-note{font-size:13px;color:var(--muted);margin:14px 0 0}
+.os-note{font-size:var(--fs-m);line-height:1.45;color:var(--muted);margin:14px 0 0}
 .os-plan-c{margin-bottom:16px}
 .os-dwx{display:block;margin-top:6px;font-size:12px;color:#fff}
 .os-dwx i{font-style:normal;opacity:.85}.os-dwx small{color:var(--muted);font-size:11px}
@@ -519,7 +525,7 @@
 .os-chip{font-size:11px;padding:3px 9px;letter-spacing:.06em}
 .os-title span{color:rgba(244,246,250,.62)}
 .os-miss,.os-ends{color:rgba(244,246,250,.6)}
-:root[data-theme="os"] .in::placeholder{color:rgba(244,246,250,.45)}
+:root[data-theme="os"] .in::placeholder{color:var(--os-faint)}
 :root[data-theme="os"] .chart text,:root[data-theme="os"] .os-svg text{fill:var(--muted);font-size:var(--fs,12px)} /* --fs: 12 px on screen (js/app.js fitCharts) */
 /* charts: grid lines, tap / hover / arrow keys show a point's date and value below the chart */
 .os-grid{stroke:rgba(255,255,255,.10);stroke-width:1}
@@ -534,7 +540,6 @@
 .os-hit.on .os-bar{fill:var(--os-acc);opacity:1}
 .os-hit.on .os-dotc{fill:var(--os-acc)}
 .os-hit.on>rect:first-child{fill:rgba(255,255,255,.06)}
-.os-note{font-size:13px;line-height:1.45}
 .os-desc,.os-intro{line-height:1.5}
 /* tap targets: the visible link stays small, the hit area is 44 px */
 .os-link,.os-back,.os-sel,:root[data-theme="os"] .seg button{min-height:44px}
@@ -646,3 +651,36 @@ body.rt-on .toast{bottom:calc(160px + env(safe-area-inset-bottom,0px))}
 .os-hero-run{margin-bottom:14px;align-items:center}
 .os-hero-run .os-title{font-size:24px}
 .os-hero-run .os-kick{margin-bottom:4px;color:var(--os-acc)}
+
+/* ---------- design pass: tokens applied, readable greys, one focus ring, calm motion ---------- */
+/* secondary text: one grey (--muted, ≥4.5:1 on the glass and in front of the mountains); hints that were .35–.55 */
+.os-kick,.os-ends,.os-miss,.os-intro,.os-wo .os-rr{color:var(--muted)}
+.os-title span{color:var(--os-faint)}
+:root[data-theme="os"] .tb{color:var(--muted)}
+.os-from{opacity:1;color:var(--muted)}
+.os-ok{color:var(--ok-text)}
+/* one focus ring on every width: 2 px gold, 2 px away (inputs had none, phones only the thin default) */
+:root[data-theme="os"] :is(button,a,summary,[tabindex="0"],.in,.sel,input,select,textarea):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+:root[data-theme="os"] .in:focus,:root[data-theme="os"] .sel:focus{border-color:rgba(233,196,106,.6)}
+/* long words and links wrap instead of widening the page */
+:root[data-theme="os"] #view,.os-sheet{overflow-wrap:anywhere}
+/* Coming up: the name takes the rest of the row and wraps, the chip stays free */
+.os-cu .os-rl{flex:none}
+.os-cu .os-rr{flex:1 1 auto;min-width:0;max-width:none}
+/* today in the plan on the phone: a gold bar on the left and a little room, no frame around one list row */
+@media (max-width:899px){
+  .os-day.today{border-color:var(--hair)!important;box-shadow:inset 3px 0 0 var(--os-acc);padding-left:12px;background:rgba(233,196,106,.08);border-radius:0}
+}
+/* legend and the block below it no longer touch */
+.os-legend{margin:10px 0 16px}
+/* a superset (A1 + A2) stays together: full width in the two-column gym log */
+@media (min-width:1100px){:root[data-theme="os"] #view[data-tab="train"]>.ex.ss{grid-column:1/-1}}
+/* phones: 16 px in fields so iOS does not zoom in on focus */
+@media (pointer:coarse){input.in,select.sel,textarea.in,.os-sheet input.in,.os-sheet select.sel,.os-sheet textarea.in{font-size:16px}.os-sel{font-size:16px!important}}
+/* toast and rest timer centred over the content, not over the old wider sidebar */
+@media (min-width:900px){:root[data-theme="os"] .toast,:root[data-theme="os"] .rtimer{left:calc(50% + 46px)}}
+@media (min-width:1400px){:root[data-theme="os"] .toast,:root[data-theme="os"] .rtimer{left:calc(50% + 36px)}}
+/* Reduce motion: no slides or fades, no smooth scrolling */
+@media (prefers-reduced-motion:reduce){
+  :root[data-theme="os"] *,:root[data-theme="os"] *::before,:root[data-theme="os"] *::after{transition:none!important;animation-duration:.001ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}
+}

@@ -220,6 +220,19 @@ test('sheets, tabs and the Claude import say their state to screen readers; a fa
   LD.ui.clText = ''; LD.ui.clErr = ''; LD.ui.tab = 'train'; LD.render();
 });
 
+test('design tokens: readable grey, darker glass, one focus ring, 44 px controls, calm motion', () => {
+  const css = fs.readFileSync(path.join(dir, '../css/os.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const a = +((css.match(/--muted:rgba\(236,241,248,(\.\d+)\)/g) || []).pop() || '').replace(/.*,(\.\d+)\)$/, '$1');
+  ok(a >= .74, 'muted grey at least .74, got ' + a);
+  ok(/--os-panel:rgba\(20,26,36,\.5\d\)/.test(css), 'dark glass token');
+  ok(!/min-height:34px/.test(css), 'no 34 px controls');
+  ok(/:focus-visible\{outline:2px solid var\(--focus\)/.test(css), 'gold focus ring on every width');
+  ok(/prefers-reduced-motion:reduce\)\{\s*:root\[data-theme="os"\] \*/.test(css), 'reduce motion turns transitions off');
+  ok((css.match(/^\.os-note\{/gm) || []).length === 1, '.os-note defined once');
+  const low = css.match(/[;{]color:rgba\(2[0-9]{2},2[0-9]{2},2[0-9]{2},\.[0-4]\d?\)/g) || [];
+  ok(low.length === 0, 'no text colour below .5: ' + low.join(' '));
+});
+
 (async () => {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('ok   ' + name); } catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); }
