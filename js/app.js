@@ -1089,7 +1089,7 @@ const ACT={
  }
 };
 const CHG={
- planSel:t=>{const s=ui.date;setPath('days|'+s+'|plan',t.value||null);save();render();},
+ planSel:t=>{const s=ui.date;if(window.LDOS&&window.LDOS.planPick){window.LDOS.planPick(s,t.value||null);return;}setPath('days|'+s+'|plan',t.value||null);save();render();},
  testin:t=>{
    const id=t.dataset.id,s=t.dataset.date,b=BMD[id],raw=t.value.trim();
    const es=state.bench[id]||(state.bench[id]=[]);

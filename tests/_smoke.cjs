@@ -102,6 +102,38 @@ try{
       LD.ui.tab='today';go('osUndo');}
     ok(pmId()==='RUN_E','week back to the plan');
     if(keep)ph.pm=keep;else delete ph.pm;LD.ui.tab='cal';}
+  // Audit 1 M4/M5/H2: a move is a pair of days. Bringing it back (on either day) never doubles or loses it,
+  // the review counts it once (moved, not skipped), Undo keeps a tick made later
+  {const d1=LD.add(t,1),d3=LD.add(t,3),orig=wk(),m=LD.monday(t),R=()=>LDReview.weekReview(LDOS.reviewInput(m)),sk0=R().skipped;
+   if(LD.planFor(d1).k!=='r'&&LD.monday(d3)===m){
+    const mv=()=>{go('osSheet',{t:'adjust',d:d1});go('osMove',{to:d3});go('osRebOnly');};
+    mv();ok(st.days[d1].skip&&st.days[d1].movedTo===d3&&st.days[d3].movedFrom===d1,'the move stores both days');
+    ok(R().moved===1&&R().skipped===sk0,'review: moved once, not skipped (skipped '+R().skipped+' vs '+sk0+')');
+    ok(/→/.test(R().line),'copy text says where it went: '+R().line);
+    go('osSheet',{t:'adjust',d:d1});go('osAdj',{v:'skip'});ok(wk()===orig,'bring it back on the first day: the week as planned, no double: '+wk());
+    mv();go('osSheet',{t:'adjust',d:d3});go('osAdj',{v:'orig'});ok(wk()===orig&&!(st.days[d1]||{}).skip,'«Original plan» on the second day: back on the first day: '+wk());
+    // H2: Easy today, then a tick on another day, then Undo: the mode goes, the tick stays
+    const dd=JSON.stringify(st.days[d1]||null);go('osAmpel',{v:'easy'});go('osDone',{d:d1,k:'main'});LD.ui.osSheet=null;
+    go('osUndo');ok(!(st.days[t]||{}).mode&&((st.days[d1]||{}).done||{}).main,'undo takes back only the change, a later tick stays');
+    go('osDone',{d:d1,k:'main'});LD.ui.osSheet=null;if(dd==='null')delete st.days[d1];
+    // M12: a session picked in Training goes through the preview (no silent change)
+    LD.ui.tab='train';LD.ui.date=d3;go('nav',{id:'train'});LD.CHG.planSel({value:'RUN_E'});
+    if(LD.planFor(d3).id!=='RUN_E')ok(LD.ui.osSheet&&LD.ui.osSheet.t==='rebal','Training: picking a session opens the preview');
+    LD.ui.osSheet=null;LD.ui.date=t;LD.ui.tab='cal';}}
+  // H1: yesterday's session that was not done: Today offers to move it, the move puts it on a later day
+  {const y=LD.add(t,-1),before=wk(),d2=LD.add(t,2);
+   if(LD.monday(y)===LD.monday(t)&&LD.planFor(y).k!=='r'&&!(st.days[y]||{}).skip){
+    LD.ui.tab='today';LD.render();ok(/Yesterday: .* not logged/.test(strip(view())),'Today names yesterday’s missed session');
+    const id=LD.planFor(y).id;go('osSheet',{t:'adjust',d:y,k:'main'});go('osMove',{to:d2});
+    ok(LD.ui.osSheet&&LD.ui.osSheet.t==='rebal','a past missed session can be moved (preview)');go('osRebOnly');
+    ok(LD.planFor(d2).id===id&&st.days[y].skip&&st.days[y].movedTo===d2,'it is on the new day');
+    go('osUndo');ok(wk()===before,'undo');LD.ui.tab='cal';}}
+  // M16: switching week A / B keeps the days already past
+  {const P=window.LDPlan,ph=P.phaseAt(st.plan,t)||st.plan,keepB=ph.weekB,y=LD.add(t,-1),m=LD.monday(t);
+   ph.weekB=['REST','REST','REST','REST','REST','REST','REST'];const pastId=LD.planFor(y).id,ab0=P.abOf(st.plan,m);
+   if(LD.monday(y)===m){go('osAB',{d:m});ok(P.abOf(st.plan,m)!==ab0&&LD.planFor(y).id===pastId,'A/B switch: yesterday keeps '+pastId+' (now '+LD.planFor(y).id+')');
+     go('osUndo');ok(P.abOf(st.plan,m)===ab0&&!(st.days[y]||{}).plan,'undo of the switch');}
+   if(keepB)ph.weekB=keepB;else delete ph.weekB;}
   // QA3 N-L5/N-L6: by the clock (a fake Date at 08:00 and 21:30 today): check-in only in the morning, late today is no move target
   {const RD=Date,[y,mo,da]=t.split('-').map(Number),at=(h,m)=>{global.Date=class extends RD{constructor(...a){if(a.length)super(...a);else super(y,mo-1,da,h,m);}static now(){return new RD(y,mo-1,da,h,m).getTime();}};};
     const ciOn=()=>{LD.ui.tab='today';LD.ui.osSheet=null;LD.render();return /Morning check-in/.test(view());};

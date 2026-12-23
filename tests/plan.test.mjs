@@ -561,5 +561,55 @@ test('33 shortTitle drops a trailing translation, keeps numbers (QA 2 #19)', () 
   eq(P.shortTitle('Upper body A'), 'Upper body A'); eq(P.shortTitle(''), ''); eq(P.shortTitle('(x)'), '(x)');
 });
 
+/* ---------- Audit 1 (23 Dec 2026) ---------- */
+test('H1 a session missed yesterday can be moved to a free day later this week (and skipped)', () => {
+  const w = week(['REST', 'B', 'REST', 'RUN_E', 'REST', 'RIDE', 'REST'], D(1));
+  w.days[0].missed = 'C'; // Monday C not done; for the rules Monday is rest
+  const r = P.rebalanceWeek(w, { type: 'move', d: D(0), to: D(2) });
+  ok(r.ok, r.err);
+  eq(r.base[2], 'C'); eq(r.base[0], 'REST');
+  const out = r.direct.find(c => c.kind === 'moveOut'), inn = r.direct.find(c => c.kind === 'moveIn');
+  eq([out.d, out.toD, inn.d, inn.fromD], [D(0), D(2), D(2), D(0)], 'the pair of days');
+  ok(P.rebalanceWeek(w, { type: 'skip', d: D(0) }).ok, 'skip works too');
+  const w2 = week(['C', 'B', 'REST', 'RUN_E', 'REST', 'RIDE', 'REST'], D(1));
+  eq(P.rebalanceWeek(w2, { type: 'move', d: D(0), to: D(2) }).ok, false, 'a past day without «missed» (done or rest) stays locked');
+  const r3 = P.rebalanceWeek(w, { type: 'move', d: D(0), to: D(0) });
+  eq(r3.ok, false);
+});
+test('H1 a missed evening of a past day can be moved to a free evening', () => {
+  const w = week(['A', 'B', 'REST', 'C', 'REST', 'RIDE', 'REST'], D(1));
+  w.days[0].pmMissed = 'RUN_E';
+  const r = P.changePm(w, { type: 'move', d: D(0), to: D(2) });
+  ok(r.ok, r.err); eq(r.pm[2], 'RUN_E'); eq(r.pm[0], '');
+});
+test('M1 a missed (not done) day counts as rest for the rules: no «legs two days in a row»', () => {
+  const w = week(['REST', 'B', 'REST', 'RUN_E', 'REST', 'RIDE', 'REST'], D(1));
+  w.days[0].missed = 'C';
+  const r = P.rebalanceWeek(w, { type: 'swap', d: D(1), id: 'A' });
+  ok(r.ok, r.err);
+  ok(!r.warn.concat(r.warnBase).some(x => /legs two days/.test(x.why)), JSON.stringify(r.warn));
+});
+test('M2/M3 two hard days in a row are reported for a morning change, also for «Only this change»', () => {
+  const r = P.rebalanceWeek(week(['A', 'RUN_E', 'B', 'ZW_SS', 'C', 'RIDE', 'REST']), { type: 'move', d: D(3), to: D(1) });
+  ok(r.ok, r.err);
+  ok(Array.isArray(r.warnBase), 'warnBase');
+  const r2 = P.rebalanceWeek(week(['A', 'REST', 'B', 'ZW_SS', 'REST', 'RIDE', 'REST']), { type: 'swap', d: D(4), id: 'RUN_I' });
+  ok(r2.warnBase.some(x => x.rule === 'hardHard'), 'Thu ZW_SS then Fri RUN_I: ' + JSON.stringify(r2.warnBase));
+});
+test('M15 a long session on a work-day morning is a heads-up, never on the weekend', () => {
+  const S2 = P.sessionsOf({ sessions: { LONG: { t: 'Long ride', k: 'c', min: 120, tags: ['easy', 'endurance'] } } });
+  const w = { days: days(['A', 'REST', 'B', 'REST', 'C', 'REST', 'REST']), sessions: S2, today: MON };
+  const r = P.rebalanceWeek(w, { type: 'swap', d: D(1), id: 'LONG' });
+  ok(r.warnBase.some(x => x.rule === 'longMorning' && x.d === D(1)), JSON.stringify(r.warnBase));
+  const r2 = P.rebalanceWeek(w, { type: 'swap', d: D(5), id: 'LONG' });
+  ok(!r2.warnBase.some(x => x.rule === 'longMorning'), 'Saturday: no heads-up');
+});
+test('T8 legs two days in a row is found also when both days train upper body too', () => {
+  const S2 = P.sessionsOf({ sessions: { FX: { t: 'Flex full body', k: 's', tags: ['legs', 'upper'] } } });
+  const w = { days: days(['REST', 'REST', 'REST', 'REST', 'FX', 'REST', 'REST']), sessions: S2, today: MON };
+  const r = P.rebalanceWeek(w, { type: 'swap', d: D(5), id: 'FX' });
+  ok(r.warnBase.some(x => /legs two days/.test(x.why)), JSON.stringify(r.warnBase));
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

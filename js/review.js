@@ -46,21 +46,26 @@ const hasWeightThisWeek=(weights,t)=>{const m=monday(t);for(let i=0;i<7;i++){if(
 
 /* ---------- week review ---------- */
 /* inp: {mon, today,
-     days:[{d, slots:[{code, plannedCode, state:'done'|'missed'|'open'|'skipped', opt}]}]   (state of each planned session; open = still to come)
+     days:[{d, slots:[{code, plannedCode, state:'done'|'missed'|'open'|'skipped'|'moved', opt, to, from}]}]
+       (state of each planned session; open = still to come; moved = moved away to day `to` (Mo/Di …); from = moved in from that day)
      mins:{Strength,Run,Ride,Other}  minutes of what was done
      rows:{date:{sleep_h,hrv}} · hrvBase:{mean}|null · ampel:{date:'green'|'yellow'|'red'|'sick'} · weights:{date:kg} · checkins:{date:{feel}} } */
 function weekReview(inp){
   const days=inp.days||[],all=[];
   days.forEach(x=>(x.slots||[]).forEach(s=>all.push(Object.assign({d:x.d},s))));
-  const main=all.filter(s=>!s.opt||s.state==='done'); /* same count as the week stats on Plan: an optional session that was done counts as planned and done */
-  const swapped=all.filter(s=>s.plannedCode&&s.code&&s.plannedCode!==s.code&&s.state==='done').length;
+  /* same count as the week stats on Plan: an optional session that was done counts as planned and done.
+     state 'moved' (the day a session was moved away from) counts nowhere: the session counts on the day it moved to */
+  const main=all.filter(s=>s.state!=='moved'&&(!s.opt||s.state==='done'));
+  const swapped=all.filter(s=>s.plannedCode&&s.code&&s.plannedCode!==s.code&&s.state==='done'&&!s.from).length;
+  const moved=all.filter(s=>s.state==='moved').length;
   const R={
     planned:main.length,
     done:main.filter(s=>s.state==='done').length,
     swapped:swapped,
     skipped:main.filter(s=>s.state==='skipped'||s.state==='missed').length,
     open:main.filter(s=>s.state==='open').length,
-    optDone:all.filter(s=>s.opt&&s.state==='done').length
+    optDone:all.filter(s=>s.opt&&s.state==='done').length,
+    moved:moved
   };
   const m=inp.mins||{};R.mins={Strength:m.Strength||0,Run:m.Run||0,Ride:m.Ride||0,Other:m.Other||0};
   R.mins.total=R.mins.Strength+R.mins.Run+R.mins.Ride+R.mins.Other;
@@ -87,9 +92,10 @@ function trainingLine(days){
   const out=[];
   (days||[]).forEach((x,i)=>(x.slots||[]).forEach(s=>{
     if(s.opt&&s.state!=='done')return;
-    const sw=s.plannedCode&&s.code&&s.plannedCode!==s.code;
+    if(s.state==='moved'){out.push(WD[i]+' '+(s.plannedCode||s.code||'?')+' → '+(s.to||'?'));return;}
+    const sw=s.plannedCode&&s.code&&s.plannedCode!==s.code&&!s.from;
     const mark=s.state==='done'?'✓':s.state==='open'?'–':'✗';
-    out.push(WD[i]+' '+(s.code||s.plannedCode||'?')+' '+mark+(sw?' (statt '+s.plannedCode+')':''));
+    out.push(WD[i]+' '+(s.code||s.plannedCode||'?')+' '+mark+(s.from?' (von '+s.from+')':'')+(sw?' (statt '+s.plannedCode+')':''));
   }));
   return out.join(' · ');
 }

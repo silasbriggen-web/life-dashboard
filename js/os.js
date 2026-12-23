@@ -249,6 +249,9 @@ function today(){
     +(dnList.length?esc(dnList.join(' · ')):miss.length?'Log it if you trained, or move it.':restDay&&sl0.length?'Walk, stretch, sleep early.':sl0.length?'Nothing else planned.':'Nothing to catch up.')+'</small></div></div>';
   if(!run&&nxt&&dnList.length)h+='<div class="os-nowd">'+esc(dnList.join(' · '))+'</div>';
   if(!run&&miss.length)h+='<div class="os-nowms">'+missHtml+'</div>';
+  /* yesterday's session that was not done (same week): move it to a free day or let it go (Audit 1 H1) */
+  {const y=LD.add(t,-1),ym=missedSlots(y);if(ym.length)h+='<div class="os-nowms">'+ym.map(sl=>'<span class="os-nowm"><span>Yesterday: '+esc(LD.planName(sl.p))+' · not logged</span>'
+    +'<button class="os-link" data-a="osSheet" data-t="adjust" data-d="'+y+'" data-k="'+sl.key+'">Move or skip</button></span>').join('')+'</div>';}
   h+='</section>';
   if(window.LDSync&&window.LDSync.signedOutHint)h+=window.LDSync.signedOutHint(); /* e.g. the session expired */
   if(!ci&&new Date().getHours()<12)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
@@ -407,6 +410,11 @@ function autoMap(d){
   const out=new Map();Object.keys(r.ticks).forEach(k=>out.set(k,r.ticks[k]));
   return out;
 }
+/* sessions of a past day of this week that were planned, not done and not optional: they can still be moved or skipped */
+function missedSlots(d){
+  const t=LD.T();if(d>=t||LD.monday(d)!==LD.monday(t))return [];
+  return slots(d).filter(sl=>(sl.key==='main'||sl.key==='pm')&&sl.p.k!=='r'&&!sl.p.opt&&sl.p.id!=='NOPLAN'&&!isDone(d,sl));
+}
 const autoDone=(d,sl)=>autoMap(d).has(sl.key);
 const isDone=(d,sl)=>autoDone(d,sl)||!!((dayOf(d).done||{})[sl.key]);
 const checkin=d=>((LD.state.checkins||{})[d])||null;
@@ -423,10 +431,16 @@ function modeText(p,mode){
 function weekInput(d){
   const t=LD.T(),S=Object.assign({},LD.PT||{}),R=window.LDPlan.restId(S),P=window.LDPlan,ph=p=>{const x=P.phaseAt(LD.state.plan,p);return x?x.from+'|'+x.name:'';},own=ph(d);
   const pmOf=x=>{const q=P.pmOf(LD.state.plan,x,dayOf(x),LD.PT||{});if(q&&q.id&&!S[q.id])S[q.id]=q;return q&&q.id?q.id:'';};
+  /* a past session that was not done counts as rest for the rules (Audit 1 M1) and is kept as missed / pmMissed,
+     so it can still be moved to today or later (H1); only a done morning locks the morning (M9) */
   const days=LD.weekDays(LD.monday(d)).map(x=>{
     const p=LD.planFor(x)||{},y=dayOf(x);if(p.id&&!S[p.id])S[p.id]=p;
-    const sl=slots(x),pmSl=sl.find(q=>q.key==='pm');
-    return {d:x,id:y.skip?R:p.id,pm:pmOf(x),lock:x<t||ph(x)!==own||sl.some(q=>q.p.k!=='r'&&isDone(x,q)),pmLock:!!(pmSl&&isDone(x,pmSl))};
+    const sl=slots(x),mainSl=sl.find(q=>q.key==='main'),pmSl=sl.find(q=>q.key==='pm');
+    const mDone=!!(mainSl&&mainSl.p.k!=='r'&&isDone(x,mainSl)),pDone=!!(pmSl&&isDone(x,pmSl)),past=x<t,pmId=pmOf(x);
+    const id=y.skip?R:p.id,o={d:x,id:past&&!mDone?R:id,pm:past&&!pDone?'':pmId,lock:ph(x)!==own||mDone,pmLock:pDone};
+    if(past&&!mDone&&!y.skip&&p.k!=='r'&&p.id!=='NOPLAN')o.missed=p.id;
+    if(past&&!pDone&&pmId)o.pmMissed=pmId;
+    return o;
   });
   const near=x=>{const p=LD.planFor(x)||{};if(p.id&&!S[p.id])S[p.id]=p;return {id:dayOf(x).skip?R:p.id,pm:pmOf(x)};};
   /* evening sessions count for the rules; the Sunday before and the Monday after too; from 16:00 nothing new is put on today */
@@ -481,26 +495,55 @@ function rebLines(sh){
   /* only what really drops out: an optional session that gave way (named in a line above) or is still in the week is no loss */
   const named=x=>r.direct.concat(r.changes).some(c=>c.d===x.d&&c.from===x.id);
   const drop=r.dropped.filter(x=>!x.opt).map(x=>nm(x.id)),optOut=r.dropped.filter(x=>x.opt&&!x.still&&!named(x)).map(x=>nm(x.id));
-  return {head:r.direct.map(line),sug:r.changes.map(line),drop:drop,optOut:optOut,warn:(r.warn||[]).map(w=>lab(w.d)+': '+w.why)};
+  const wl=a=>(a||[]).map(w=>lab(w.d)+': '+w.why);
+  /* «Only this change» onto a day that has a session: that session is not placed anywhere (report 07) */
+  const onlyDrop=r.direct.filter(c=>c.kind==='moveIn'&&c.from&&!isR(c.from)).map(c=>nm(c.from));
+  return {onlyDrop:onlyDrop,head:r.direct.map(line),sug:r.changes.map(line),drop:drop,optOut:optOut,warn:wl(r.warn),warnBase:r.warnBase?wl(r.warnBase):wl(r.warn)};
 }
-/* the day fields a plan change touches (all of them go into the undo snapshot) */
-const PLAN_KEYS=['plan','why','skip','mode','at','skipPm','planPm','modePm','atPm','whyPm'];
-/* a snapshot of the week before a change, for Undo (also a single day's mode, extra sessions and ticks) */
-function snapUndo(d,keys){const snap={};LD.weekDays(LD.monday(d)).forEach(q=>{const x=dayOf(q),s={};keys.forEach(k=>{s[k]=x[k]||null;});snap[q]=s;});LD.state.planUndo={at:new Date().toISOString(),w:LD.monday(d),days:snap};}
+/* the day fields a plan change touches (all of them go into the undo snapshot).
+   movedTo / movedFrom (and …Pm for the evening): a move is a pair of days, undone together and counted once */
+const PLAN_KEYS=['plan','why','skip','mode','at','skipPm','planPm','modePm','atPm','whyPm','movedTo','movedFrom','movedToPm','movedFromPm'];
+/* Undo of the last plan change (Audit 1 H2): the snapshot holds the values before the change (before) and right after
+   it (after, sealed once the change is done). Undo puts a field back only where it still has the value of the change,
+   so ticks, extra sessions or other days changed later stay as they are. */
+const sameV=(a,b)=>JSON.stringify(a==null?null:a)===JSON.stringify(b==null?null:b);
+function snapUndo(d,keys){const snap={};LD.weekDays(LD.monday(d)).forEach(q=>{const x=dayOf(q),s={};keys.forEach(k=>{s[k]=x[k]==null?null:x[k];});snap[q]=s;});
+  LD.state.planUndo={at:new Date().toISOString(),w:LD.monday(d),days:snap};
+  Promise.resolve().then(sealUndo);}
+/* keeps only the days and fields the change really changed, with their new value */
+function sealUndo(){
+  const u=LD.state.planUndo;if(!u||u.after)return;
+  const before={},after={};
+  Object.keys(u.days||{}).forEach(d=>{const x=dayOf(d);Object.keys(u.days[d]).forEach(k=>{const now=x[k]==null?null:x[k];if(!sameV(now,u.days[d][k])){(before[d]=before[d]||{})[k]=u.days[d][k];(after[d]=after[d]||{})[k]=now;}});});
+  u.days=before;u.after=after;LD.saveLocal();
+}
+/* the other day of a move (source ↔ target) back to its plan as well: no doubled and no lost session (Audit 1 M4) */
+function unlinkMove(d,pm){
+  const x=dayOf(d),to=pm?'movedToPm':'movedTo',from=pm?'movedFromPm':'movedFrom',back={};
+  if(x[to]&&dayOf(x[to])[from]===d)back[x[to]]=pm?{planPm:null,modePm:null,atPm:null,whyPm:null,movedFromPm:null}:{plan:null,mode:null,at:null,why:null,movedFrom:null};
+  if(x[from]&&dayOf(x[from])[to]===d)back[x[from]]=pm?{skipPm:null,whyPm:null,movedToPm:null}:{skip:null,why:null,movedTo:null};
+  Object.keys(back).forEach(q=>setDay(q,back[q]));
+  return Object.keys(back);
+}
 function applyReb(full){
-  const sh=LD.ui.osSheet,r=sh.r,S=sh.S||{};
+  const sh=LD.ui.osSheet,r=sh.r,S=sh.S||{},list=r.direct.concat(full?r.changes:[]);
   snapUndo(sh.d,PLAN_KEYS);
-  r.direct.concat(full?r.changes:[]).forEach(c=>{
+  list.forEach(c=>{
     const isR=!S[c.to]||S[c.to].k==='r';
     if(c.slot==='pm'){ /* evening: skipPm / planPm (null when it is the plan's own evening again) */
       const auto=window.LDPlan.pmFor(LD.state.plan,c.d,LD.PT||{});
-      if(c.kind==='skip'||c.kind==='moveOut')setDay(c.d,{skipPm:auto?true:null,planPm:null,modePm:null,atPm:null,whyPm:c.why});
-      else setDay(c.d,{planPm:auto&&auto.id===c.to?null:c.to,skipPm:null,modePm:null,whyPm:c.why});
+      if(c.kind==='skip'||c.kind==='moveOut')setDay(c.d,{skipPm:auto?true:null,planPm:null,modePm:null,atPm:null,whyPm:c.why,movedToPm:null});
+      else setDay(c.d,{planPm:auto&&auto.id===c.to?null:c.to,skipPm:null,modePm:null,whyPm:c.why,movedFromPm:null});
       return;
     }
-    if(c.kind==='skip'||(c.kind==='moveOut'&&isR))setDay(c.d,{skip:true,mode:null,why:c.why});
-    else{const a=LD.planAuto(c.d);setDay(c.d,{plan:a&&a.id===c.to?null:c.to,skip:null,mode:null,why:c.why});}
+    if(c.kind==='skip'||(c.kind==='moveOut'&&isR))setDay(c.d,{skip:true,mode:null,why:c.why,movedTo:null});
+    else{const a=LD.planAuto(c.d);setDay(c.d,{plan:a&&a.id===c.to?null:c.to,skip:null,mode:null,why:c.why,movedFrom:null});}
   });
+  /* the pairs: a session that left a day (toD) or came from one (fromD) */
+  list.forEach(c=>{const pm=c.slot==='pm',T=pm?'movedToPm':'movedTo',F=pm?'movedFromPm':'movedFrom';
+    if(c.fromD&&c.fromD!==c.d){setDay(c.d,{[F]:c.fromD});setDay(c.fromD,{[T]:c.d});}
+    if(c.toD&&c.toD!==c.d&&list.some(q=>q.d===c.toD&&(q.slot==='pm')===pm)){setDay(c.d,{[T]:c.toD});setDay(c.toD,{[F]:c.d});}});
+  sealUndo();
   LD.toast(full&&r.changes.length?'Week updated':'Day changed',{a:'osUndo',l:'Undo'});closeSheet();
 }
 /* the evening's own note says so («Evening skipped», «Evening moved to Sat»), so it never reads as the morning's */
@@ -620,6 +663,8 @@ function sheet(){
       +(L.drop.length?'<p class="os-note">No good day left for: '+esc(L.drop.join(', '))+'. '+(L.drop.length>1?'They drop':'It drops')+' out this week.</p>':'')
       +(L.optOut.length?'<p class="os-note">Optional '+esc(L.optOut.join(', '))+' is left out this week.</p>':'')
       +(L.warn.length?'<p class="os-note os-warn">Heads-up. '+esc(L.warn.join(' · '))+'.</p>':'')
+      +(any&&L.onlyDrop.length?'<p class="os-note">With «Only this change» '+esc(L.onlyDrop.join(', '))+' drops out this week.</p>':'')
+      +(any&&L.warnBase.length&&L.warnBase.join()!==L.warn.join()?'<p class="os-note os-warn">With «Only this change»: '+esc(L.warnBase.join(' · '))+'.</p>':'')
       +'<div class="os-sheet-b"><button class="btn os-go" data-a="osRebApply">Apply</button>'+(any?'<button class="btn ghost" data-a="osRebOnly">Only this change</button>':'')+'<button class="os-link" data-a="osClose">Cancel</button></div>';
   }else if(S.t==='fuel'){
     const sl=slots(S.d).find(q=>q.key===S.k)||{p:LD.planFor(S.d)},f=fuelFor(sl.p);
@@ -676,14 +721,21 @@ const TEST_BENCH={FTP:'ftp',K5:'k5',VO4:'vo2'};
 function reviewInput(m){
   const t=LD.T(),days=LD.weekDays(m),RV=window.LDReview,r=rows(),ci=LD.state.checkins||{};
   const code=p=>LD.planName(p); /* one kind of name in the list (the Copy text), not codes next to names */
+  /* one count with the states done, moved, skipped (Audit 1 M5): a session moved away counts on the day it moved to;
+     a skipped evening and a session swapped for rest without a new day count as skipped */
+  const P=window.LDPlan,PT=LD.PT||{};
   const rdays=days.map(d=>{
-    const x=dayOf(d),auto=LD.planAuto(d),out=[];
-    if(x.skip&&auto&&auto.k!=='r')out.push({code:code(auto),plannedCode:code(auto),state:'skipped',opt:!!auto.opt});
+    const x=dayOf(d),auto=LD.planAuto(d),out=[],autoPm=P.pmFor(LD.state.plan,d,PT);
+    const gone=(p,to)=>{if(!p||p.k==='r')return;out.push(to?{code:code(p),plannedCode:code(p),state:'moved',to:DAYN[dw(to)],opt:!!p.opt}:{code:code(p),plannedCode:code(p),state:'skipped',opt:!!p.opt});};
+    if(x.skip)gone(auto,x.movedTo);
+    else if(x.plan&&PT[x.plan]&&PT[x.plan].k==='r')gone(auto,x.movedTo);
+    if(x.skipPm&&x.whyPm!=='not in the week before the switch')gone(autoPm,x.movedToPm);
     slots(d).forEach(sl=>{
       if(sl.p.k==='r')return;
-      const planned=sl.key==='main'&&auto&&auto.k!=='r'?code(auto):code(sl.p);
+      const from=sl.key==='main'?x.movedFrom:sl.key==='pm'?x.movedFromPm:null;
+      const planned=from?code(sl.p):sl.key==='main'&&auto&&auto.k!=='r'?code(auto):code(sl.p);
       const st=isDone(d,sl)?'done':d>t?'open':d===t&&!lateNow(sl.key)?'open':'missed';
-      out.push({code:code(sl.p),plannedCode:planned,state:st,opt:!!sl.p.opt});
+      out.push(Object.assign({code:code(sl.p),plannedCode:planned,state:st,opt:!!sl.p.opt},from?{from:DAYN[dw(from)]}:{}));
     });
     return {d:d,slots:out};
   });
@@ -700,7 +752,7 @@ function reviewHtml(m){
   const dot=(c,n)=>n?'<span class="os-ad '+c+'"><i></i>'+n+'</span>':'';
   const sg=v=>(v>=0?'+':'')+String(v),sgk=v=>(v>=0?'+':'')+v.toFixed(1); /* decimal point in the English screen; weight with one decimal */
   const st=statsGrid([
-    stat('Sessions',R.done+' / '+R.planned,'done',(R.swapped?R.swapped+' swapped':'')+(R.swapped&&R.skipped?' · ':'')+(R.skipped?R.skipped+' skipped':'')||(R.optDone?R.optDone+' optional':'')),
+    stat('Sessions',R.done+' / '+R.planned,'done',[R.moved?R.moved+' moved':'',R.swapped?R.swapped+' swapped':'',R.skipped?R.skipped+' skipped':''].filter(Boolean).join(' · ')||(R.optDone?R.optDone+' optional':'')),
     stat('Time',(R.mins.total/60).toFixed(1),'h','Lift '+Math.round(R.mins.Strength)+' · Run '+Math.round(R.mins.Run)+' · Bike '+Math.round(R.mins.Ride)+' min'),
     stat('Sleep',R.sleepAvg!=null?fmtH(R.sleepAvg).replace(' ',''):'–','','average'),
     stat('HRV',R.hrvAvg!=null?R.hrvAvg:'–','ms',R.hrvPct!=null?sg(R.hrvPct)+' % vs your baseline':'average'),
@@ -734,7 +786,8 @@ function plan(){
       +'<span class="os-dsl">'+(sls.length?sls.map(sl=>{if(sl.log)return '<span class="os-dsi ok"><span class="os-chip '+sl.log[0]+'">'+sl.log[1]+'</span><span class="os-dt">'+esc(sl.p.t)+'</span><small>'+sl.min+' min</small></span>';
         const ty=typeOf(sl.p),op=sl.p.opt&&sl.p.k!=='r',md=sl.key==='main'?x.mode:sl.key==='pm'?x.modePm:null;return '<span class="os-dsi'+(isDone(d,sl)?' ok':'')+(op?' opt':'')+'"><span class="os-chip '+ty.c+'">'+ty.t+'</span><span class="os-dt">'+esc(LD.planName(sl.p))+'</span>'+(op?'<span class="os-optb">optional</span>':'')+(sl.at?'<small>'+esc(sl.at)+'</small>':'')+(md?'<span class="os-chip mode">'+esc(MODE[md])+'</span>':'')+'</span>';}).join(''):'<span class="os-dt os-skip">'+(noPlan?'No training logged':'Skipped')+'</span>')
       +whyHtml(x)+whyPmHtml(x)
-      +(d>=t?'<button class="os-link os-dedit" data-a="osSheet" data-t="adjust" data-d="'+d+'" aria-label="Change '+DAYN[dw(d)]+'">Change</button>':'')+'</span>'
+      +(d>=t?'<button class="os-link os-dedit" data-a="osSheet" data-t="adjust" data-d="'+d+'" aria-label="Change '+DAYN[dw(d)]+'">Change</button>'
+        :missedSlots(d).length?'<button class="os-link os-dedit" data-a="osSheet" data-t="adjust" data-d="'+d+'" data-k="'+missedSlots(d)[0].key+'" aria-label="Move the missed session of '+DAYN[dw(d)]+'">Move</button>':'')+'</span>'
       +(logged.length?'<span class="os-ok">✓'+(sls[0]&&sls[0].log?'':' '+logged.map(z=>sessMin(z)+' min').join(' + '))+'</span>':any?'<span class="os-ok">✓ done</span>':x.skip?'<span class="os-miss">skipped</span>':d<t&&work?'<span class="os-miss">not logged</span>':'<span></span>')+'</div>';
   });
   /* Week stats sits under the days, so the header keeps one line on 390 px (title + ‹ This week ›) */
@@ -1212,13 +1265,13 @@ Object.assign(LD.ACT,{
   osAmpel:el=>{const d=LD.T(),v=el.dataset.v,x=dayOf(d);
     if(v==='rest'){rebal({type:'skip',d:d});return;} /* the usual preview: nothing is moved before you confirm */
     if(!MODE[v]||x.mode===v)return;
-    snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,{mode:v,skip:null});
+    snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,{mode:v,skip:null});sealUndo();
     LD.toast(v==='short'?'Shorter session for today (a bit tired)':MODE[v]+' for today',{a:'osUndo',l:'Undo'});LD.render();},
   /* ill today: skip it. After a day that was already ill nothing is caught up (only this day changes, with Undo);
      on the first day the usual preview suggests where the session can go */
   osSick:()=>{const t=LD.T(),y=checkin(LD.add(t,-1));
     if(y&&y.sick){const auto=window.LDPlan.pmFor(LD.state.plan,t,LD.PT||{}),pm=window.LDPlan.pmOf(LD.state.plan,t,dayOf(t),LD.PT||{});
-      snapUndo(t,PLAN_KEYS);setDay(t,{skip:true,mode:null,why:'ill',skipPm:pm&&auto?true:null,planPm:null,modePm:null,whyPm:pm?'ill':null});
+      snapUndo(t,PLAN_KEYS);setDay(t,{skip:true,mode:null,why:'ill',skipPm:pm&&auto?true:null,planPm:null,modePm:null,whyPm:pm?'ill':null});sealUndo();
       LD.toast('Today skipped. After being ill nothing is caught up: start again easy.',{a:'osUndo',l:'Undo'});LD.render();return;}
     rebal({type:'skip',d:t});},
   osUnwatch:el=>{const d=el.dataset.d,id=el.dataset.id;if(!d||!id)return;setDay(d,{unauto:Object.assign({},dayOf(d).unauto,{[id]:true})});LD.toast('Watch tick undone. Tap the circle to tick by hand.');LD.render();},
@@ -1232,34 +1285,53 @@ Object.assign(LD.ACT,{
   osAdj:el=>{
     const d=LD.ui.osSheet.d,v=el.dataset.v,x=dayOf(d);let msg='Day adjusted';
     if(v==='skip'&&!x.skip){rebal({type:'skip',d:d});return;}
-    snapUndo(d,PLAN_KEYS.concat(['extra','done']));
-    if(v==='orig'){setDay(d,{plan:null,extra:null,mode:null,skip:null,at:null,done:null,why:null,skipPm:null,planPm:null,modePm:null,atPm:null,whyPm:null});msg='Day back to the plan';}
-    else if(v==='skip'){setDay(d,{skip:null,why:null});msg='Session back in the plan';}
+    snapUndo(d,PLAN_KEYS.concat(['extra','done','unauto']));
+    /* back to the plan: a moved session comes back from (or goes back to) the other day of the move */
+    if(v==='orig'){const o=unlinkMove(d,false).concat(unlinkMove(d,true));setDay(d,{plan:null,extra:null,mode:null,skip:null,at:null,done:null,why:null,skipPm:null,planPm:null,modePm:null,atPm:null,whyPm:null,unauto:null,movedTo:null,movedFrom:null,movedToPm:null,movedFromPm:null});msg='Day back to the plan'+(o.length?' (also '+o.map(q=>DAYN[dw(q)]).join(', ')+')':'');}
+    else if(v==='skip'){const o=unlinkMove(d,false);setDay(d,{skip:null,why:null,movedTo:null});msg='Session back in the plan'+(o.length?', taken off '+o.map(q=>DAYN[dw(q)]).join(', '):'');}
     else if(x.mode===v){setDay(d,{mode:null});msg=MODE[v]+' turned off';} /* a second tap says what it did */
     else{setDay(d,{mode:v,skip:null});msg=MODE[v]+' for '+(d===LD.T()?'today':DAYN[dw(d)]);}
-    LD.toast(msg,{a:'osUndo',l:'Undo'});closeSheet();
+    sealUndo();LD.toast(msg,{a:'osUndo',l:'Undo'});closeSheet();
   },
   /* the evening session: modes right away, skip with the heads-up preview */
   osAdjPm:el=>{
     const d=LD.ui.osSheet.d,v=el.dataset.v,x=dayOf(d);let msg='Evening adjusted';
     if(v==='skip'&&!x.skipPm){rebal({type:'skip',slot:'pm',d:d});return;}
     snapUndo(d,PLAN_KEYS);
-    if(v==='orig'){setDay(d,{skipPm:null,planPm:null,modePm:null,atPm:null,whyPm:null});msg='Evening back to the plan';}
-    else if(v==='skip'){setDay(d,{skipPm:null,whyPm:null});msg='Evening session back in the plan';}
+    if(v==='orig'){unlinkMove(d,true);setDay(d,{skipPm:null,planPm:null,modePm:null,atPm:null,whyPm:null,movedToPm:null,movedFromPm:null});msg='Evening back to the plan';}
+    else if(v==='skip'){unlinkMove(d,true);setDay(d,{skipPm:null,whyPm:null,movedToPm:null});msg='Evening session back in the plan';}
     else if(x.modePm===v){setDay(d,{modePm:null});msg='Evening: '+MODE[v]+' turned off';}
     else{setDay(d,{modePm:v});msg='Evening: '+MODE[v];}
-    LD.toast(msg,{a:'osUndo',l:'Undo'});closeSheet();
+    sealUndo();LD.toast(msg,{a:'osUndo',l:'Undo'});closeSheet();
   },
   osSlot:el=>{const S=LD.ui.osSheet;if(!S)return;S.k=el.dataset.k;LD.render();},
   osSwap:()=>{const S=LD.ui.osSheet,id=(document.getElementById('os-sw-id')||{}).value;if(id)rebal({type:'swap',slot:S.k==='pm'?'pm':null,d:S.d,id:id});else LD.toast('Choose a session first');},
-  osAB:el=>{const P=window.LDPlan,pl=LD.state.plan,m=el.dataset.d;pl.ab=pl.ab||{};pl.ab[m]=P.abOf(pl,m)==='A'?'B':'A';LD.save();LD.render();},
+  /* switch week A / B: past days and days with something done keep what they had (Audit 1 M16), with Undo */
+  osAB:el=>{const P=window.LDPlan,pl=LD.state.plan,m=el.dataset.d,t=LD.T(),PT=LD.PT||{};
+    snapUndo(m,PLAN_KEYS);
+    const frozen={};
+    LD.weekDays(m).forEach(d=>{const sl=slots(d);if(d>=t&&!sl.some(q=>isDone(d,q)))return;const x=dayOf(d),p={};frozen[d]=!!P.pmOf(pl,d,x,PT);
+      if(!x.plan&&!x.skip){const a=LD.planAuto(d);if(a&&a.id&&PT[a.id])p.plan=a.id;}
+      if(!x.planPm&&!x.skipPm){const q=P.pmFor(pl,d,PT);if(q)p.planPm=q.id;}
+      if(Object.keys(p).length)setDay(d,p);});
+    const was=P.abOf(pl,m);pl.ab=pl.ab||{};pl.ab[m]=was==='A'?'B':'A';LD.save();
+    /* the kept days: an own entry that is now the plan's anyway goes; an evening the other week brings is not added */
+    Object.keys(frozen).forEach(d=>{const x=dayOf(d),q=P.pmFor(pl,d,PT);
+      if(x.planPm&&q&&q.id===x.planPm)setDay(d,{planPm:null});
+      else if(!frozen[d]&&q&&!x.planPm)setDay(d,{skipPm:true,whyPm:'not in the week before the switch'});});
+    const u=LD.state.planUndo;if(u){u.ab={m:m,v:pl.ab[m],was:was};}sealUndo();
+    LD.toast('Week '+pl.ab[m]+' · days already past stay as they were',{a:'osUndo',l:'Undo'});LD.render();},
   osMove:el=>{const S=LD.ui.osSheet;rebal({type:'move',slot:S.k==='pm'?'pm':null,d:S.d,to:el.dataset.to});},
   osRebApply:()=>applyReb(true),
   osRebOnly:()=>applyReb(false),
   osUndo:()=>{
-    const st=LD.state,u=st.planUndo;if(!u)return;
-    Object.keys(u.days||{}).forEach(d=>setDay(d,u.days[d]));
-    st.planUndo=null;LD.save();LD.toast('Change undone');
+    const st=LD.state;sealUndo();const u=st.planUndo;if(!u)return;
+    let kept=0;
+    Object.keys(u.days||{}).forEach(d=>{const x=dayOf(d),patch={};Object.keys(u.days[d]).forEach(k=>{
+      if(sameV(x[k],(u.after[d]||{})[k]))patch[k]=u.days[d][k];else kept++;}); /* changed again since: stays */
+      if(Object.keys(patch).length)setDay(d,patch);});
+    if(u.ab&&st.plan&&st.plan.ab&&st.plan.ab[u.ab.m]===u.ab.v)st.plan.ab[u.ab.m]=u.ab.was; /* the A / B switch */
+    st.planUndo=null;LD.save();LD.toast(kept?'Change undone · later edits kept':'Change undone');
     if(LD.ui.osSheet)closeSheet();else LD.render();
   },
   osAddExtra:()=>{
@@ -1310,6 +1382,18 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&el&&el.getAttribute&&el.getAttribute('role')==='button'&&el.dataset.a){e.preventDefault();el.click();}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&LD.ui.osSheet)closeSheet();});
-window.LDOS={detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor};
+/* Training's session list (Audit 1 M12): a choice goes through the usual preview (swap, rest of the week, Undo);
+   «Plan: auto» brings the day back to its plan, also a skipped or moved session */
+function planPick(d,id){
+  const x=dayOf(d);
+  if(id&&id===(x.skip?null:LD.planFor(d).id))return;
+  if(id&&d<LD.T()){ /* a past day: what you did, without a rebalance of the week */
+    snapUndo(d,PLAN_KEYS);unlinkMove(d,false);const a=LD.planAuto(d);setDay(d,{plan:a&&a.id===id?null:id,skip:null,why:'swapped for '+LD.planName(a||{}),movedTo:null});sealUndo();
+    LD.toast('Session changed',{a:'osUndo',l:'Undo'});LD.render();return;}
+  if(id){rebal({type:'swap',d:d,id:id});return;}
+  snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
+  LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
+}
+window.LDOS={detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots};
 LD.render();
 })();

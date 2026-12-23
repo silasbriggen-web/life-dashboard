@@ -349,8 +349,8 @@ function ruleKit(S){
     if(any(X,hardRun)&&any(Y,legsS))out.push(['runLegs','hard run the day before legs']);
     const up=x=>isStr(x)&&has(x,'upper'),pureUp=x=>up(x)&&!has(x,'legs');
     if(any(X,pureUp)&&any(Y,pureUp))out.push(['sameMuscle','upper body two days in a row']);
-    else if(any(X,up)&&any(Y,up))out.push(['upperMix','upper body two days in a row']); /* a full-body day next to an upper day: not ideal, not wrong */
-    else if(any(X,legsS)&&any(Y,legsS))out.push(['sameMuscle','legs two days in a row']);
+    else if(any(X,up)&&any(Y,up)&&!(any(X,legsS)&&any(Y,legsS)))out.push(['upperMix','upper body two days in a row']); /* a full-body day next to an upper day: not ideal, not wrong */
+    if(any(X,legsS)&&any(Y,legsS))out.push(['sameMuscle','legs two days in a row']); /* checked on its own, also when both days have upper body too (Audit 1 T8) */
     if(any(X,legsS)&&any(Y,hardOther))out.push(['legsHard','hard ride the day after legs']);
     if(any(X,hardOther)&&any(Y,legsS))out.push(['hardLegs','hard ride the day before legs']);
   };
@@ -372,7 +372,10 @@ function changePm(week,change,rules){
   const ch=change||{},idx=d=>days.findIndex(x=>x.d===d),i=idx(ch.d);
   if(i<0)return fail('That day is not in this week.');
   const am=days.map(x=>x.id||R),pm0=days.map(x=>K.okId(x.pm)),pm=pm0.slice(),direct=[];
-  if(days[i].d<today||days[i].pmLock)return fail('This evening is past or done.');
+  /* a past evening of this week that was not done (days[].pmMissed; for the rules it is free) can be moved or skipped */
+  const pastOpen=days[i].d<today&&!days[i].pmLock&&K.okId(days[i].pmMissed)&&(ch.type==='move'||ch.type==='skip');
+  if(pastOpen)pm0[i]=pm[i]=K.okId(days[i].pmMissed);
+  if((days[i].d<today&&!pastOpen)||days[i].pmLock)return fail('This evening is past or done.');
   if(!pm0[i])return fail('No evening session on this day.');
   if(ch.type==='skip'){
     pm[i]='';direct.push({d:days[i].d,from:pm0[i],to:R,kind:'skip',slot:'pm',why:'skipped'});
@@ -387,8 +390,8 @@ function changePm(week,change,rules){
     if(days[j].d<today||(week&&week.late&&days[j].d===today)||K.has(am[j],'test'))return fail('That day is past or a test day.');
     if(pm0[j])return fail('That evening already has a session.');
     pm[j]=pm0[i];pm[i]='';
-    direct.push({d:days[i].d,from:pm0[i],to:R,kind:'moveOut',slot:'pm',why:'moved to '+name(days[j].d)});
-    direct.push({d:days[j].d,from:'',to:pm0[i],kind:'moveIn',slot:'pm',why:'moved from '+name(days[i].d)});
+    direct.push({d:days[i].d,from:pm0[i],to:R,kind:'moveOut',slot:'pm',toD:days[j].d,why:'moved to '+name(days[j].d)});
+    direct.push({d:days[j].d,from:'',to:pm0[i],kind:'moveIn',slot:'pm',fromD:days[i].d,why:'moved from '+name(days[i].d)});
   }else return fail('Unknown change.');
   const before=K.ctx(week&&week.prev),after=K.ctx(week&&week.next);
   const dayL=(a,k)=>[am[k],a[k]].filter(x=>!K.isRest(x));
@@ -419,7 +422,7 @@ function changePm(week,change,rules){
       let c=Math.abs(j-i)+(lh?10:0);nb.forEach(b=>{c+=b.c;});if(j<i)c+=3; /* later in the week reads more natural than earlier */
       if(c<bestC){bestC=c;best=j;bestLong=lh;}
     }
-    if(best>=0){pm[best]=id;changes.push({d:days[best].d,from:'',to:id,kind:'moved',slot:'pm',src:id,why:'moved from '+name(days[i].d)+(bestLong?', keep the morning short and easy':'')});}
+    if(best>=0){pm[best]=id;changes.push({d:days[best].d,from:'',to:id,kind:'moved',slot:'pm',src:id,fromD:days[i].d,why:'moved from '+name(days[i].d)+(bestLong?', keep the morning short and easy':'')});}
     else dropped.push({id:id,d:days[i].d,opt:false,still:false});
   }
   return {ok:true,slot:'pm',pm:pm,direct:direct,changes:changes,dropped:dropped,warn:warn};
@@ -440,7 +443,11 @@ function rebalanceWeek(week,change,rules){
   const i=idx(ch.d);
   if(i<0)return fail('That day is not in this week.');
   const locked=days.map((x,k)=>x.d<today||!!x.lock||has(ids[k],'test'));
-  if(locked[i])return fail('This day is past, done or a test day.');
+  /* a past day of this week whose session was not done (days[].missed = its id; for the rules it is rest):
+     it can be moved to today or later, or skipped (Audit 1 H1) */
+  const pastOpen=days[i].d<today&&!days[i].lock&&days[i].missed&&S[days[i].missed]&&(ch.type==='move'||ch.type==='skip');
+  if(pastOpen)ids[i]=days[i].missed;
+  if(locked[i]&&!pastOpen)return fail('This day is past, done or a test day.');
   const base=ids.slice(),fixed=locked.slice(),direct=[];
   let disp=null,dfrom=i,pulled=-1;
   if(ch.type==='swap'){
@@ -461,8 +468,9 @@ function rebalanceWeek(week,change,rules){
     if(isRest(ids[i]))return fail('Nothing to move on this day.');
     base[j]=ids[i];base[i]=R;fixed[j]=true;fixed[i]=days[i].d<=today;
     if(!isRest(ids[j])){disp=ids[j];dfrom=j;}
-    direct.push({d:days[i].d,from:ids[i],to:R,kind:'moveOut',why:'moved to '+name(days[j].d)});
-    direct.push({d:days[j].d,from:ids[j],to:ids[i],kind:'moveIn',why:'moved from '+name(days[i].d)});
+    /* toD / fromD: the two days of a move belong together (undone together, counted once in the review) */
+    direct.push({d:days[i].d,from:ids[i],to:R,kind:'moveOut',toD:days[j].d,why:'moved to '+name(days[j].d)});
+    direct.push({d:days[j].d,from:ids[j],to:ids[i],kind:'moveIn',fromD:days[i].d,why:'moved from '+name(days[i].d)});
   }else return fail('Unknown change.');
 
   const work=base.slice();if(pulled>=0)work[pulled]=R;
@@ -542,23 +550,27 @@ function rebalanceWeek(week,change,rules){
     if(res[k]===base[k])return;
     const a=best.asg[k],d=days[k].d;
     if(a){
-      const it=items[a.q],mv=it.o!==k,src=mv?'moved from '+name(days[it.o].d):'';
-      if(a.easy)changes.push({d:d,from:base[k],to:res[k],kind:'easy',src:it.id,why:(src?src+', ':'')+'easier: '+reason(k)});
-      else changes.push({d:d,from:base[k],to:res[k],kind:'moved',src:it.id,why:src||'back to plan'});
+      const it=items[a.q],mv=it.o!==k,src=mv?'moved from '+name(days[it.o].d):'',fd=mv?{fromD:days[it.o].d}:{};
+      if(a.easy)changes.push(Object.assign({d:d,from:base[k],to:res[k],kind:'easy',src:it.id,why:(src?src+', ':'')+'easier: '+reason(k)},fd));
+      else changes.push(Object.assign({d:d,from:base[k],to:res[k],kind:'moved',src:it.id,why:src||'back to plan'},fd));
     }else{
       const q=items.findIndex(it=>it.o===k&&!it.disp);
-      let why;
+      let why,td=null;
       if(k===pulled)why=title(base[k])+' done on '+name(days[i].d)+' instead';
-      else if(q>=0&&placed[q]!=null)why=title(items[q].id)+' moved to '+name(days[placed[q]].d);
+      else if(q>=0&&placed[q]!=null){why=title(items[q].id)+' moved to '+name(days[placed[q]].d);td=days[placed[q]].d;}
       else if(q>=0)why=title(items[q].id)+' dropped this week';
       else why='rest';
-      changes.push({d:d,from:base[k],to:R,kind:'rest',why:why});
+      changes.push(Object.assign({d:d,from:base[k],to:R,kind:'rest',why:why},td?{toD:td}:{}));
     }
   });
   /* opt: an optional session (the buffer); still: the same session is still in the week (e.g. a second weekend day) */
   const dropped=items.filter((it,q)=>placed[q]==null).map(it=>({id:it.id,d:days[it.o].d,opt:opt(it.id),still:res.indexOf(it.id)>=0||pms.indexOf(it.id)>=0}));
-  const warn=breaks(res).filter(b=>b.c>=NEVER).map(b=>({d:days[b.k].d,rule:b.rule,why:b.why}));
-  return {ok:true,base:base,result:res,direct:direct,changes:changes,dropped:dropped,warn:warn};
+  /* the same heads-up as for an evening change (from two hard days in a row on, Audit 1 M2), for the suggestion and for
+     «Only this change» (warnBase, M3); plus a long session on a work-day morning (over 50 min, Mon–Fri, M15) */
+  const longMorning=a=>{const o=[];for(let k=0;k<n;k++){const id=a[k];if(a[k]===ids[k]||isRest(id)||dow(days[k].d)>4)continue;
+    const m=+(S[id]&&S[id].min)||0;if(m>50&&!S[id].opt)o.push({d:days[k].d,rule:'longMorning',why:'long session ('+m+' min) on a work-day morning'});}return o;};
+  const warnOf=a=>breaks(a).filter(b=>b.c>=COST.hardHard).map(b=>({d:days[b.k].d,rule:b.rule,why:b.why})).concat(longMorning(a));
+  return {ok:true,base:base,result:res,direct:direct,changes:changes,dropped:dropped,warn:warnOf(res),warnBase:warnOf(base)};
 }
 
 const API={
