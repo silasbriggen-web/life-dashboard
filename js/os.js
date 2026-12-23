@@ -885,13 +885,18 @@ function trainTop(s){
   const t=LD.T(),p=LD.planFor(s),ty=typeOf(p);
   const nav='<span class="os-wnav"><button class="ib" data-a="dprev" aria-label="Previous day">‹</button>'+(s!==t?'<button class="ib t" data-a="osToday">Today</button>':'')+'<button class="ib" data-a="dnext" aria-label="Next day">›</button></span>';
   const w=watchLifts(s,s)[0],x=dayOf(s),sls=slots(s),main=sls.find(q=>q.key==='main'),fb=fbOf(s,'main');
+  /* during a running workout the header shrinks to one line, so the open set sits higher up (Audit 2 #12) */
+  const run=s===t&&LD.activeWorkout&&LD.activeWorkout();
+  if(run&&LD.ui.tmode!=='hist'&&LD.ui.tmode!=='cardio')return '<header class="os-hero os-hero-run"><div class="os-hl"><div class="os-kick">Training · today · workout running</div><h1 class="os-title">'+esc(LD.planName(p))+'.</h1></div><div class="os-act">'+nav+'</div></header>'+sheet();
+  /* «How did it go?» only once there is something to rate: done, logged, or a day that is over */
+  const has=main&&p.k!=='r'&&s<=t&&(isDone(s,main)||s<t||LD.state.sessions.some(z=>z.date===s&&LD.sessHasData(z)));
   let h=hero('Training · '+(s===t?'today':esc(longDate(s))),esc(LD.planName(p))+'.','',[p.k!=='r'?'<span class="os-chip '+ty.c+'">'+ty.t+'</span>':null,p.d&&p.k!=='r'?esc(String(p.d).split(/[.]/)[0].slice(0,90)):null,w?'Watch: <b>'+esc(w.min)+' min</b>'+(w.hr?' · '+esc(w.hr)+' bpm':''):null],nav);
   if(x.mode)h+='<p class="os-intro"><span class="os-chip mode">'+esc(MODE[x.mode])+'</span> '+esc(modeText(p,x.mode))+'</p>';
   if(x.why||x.whyPm)h+='<p class="os-intro">'+whyHtml(x)+whyPmHtml(x)+' '+undoBtn(LD.monday(s))+'</p>';
   const others=sls.filter(q=>q.key!=='main');
   if(others.length)h+='<p class="os-intro">Also today: '+others.map(q=>'<b>'+esc(LD.planName(q.p))+'</b>'+(q.at?' at '+esc(q.at):'')+(q.key==='pm'&&x.modePm?' <span class="os-chip mode">'+esc(MODE[x.modePm])+'</span> '+esc(modeText(q.p,x.modePm)):'')).join(', ')+(others.some(q=>q.key==='pm'&&x.modePm)?'':'.')+'</p>'; /* the mode text ends with its own full stop */
   h+='<div class="os-trainbar"><button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+s+'">Adjust day</button>'+planSelect(s)
-    +(main&&p.k!=='r'?(fb?'<span class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+'</span><button class="os-link" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">Edit</button>':'<button class="btn ghost" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">How did it go?</button>'):'')+'</div>';
+    +(main&&p.k!=='r'&&fb?'<span class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+'</span><button class="os-link" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">Edit</button>':has?'<button class="btn ghost" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">How did it go?</button>':'')+'</div>';
   return h+sheet();
 }
 function trainBottom(){

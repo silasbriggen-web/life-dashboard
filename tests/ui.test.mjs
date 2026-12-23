@@ -172,6 +172,35 @@ test('a chart point can be picked by tap and by arrow keys', () => {
   ok(LD.ui.date === T, 'arrows on a chart do not change the day');
 });
 
+test('a second ✓ takes a set back (values kept), Undo logs it again', () => {
+  gym();
+  LD.ACT.setOk(btn({ ex: 'sq', i: '0' }));
+  const z = () => LD.state.sessions.find(q => q.date === T && q.type === 'A'), set = () => z().sets.sq[0];
+  const was = JSON.stringify(set()); ok(set().reps != null, 'logged');
+  LD.ACT.setOk(btn({ ex: 'sq', i: '0' }));
+  ok(set().reps == null, 'taken back'); ok(/taken back/.test(el('#toast').textContent), 'toast says so');
+  ok(view().includes('value="' + JSON.parse(was).reps + '"'), 'the reps stay in the field as a draft');
+  LD.ACT.setRedo(); ok(JSON.stringify(set()) === was, 'Undo: the same set again');
+  LD.ACT.setOk(btn({ ex: 'sq', i: '0' })); LD.ACT.setOk(btn({ ex: 'sq', i: '0' }));
+  ok(set().reps != null, 'taken back and ticked again: logged with the same values');
+  ok(/aria-pressed="true"[^>]*aria-label="Logged, tap to take it back: set 1/.test(view()), 'state said to screen readers');
+  LD.ACT.restStop(); LD.ui.draft = {}; LD.state.sessions = LD.state.sessions.filter(q => q.date !== T);
+});
+test('manual cardio: minutes needed, feel 1–10, numbers only', () => {
+  const c = LD.cardioCheck;
+  ok(/minutes/.test(c({ m: '' })), 'empty form refused'); ok(/minutes/.test(c({ m: 'abc' })), 'text minutes refused');
+  ok(/Feel/.test(c({ m: '40', f: '99' })), 'feel 99 refused'); ok(/numbers/.test(c({ m: '40', d: 'x' })), 'text distance refused');
+  ok(c({ m: '40', d: '10,5', w: '', h: '140', f: '7' }) === '', 'a full entry passes');
+  LD.ui.tab = 'train'; LD.ui.tmode = 'cardio'; LD.render();
+  const n = LD.state.sessions.length; el('#cd-m').value = ''; LD.ACT.addCardio();
+  ok(LD.state.sessions.length === n, 'nothing saved'); LD.ui.tmode = 'day';
+});
+test('«How did it go?» only after the session, not on a day ahead', () => {
+  LD.ui.tab = 'train'; LD.ui.tmode = 'day'; LD.ui.date = LD.add(T, 2); LD.render();
+  ok(!view().includes('How did it go?'), 'not on a coming day');
+  LD.ui.date = T;
+});
+
 (async () => {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('ok   ' + name); } catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); }

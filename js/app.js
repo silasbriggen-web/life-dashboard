@@ -403,17 +403,18 @@ function updBudget(){const el=$('#tb');if(el&&ui.stm)el.innerHTML=budgetHtml(ui.
 function setRow(tm,ex,i,v,sg){
   const id=esc(ex.id),done=v.reps!=null,dr=done?null:draftOf(tm,ex.id,i)||{};
   const kg=done?v.kg:(dr.kg!=null?dr.kg:(v.kg!=null?v.kg:sg.kg)),reps=done?v.reps:(dr.reps!=null?dr.reps:sg.reps),rir=done?v.rir:dr.rir;
+  const who='set '+(i+1)+', '+ex.n; /* «kg, set 2, Bench press»: every field has its own name for VoiceOver and voice control */
   const stp=(f,val,ph,inm)=>{
-    const d=LL.stepOf(ex,f),a=' data-ex="'+id+'" data-i="'+i+'" data-f="'+f+'"';
-    return '<div class="stp"><button class="ib" data-a="stp"'+a+' data-d="'+(-d)+'" aria-label="'+(f==='kg'?'Less weight':'Fewer reps')+'">−</button>'
-      +'<input class="in sin'+(done?'':' sug')+'" inputmode="'+inm+'" placeholder="'+ph+'"'+a+' value="'+esc(val!=null?val:'')+'" aria-label="'+(f==='kg'?'kg':ex.sec?'seconds':'reps')+'">'
-      +'<button class="ib" data-a="stp"'+a+' data-d="'+d+'" aria-label="'+(f==='kg'?'More weight':'More reps')+'">+</button></div>';
+    const d=LL.stepOf(ex,f),a=' data-ex="'+id+'" data-i="'+i+'" data-f="'+f+'"',u=f==='kg'?(ex.bw?'+kg':'kg'):ex.sec?'s':'reps';
+    return '<div class="stp"><button class="ib" data-a="stp"'+a+' data-d="'+(-d)+'" aria-label="'+esc((f==='kg'?'Less weight, ':'Fewer reps, ')+who)+'">−</button>'
+      +'<span class="stp-f"><input class="in sin'+(done?'':' sug')+'" inputmode="'+inm+'" placeholder="'+ph+'"'+a+' value="'+esc(val!=null?val:'')+'" aria-label="'+esc((f==='kg'?(ex.bw?'Added kg':'kg'):ex.sec?'Seconds':'Reps')+', '+who)+'"><span class="u" aria-hidden="true">'+u+'</span></span>'
+      +'<button class="ib" data-a="stp"'+a+' data-d="'+d+'" aria-label="'+esc((f==='kg'?'More weight, ':'More reps, ')+who)+'">+</button></div>';
   };
   let h='<div class="setb'+(done?' done':'')+'" id="set-'+id+'-'+i+'"><div class="r1">';
   h+=ex.sec?stp('reps',reps,'seconds','numeric')+'<span></span>':stp('kg',kg,ex.bw?'+kg':'kg','decimal')+stp('reps',reps,ex.r[0]+'–'+ex.r[1],'numeric');
-  h+='</div><div class="r2"><span class="sn">'+(i+1)+'</span><div class="rir" role="group" aria-label="Reps in reserve">';
-  [0,1,2,3].forEach(n=>{h+='<button class="'+(rir===n?'on':'')+'" data-a="rir" data-ex="'+id+'" data-i="'+i+'" data-v="'+n+'" aria-label="'+n+(n===3?' or more':'')+' reps in reserve">'+(n===3?'3+':n)+'</button>';});
-  h+='</div><button class="ib ok'+(done?' on':'')+'" data-a="setOk" data-ex="'+id+'" data-i="'+i+'" aria-label="'+(done?'Set logged':'Log this set')+'">✓</button></div></div>';
+  h+='</div><div class="r2"><span class="sn" aria-hidden="true">'+(i+1)+'</span><span class="rirl" aria-hidden="true">RIR</span><div class="rir" role="group" aria-label="'+esc('Reps in reserve, '+who)+'">';
+  [0,1,2,3].forEach(n=>{h+='<button class="'+(rir===n?'on':'')+'" aria-pressed="'+(rir===n)+'" data-a="rir" data-ex="'+id+'" data-i="'+i+'" data-v="'+n+'" aria-label="'+n+(n===3?' or more':'')+' reps in reserve">'+(n===3?'3+':n)+'</button>';});
+  h+='</div><button class="ib ok'+(done?' on':'')+'" data-a="setOk" data-ex="'+id+'" data-i="'+i+'" aria-pressed="'+done+'" aria-label="'+esc((done?'Logged, tap to take it back: ':'Log ')+who)+'">✓</button></div></div>';
   return h;
 }
 function sumHtml(tm,s,z){
@@ -448,7 +449,7 @@ function strengthHtml(tm,s){
   const exHtml=(ex,k,list)=>{
     const cur=(sess&&sess.sets[ex.id])||[],lastS=lastSetsFor(ex.id,tm,s),lastTxt=setsTxt(ex,lastS),hn=last&&last.sets[ex.id]?hintFor(ex,last):null;
     const grp=ex.g?list.filter(e=>e.g===ex.g):[],gi=grp.indexOf(ex),ssTag=ex.g?String.fromCharCode(65+list.filter((e,j)=>j<k&&e.g&&e.g!==ex.g&&list.findIndex(f=>f.g===e.g)===j).length)+(gi+1):'';
-    h+='<div class="ex'+(ex.opt?' opt':'')+(ex.g?' ss'+(gi===0?' ss-first':'')+(gi===grp.length-1?' ss-last':''):'')+'"><div class="exh"><span><b>'+esc(ex.n)+'</b>'+(ex.opt?'<span class="optb">Optional</span>':'')+'<span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></span>'
+    h+='<div class="ex'+(ex.opt?' opt':'')+(ex.g?' ss'+(gi===0?' ss-first':'')+(gi===grp.length-1?' ss-last':''):'')+'"><div class="exh"><div><h2 class="exn">'+esc(ex.n)+'</h2>'+(ex.opt?'<span class="optb">Optional</span>':'')+'<span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></div>'
       +'<span class="muted sm">'+esc(ex.s+' × '+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1])+(ex.sec?' s':'')+' · '+(grp.length>1&&gi<grp.length-1?'no rest → '+ssTag.slice(0,1)+(gi+2):'rest '+ex.rest))+'</span></div>';
     if(grp.length>1)h+='<div class="ssn"><span class="optb ss">'+esc(ssTag)+'</span>'+esc(gi===grp.length-1?'Superset with '+grp.filter(e=>e!==ex).map(e=>e.n).join(', ')+' · rest after this one':'Superset: go straight to '+grp[gi+1].n+', no rest')+'</div>';
     if(ex.note)h+='<div class="sm muted" style="margin-top:4px">'+esc(ex.note)+'</div>';
@@ -458,7 +459,7 @@ function strengthHtml(tm,s){
     if(ln)h+='<div class="sm muted" style="margin-top:4px">Last note: '+esc(ln.text)+' <em>('+esc(fmtS(ln.date))+')</em></div>';
     h+=warmHtml(ex);
     for(let i=0;i<ex.s;i++)h+=setRow(tm,ex,i,cur[i]||{},LL.suggest(ex,lastS,i));
-    h+='<input class="in xnote" data-xn="'+esc(ex.id)+'" placeholder="Note for this exercise" value="'+esc(((sess&&sess.xn)||{})[ex.id]||'')+'">';
+    h+='<input class="in xnote" data-xn="'+esc(ex.id)+'" placeholder="Note for this exercise" aria-label="'+esc('Note for '+ex.n)+'" value="'+esc(((sess&&sess.xn)||{})[ex.id]||'')+'">';
     const orig=ex.swapOf||ex.id,cands=LL.candidates(EXALL[orig]||ex,EX[tm].concat(list),EXALL).filter(c=>c.id!==ex.id); /* T1: one already chosen for another exercise is not offered twice */ /* from the original: switch straight from one alternative to the other */
     if(ex.swapOf)h+='<div class="sm muted" style="margin-top:6px">Swapped for today · <button class="os-link" data-a="swapPick" data-orig="'+esc(orig)+'" data-to="">Back to '+esc((EX[tm].find(e=>e.id===orig)||{n:orig}).n)+'</button></div>';
     if(cands.length||ex.swapOf){
@@ -472,14 +473,23 @@ function strengthHtml(tm,s){
     h+='<details class="ex-rest"><summary class="sm">Not today · '+ML.rest.length+' more exercise'+(ML.rest.length>1?'s':'')+'</summary>';
     ML.rest.forEach((ex,k)=>exHtml(ex,k,ML.rest));h+='</details>';
   }
-  h+='<section class="card"><div class="lab">Session note</div><input class="in" data-sn="1" placeholder="How did it feel?" value="'+esc(sess?sess.note:'')+'"></section>';
+  h+='<section class="card"><div class="lab">Session note</div><input class="in" data-sn="1" placeholder="How did it feel?" aria-label="Session note" value="'+esc(sess?sess.note:'')+'"></section>';
   const fc=LL.finishCheck(sess,list);
   if(ui.logAnyway===s+'|'+tm&&(md==='easy'||md==='travel'))h='<p class="sm muted">'+(md==='easy'?'Easy day':'On the road')+' · logging anyway.</p>'+h;
   h+='<div class="btns"><button class="btn'+(ui.armed==='finish'?' warn':'')+'" data-a="finish">'+(ui.armed==='finish'?fc.logged+' of '+fc.total+' sets logged · tap again to finish':'Finish workout')+'</button></div>';
   return h+'<div class="rest-space" aria-hidden="true"></div>'; /* room below the last set: the rest bar never covers it */
 }
+function cardioCheck(f){
+  const n=v=>String(v||'').trim()===''?null:pnum(v),bad=v=>String(v||'').trim()!==''&&pnum(v)==null;
+  const m=n(f.m);
+  if(m==null||!(m>=1&&m<=1440))return 'Enter the minutes (1–1440). Not saved.';
+  if(bad(f.d)||bad(f.w)||bad(f.h))return 'Distance, watts and heart rate must be numbers. Not saved.';
+  if(n(f.d)!=null&&n(f.d)<0||n(f.w)!=null&&n(f.w)<0||n(f.h)!=null&&(n(f.h)<20||n(f.h)>250))return 'Check distance, watts and heart rate. Not saved.';
+  if(bad(f.f)||n(f.f)!=null&&!(n(f.f)>=1&&n(f.f)<=10))return 'Feel is 1 to 10. Not saved.';
+  return '';
+}
 function cardioHtml(s){
-  let h='<section class="card"><div class="lab">Add cardio · '+fmtD(s)+'</div><div class="fgrid"><label>Type<select class="sel" id="cd-k">'+KINDS.map(k=>'<option>'+k+'</option>').join('')+'</select></label><label>Minutes<input class="in" id="cd-m" inputmode="numeric"></label><label>Distance (km)<input class="in" id="cd-d" inputmode="decimal"></label><label>Avg watts<input class="in" id="cd-w" inputmode="numeric"></label><label>Avg heart rate<input class="in" id="cd-h" inputmode="numeric"></label><label>Feel 1–10<input class="in" id="cd-f" inputmode="numeric"></label></div><input class="in full" id="cd-n" placeholder="Note (optional)"><div class="btns"><button class="btn" data-a="addCardio">Save</button></div></section>';
+  let h='<section class="card"><div class="lab">Add cardio · '+fmtD(s)+'</div><div class="fgrid"><label>Type<select class="sel" id="cd-k">'+KINDS.map(k=>'<option>'+k+'</option>').join('')+'</select></label><label>Minutes (needed)<input class="in" id="cd-m" inputmode="numeric" required aria-required="true"></label><label>Distance (km)<input class="in" id="cd-d" inputmode="decimal"></label><label>Avg watts<input class="in" id="cd-w" inputmode="numeric"></label><label>Avg heart rate<input class="in" id="cd-h" inputmode="numeric"></label><label>Feel 1–10<input class="in" id="cd-f" inputmode="numeric"></label></div><input class="in full" id="cd-n" placeholder="Note (optional)" aria-label="Note (optional)"><p class="sm" id="cd-err" role="alert" style="color:var(--bad)"></p><div class="btns"><button class="btn" data-a="addCardio">Save</button></div></section>';
   const list=state.sessions.filter(z=>z.type==='cardio'&&z.date===s);
   if(list.length)h+='<section class="card"><div class="lab">Logged this day</div>'+list.map(z=>'<div class="hist"><span>'+esc(z.kind)+' · '+(z.min||'?')+' min'+(z.dist?' · '+z.dist+' km':'')+(z.w?' · '+z.w+' W':'')+(z.feel?' · feel '+z.feel:'')+'</span>'+armBtn('sess'+z.id,'delSess','data-id="'+esc(z.id)+'"')+'</div>').join('')+'</section>';
   return h;
@@ -494,11 +504,19 @@ function histHtml(){
     return '<div class="hist"><span><b>'+fmtD(z.date)+'</b> · '+esc(txt)+'</span>'+armBtn('sess'+z.id,'delSess','data-id="'+esc(z.id)+'"')+'</div>';
   }).join('')+'</section>';
 }
+/* the workout chips: only templates the plan uses (its own templates, and the strength sessions four weeks back and
+   ahead), not the built-in ones the plan does not use; the open one always stays */
+function planTemplates(cur){
+  const tpl=state.plan.templates||{},use={},t=T();
+  Object.keys(tpl).forEach(k=>{if(tpl[k]&&!tpl[k].old)use[k]=1;});
+  for(let i=-28;i<=28;i++){const d=add(t,i);[planFor(d),LP.pmOf(state.plan,d,state.days[d]||{},PT)].forEach(p=>{if(p&&p.k==='s'&&p.tm)use[p.tm]=1;});}
+  return Object.keys(EX).filter(k=>k===cur||(use[k]&&!((tpl[k]||{}).old)));
+}
 function vTrain(){
   const s=ui.date,p=planFor(s),O=window.LDOS;
   let m=ui.tmode||'day';
   let h=(O?O.trainTop(s):'')+storageBanner();
-  h+='<div class="seg os-modes">'+['day'].concat(Object.keys(EX).filter(k=>!(((state.plan.templates||{})[k]||{}).old)),['cardio','hist']).map(k=>'<button class="'+(m===k?'on':'')+'" data-a="tmode" data-m="'+k+'">'+(k==='day'?'Today\u2019s session':k==='cardio'?'Cardio':k==='hist'?'History':esc(TNAME[k]||k))+'</button>').join('')+'</div>';
+  h+='<div class="seg os-modes" role="group" aria-label="What to log">'+['day'].concat(planTemplates(m),['cardio','hist']).map(k=>'<button class="'+(m===k?'on':'')+'" aria-pressed="'+(m===k)+'" data-a="tmode" data-m="'+k+'">'+(k==='day'?(s===T()?'Today\u2019s session':DAY[dow(s)]+'\u2019s session'):k==='cardio'?'Cardio':k==='hist'?'History':esc(TNAME[k]||k))+'</button>').join('')+'</div>';
   if(m==='day'){
     /* two sessions on the day (Spec 1): «Morning | Evening», the evening one with its steps, fueling and watch data */
     const TS=O&&O.trainSlots?O.trainSlots(s):null,cur=TS&&TS.cur,two=!!(TS&&TS.list.length>1),q=cur?cur.p:p,own=cur&&(two||cur.key!=='main')?cur:null;
@@ -640,6 +658,8 @@ function warmInner(ex){
 function warmHtml(ex){return ex.wu?'<div class="sm muted" id="wu-'+esc(ex.id)+'" style="margin-top:4px">'+esc(warmInner(ex))+'</div>':'';}
 
 const isPhone=()=>window.innerWidth<900;
+/* «Reduce motion» on the phone: no smooth scrolling (CSS turns the transitions off) */
+const calm=()=>{try{return window.matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(x){return false;}};
 
 /* ================= CLAUDE (More → Claude) =================
    A bridge to your Claude project: "Copy for Claude" gives the chat your real plan and recent data;
@@ -936,6 +956,9 @@ function render(keep){
   v.innerHTML=(ui.upd?'<section class="card note upd"><b>New version ready</b><div class="btns"><button class="btn" data-a="doUpdate">Reload now</button></div></section>':'')+(ui.osD&&window.LDOS?window.LDOS.detail():VIEWS[ui.tab]());
   $('#tabs').innerHTML=tabsHtml();
   if(keep!==false)window.scrollTo(0,y);
+  /* the chosen workout chip stays in view (the row scrolled back to its start) */
+  const on=$('#view .os-modes .on'),bar=on&&on.parentNode;
+  if(bar&&bar.clientWidth&&bar.scrollWidth>bar.clientWidth)bar.scrollLeft=Math.max(0,on.offsetLeft-(bar.clientWidth-on.offsetWidth)/2);
   fitCharts();
   updBadge();
 }
@@ -1129,7 +1152,12 @@ const ACT={
    if(/^fut\|/.test(ui.armed||'')){ui.armed=null;clearTimeout(ui.at);}
    const z=ensureSession(ui.date,tm);z.sets[id]=z.sets[id]||[];
    const v=z.sets[id][i]||{kg:null,reps:null};
-   if(v.reps!=null){toast('Set '+(i+1)+' is logged. Change a value above, or clear the reps to undo.');return;}
+   /* a second tap takes the set back: its values stay as a draft (one ✓ logs them again), Undo in the toast */
+   if(v.reps!=null){
+     ui.unset={d:ui.date,tm:tm,id:id,i:i,v:JSON.parse(JSON.stringify(v))};
+     draftSet(tm,id,i,'kg',v.kg);draftSet(tm,id,i,'reps',v.reps);if(v.rir!=null)draftSet(tm,id,i,'rir',v.rir);
+     v.reps=null;delete v.rir;save();wakeSync();render();
+     toast('Set '+(i+1)+' taken back',{a:'setRedo',l:'Undo'});return;}
    const sg=LL.suggest(ex,lastSetsFor(id,tm,ui.date),i),dr=draftOf(tm,id,i)||{};
    const o={kg:ex.sec?null:(dr.kg!=null?dr.kg:(v.kg!=null?v.kg:sg.kg)),reps:dr.reps!=null?dr.reps:sg.reps};
    if(dr.rir!=null)o.rir=dr.rir;
@@ -1149,7 +1177,14 @@ const ACT={
    wakeSync();render();
    /* one hand: the next open set comes to the middle of the screen, above the rest bar */
    if(nx){const j=(z.sets[nx.id]||[]).findIndex((x,q)=>q<nx.s&&!(x&&x.reps!=null)),n=j<0?(z.sets[nx.id]||[]).length:j,row=document.getElementById('set-'+nx.id+'-'+n);
-     if(row&&row.scrollIntoView&&n<nx.s)try{row.scrollIntoView({block:'center',behavior:'smooth'});}catch(x){}}
+     if(row&&row.scrollIntoView&&n<nx.s)try{row.scrollIntoView({block:'center',behavior:calm()?'auto':'smooth'});}catch(x){}}
+ },
+ /* Undo of «taken back»: the set as it was, unless it was logged again meanwhile */
+ setRedo:()=>{
+   const u=ui.unset;ui.unset=null;if(!u)return;
+   const z=state.sessions.find(q=>q.date===u.d&&q.type===u.tm),a=z&&z.sets[u.id];if(!a||(a[u.i]&&a[u.i].reps!=null))return;
+   a[u.i]=u.v;if(ui.draft){delete ui.draft[u.d+'|'+u.tm+'|'+u.id+'|'+u.i];liveSave();}
+   save();wakeSync();render();toast('Set '+(u.i+1)+' is logged again');
  },
  swapOpen:t=>{ui.swapFor=ui.swapFor===t.dataset.ex?null:t.dataset.ex;render();},
  swapPick:t=>{
@@ -1190,6 +1225,9 @@ const ACT={
  slotSel:t=>{ui.slot={d:ui.date,k:t.dataset.k};ui.armed=null;ui.swapFor=null;render(false);},
  tmode:t=>{ui.tmode=t.dataset.m;ui.armed=null;ui.swapFor=null;ui.sum=null;render(false);window.scrollTo(0,0);},
  addCardio:()=>{
+   /* minutes are needed (1–1440), feel is 1–10, other numbers must be numbers: nothing half-empty is saved */
+   const bad=cardioCheck({m:$('#cd-m').value,d:$('#cd-d').value,w:$('#cd-w').value,h:$('#cd-h').value,f:$('#cd-f').value});
+   if(bad){const e=$('#cd-err');if(e)e.textContent=bad;toast(bad);return;}
    const z={id:'s'+Date.now(),date:ui.date,type:'cardio',kind:$('#cd-k').value,min:pnum($('#cd-m').value),dist:pnum($('#cd-d').value),w:pnum($('#cd-w').value),hr:pnum($('#cd-h').value),feel:pnum($('#cd-f').value),note:$('#cd-n').value.trim()};
    state.sessions.push(z);save();render();toast('Cardio saved');
  },
@@ -1386,7 +1424,7 @@ window.LD={
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,
-  chartWrap:chartWrap,
+  chartWrap:chartWrap,cardioCheck:cardioCheck,
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}

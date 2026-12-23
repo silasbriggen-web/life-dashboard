@@ -628,3 +628,13 @@
 body.rt-on .toast{bottom:calc(160px + env(safe-area-inset-bottom,0px))}
 @media (min-width:900px){body.rt-on .toast{bottom:100px}}
 :root[data-theme="os"] .rtimer #restO{font-variant-numeric:tabular-nums;font-weight:500;margin-left:4px}
+
+/* ---------- gym log: unit in the field, «RIR» before its row, exercise names as headings, short header while running ---------- */
+.stp-f{position:relative;display:block;min-width:0}
+.stp-f .in{width:100%;padding-right:30px!important;padding-left:30px!important}
+.stp-f .u{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:11px;font-weight:600;color:var(--muted);pointer-events:none}
+.setb .rirl{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--muted);flex:none}
+.exn{display:inline;margin:0;font-size:16px;font-weight:600;letter-spacing:-.005em;color:#fff}
+.os-hero-run{margin-bottom:14px;align-items:center}
+.os-hero-run .os-title{font-size:24px}
+.os-hero-run .os-kick{margin-bottom:4px;color:var(--os-acc)}
