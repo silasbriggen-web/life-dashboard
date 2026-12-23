@@ -358,6 +358,13 @@ try{
    ok(!st.days[d1].skip&&!st.days[d1].movedTo,'source day of the move is back');
    ok(st.days[d2].plan===id&&!st.days[d2].movedFrom,'target day keeps the imported session, no move link');
    if(k1==='null')delete st.days[d1];else st.days[d1]=JSON.parse(k1);if(k2==='null')delete st.days[d2];else st.days[d2]=JSON.parse(k2);}
+  // 50 agents #01: the Now card shows the shortened minutes and the mode
+  {const dd=JSON.stringify(st.days[t]||null),tab=LD.ui.tab,main=LDOS.slots(t).find(x=>x.key==='main');
+   if(main&&main.p.k!=='r'&&!LDOS.slots(t).some(x=>x.key==='pm')){st.days[t]=Object.assign({},st.days[t]||{},{mode:'easy',done:null});LD.ui.tab='today';LD.render();
+    const nb=strip((view().match(/<section class="os-nowb"[\s\S]*?<\/section>/)||[''])[0]);
+    ok(!/Tonight/.test(nb)?/40 min/.test(nb)&&/Easy/.test(nb):true,'Now card: Easy with 40 min: '+nb.slice(0,160));}
+   else ok(true,'no single main session today (Now test not run)');
+   if(dd==='null')delete st.days[t];else st.days[t]=JSON.parse(dd);LD.ui.tab=tab;LD.render();}
   // weight target band: import, chart, Today quick input
   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"rate","goals":{"weightRate":[1.2,0.8]}}\n```';
   go('clCheck');ok(/Weight target: 0\.8 to 1\.2 kg per month/.test(strip(view())),'import preview names the weight target');

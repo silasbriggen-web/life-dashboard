@@ -294,11 +294,12 @@ function today(){
   if(FR.warn)h+='<div class="os-nowms os-fresh"><span class="os-nowm"><span style="color:var(--warn)">'+esc(FR.warn)+'</span><button class="os-link" data-a="osRefresh">Check now</button></span></div>';
   if(run){const ns=Object.keys(run.sets||{}).reduce((s,k)=>s+(run.sets[k]||[]).filter(q=>q&&q.reps!=null).length,0),rl=LD.restLeft?LD.restLeft():0;
     h+='<div class="os-nowr"><div><b>Workout running · '+esc(LD.PT[run.type]?LD.planName(LD.PT[run.type]):(LD.TNAME[run.type]||'Strength'))+'</b><small>'+ns+' set'+(ns===1?'':'s')+' logged'+(rl?' · rest '+LD.fmtT(rl):'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Back to log <span aria-hidden="true">→</span></button></div>';}
-  else if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p),sa=nxt.key==='main'||nxt.key==='pm'?' data-slot="'+nxt.key+'"':'';
+  else if(nxt){const q=typeOf(nxt.p),mn=slotMins(t,nxt),md=slotMode(t,nxt),sa=nxt.key==='main'||nxt.key==='pm'?' data-slot="'+nxt.key+'"':'';
     /* red or yellow: the offer (Easy / Rest / Short) sits in the Now card, Start steps back to a plain button (Audit 2 #11) */
-    aoNow=ampelOffer(t,a,sl0);const ask=aoNow.indexOf('data-a="osAmpel"')>=0,cls=ask?'btn ghost':'btn os-go';
+    /* Easy / Short: the shortened minutes and the mode; ill: Start is no gold button (50 agents #01) */
+    aoNow=ampelOffer(t,a,sl0);const ask=aoNow.indexOf('data-a="osAmpel"')>=0||a==='sick',cls=ask?'btn ghost':'btn os-go';
     const go='<button class="'+cls+'" data-a="nav" data-id="train"'+sa+'>'+(nxt.p.k==='s'?'Start':'Open')+' <span aria-hidden="true">→</span></button>';
-    h+='<div class="os-nowr"><div><b>'+(nxt.key==='pm'?'Tonight · ':'')+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+'</small></div>'+go+'</div>'+aoNow;}
+    h+='<div class="os-nowr"><div><b>'+(nxt.key==='pm'?'Tonight · ':'')+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+(md&&MODE[md]?' · '+esc(MODE[md]):'')+'</small></div>'+go+'</div>'+aoNow;}
   else h+='<div class="os-nowr"><div><b>'+(miss.length?'Not logged yet':dnList.length?'Done for today':restDay&&sl0.length?'Nothing planned today':sl0.length?'Done for today':'Skipped today')+'</b><small>'
     +(dnList.length?esc(dnList.join(' · ')):miss.length?'Log it if you trained, or move it.':restDay&&sl0.length?'Walk, stretch, sleep early.':sl0.length?'Nothing else planned.':'Nothing to catch up.')+'</small></div></div>';
   if(!run&&nxt&&dnList.length)h+='<div class="os-nowd">'+esc(dnList.join(' · '))+'</div>';
