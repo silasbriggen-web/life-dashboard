@@ -604,6 +604,14 @@ test('50 agents #06: taking the last rest day of the week is a heads-up', () => 
   const r2 = P.rebalanceWeek(week(['A', 'REST', 'B', 'REST', 'C', 'RUN_E', 'REST']), { type: 'swap', d: D(6), id: 'RUN_E' });
   ok(!r2.warnBase.some(x => x.rule === 'noRest'), 'rest days left: no heads-up');
 });
+test('50 agents #05/#06: an added session counts for the rules', () => {
+  const w = week(['A', 'REST', 'B', 'REST', 'C', 'RUN_E', 'REST']);
+  const r0 = P.rebalanceWeek(w, { type: 'swap', d: D(3), id: 'ZW_SS' });
+  ok(!r0.warnBase.some(x => x.rule === 'hardHard'), 'without the extra: ' + JSON.stringify(r0.warnBase));
+  w.days[3 - 1].ex = ['RUN_I'];
+  const r = P.rebalanceWeek(w, { type: 'swap', d: D(3), id: 'ZW_SS' });
+  ok(r.warnBase.some(x => x.rule === 'hardHard'), 'hard extra on Wed, then hard Thu: ' + JSON.stringify(r.warnBase));
+});
 test('M15 a long session on a work-day morning is a heads-up, never on the weekend', () => {
   const S2 = P.sessionsOf({ sessions: { LONG: { t: 'Long ride', k: 'c', min: 120, tags: ['easy', 'endurance'] } } });
   const w = { days: days(['A', 'REST', 'B', 'REST', 'C', 'REST', 'REST']), sessions: S2, today: MON };

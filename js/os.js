@@ -520,6 +520,8 @@ function weekInput(d){
     const id=y.skip?R:p.id,o={d:x,id:past&&!mDone?R:id,pm:past&&!pDone?'':pmId,lock:ph(x)!==own||mDone,pmLock:pDone};
     if(past&&!mDone&&!y.skip&&p.k!=='r'&&p.id!=='NOPLAN')o.missed=p.id;
     if(past&&!pDone&&pmId)o.pmMissed=pmId;
+    /* added sessions («Add a second session») count for the rules too (50 agents #05/#06) */
+    const ex=(y.extra||[]).map(e=>e&&e.id).filter(q=>q&&S[q]);if(ex.length)o.ex=ex;
     return o;
   });
   const near=x=>{const p=LD.planFor(x)||{};if(p.id&&!S[p.id])S[p.id]=p;return {id:dayOf(x).skip?R:p.id,pm:pmOf(x)};};

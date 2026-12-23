@@ -423,7 +423,7 @@ function changePm(week,change,rules){
     direct.push({d:days[j].d,from:'',to:pm0[i],kind:'moveIn',slot:'pm',fromD:days[i].d,why:'moved from '+name(days[i].d)});
   }else return fail('Unknown change.');
   const before=K.ctx(week&&week.prev),after=K.ctx(week&&week.next);
-  const dayL=(a,k)=>[am[k],a[k]].filter(x=>!K.isRest(x));
+  const dayL=(a,k)=>[am[k],a[k]].concat((days[k].ex||[]).map(K.okId)).filter(x=>!K.isRest(x));
   const breaks=a=>{
     const out=[],at=(k,list)=>list.forEach(b=>out.push({k:k,rule:b[0],why:b[1],c:COST[b[0]]}));
     for(let k=0;k+1<n;k++){const o=[];K.pair(dayL(a,k),dayL(a,k+1),o);at(k,o);}
@@ -515,7 +515,8 @@ function rebalanceWeek(week,change,rules){
   const okId=K.okId,pms=days.map(x=>okId(x.pm)),ctx=K.ctx;
   const before=ctx(week&&week.prev),after=ctx(week&&week.next);
   const legsS=K.legsS,any=K.any,pair=K.pair,oneDay=K.oneDay;
-  const dayL=(a,k)=>[a[k],pms[k]].filter(x=>!isRest(x));
+  const exs=days.map(x=>(x.ex||[]).map(okId)); /* added sessions of the day (fixed, like the evening) */
+  const dayL=(a,k)=>[a[k],pms[k]].concat(exs[k]).filter(x=>!isRest(x));
   /* rule breaks count only where a day is new (a deliberate plan stays as it is) and the pair touches a free or changed day */
   const breaks=a=>{
     const out=[],at=(k,list)=>list.forEach(b=>out.push({k:k,rule:b[0],why:b[1],c:COST[b[0]]}));
