@@ -44,7 +44,7 @@ function fixDupes(st){
       if(!same)continue;
       if(switched)took.add(live(a)?a:b); /* one old copy per new session: two real rides of the same length stay two */
       const keep=live(a)&&grp[String(a.gid)]===String(a.gid)||!live(b)?a:b,drop=keep===a?b:a;
-      if(!spared){spared=true;const S=window.LDSync;if(S&&S.keepSpare)S.keepSpare(JSON.parse(JSON.stringify(st)),'Before two copies of the same workout were joined','safe');}
+      if(!spared){const S=window.LDSync;if(!S||!S.keepSpare||!S.keepSpare(JSON.parse(JSON.stringify(st)),'Before two copies of the same workout were joined','safe'))return;spared=true;} /* no copy, no change */
       Object.keys(drop).forEach(k=>{if(k==='id'||k==='gid'||k==='gids')return;if(keep[k]==null||keep[k]==='')keep[k]=drop[k];});
       if(drop.note&&!/ · Garmin$/.test(drop.note)&&/ · Garmin$/.test(keep.note||''))keep.note=drop.note; /* your own note wins over the import's */
       keep.gids=Array.from(new Set((keep.gids||[String(keep.gid)]).concat(drop.gids||[],[String(drop.gid)])));

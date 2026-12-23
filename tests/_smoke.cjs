@@ -196,6 +196,13 @@ try{
     ok(!!st.tomb.gOLD5,'the joined copy gets a tombstone');
     ok(!window.LDSync.spares||window.LDSync.spares().length>=Math.min(spBefore+1,2)||spBefore>=2,'a spare copy is kept first');
     // two real rides of the same length the same day stay two
+    // storage full: no spare copy possible, so nothing is joined or removed
+    {const S=window.LDSync,ks=S.keepSpare,d4=LD.add(t,-5);S.keepSpare=()=>false;
+    st.sessions.push({id:'gOLD6',gid:'OLD6',date:d4,type:'cardio',kind:'Ride',min:60,note:'x'},{id:'gi89',gid:'i89',date:d4,type:'cardio',kind:'Ride',min:60,note:'y'});
+    G.useRows({[d4]:{activities:[{id:'i89',type:'cycling',start:d4+'T07:00:00',min:60}]}});G.merge();
+    ok(st.sessions.filter(z=>z.date===d4).length===2&&!st.tomb.gOLD6,'no spare copy possible: both sessions stay');
+    S.keepSpare=ks;G.merge();
+    ok(st.sessions.filter(z=>z.date===d4).length===1&&!!st.tomb.gOLD6,'with a spare copy they are joined');}
     const d3=LD.add(t,-4);G.useRows({[d3]:{activities:[{id:'r1',type:'cycling',start:d3+'T07:00:00',min:60},{id:'r2',type:'cycling',start:d3+'T18:00:00',min:60}]}});G.merge();
     ok(st.sessions.filter(z=>z.date===d3&&z.gid).length===2,'two rides the same day stay two');
     st.sessions.push({id:'gO1',gid:'O1',date:d3,type:'cardio',kind:'Zwift',min:60},{id:'gO2',gid:'O2',date:d3,type:'cardio',kind:'Zwift',min:60});G.merge();
