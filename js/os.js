@@ -45,6 +45,23 @@ function morning(t){
   const y=r[LD.add(t,-1)];
   return y&&(num(y.hrv)!=null||num(y.rhr)!=null)?{d:LD.add(t,-1),x:y}:null;
 }
+/* how long ago an ISO time was, in words ("12 min ago", "5 h ago", "3 days ago"); '' when unknown */
+function agoText(iso,now){
+  const ms=(now||Date.now())-Date.parse(iso||'');if(!isFinite(ms))return '';
+  const m=Math.max(0,Math.round(ms/60000));
+  return m<60?m+' min ago':m<48*60?Math.round(m/60)+' h ago':Math.round(m/1440)+' days ago';
+}
+/* how fresh the watch data is (Audit 4): the import time next to "Watch data from …", and a warning when the newest
+   watch day is older than yesterday, the import has not written for 24 h, loading failed, or workouts come without details */
+function freshness(t,now){
+  const G=window.LDGarmin,s=G&&G.status?G.status():null;
+  if(!s||(!s.last&&!s.imp&&!s.err))return {note:'',warn:''};
+  const ago=agoText(s.imp,now),old=s.imp&&(now||Date.now())-Date.parse(s.imp)>24*3600e3,gap=s.last&&s.last<LD.add(t,-1),w=[];
+  if(gap||old)w.push((s.last?'No new watch data since '+LD.fmtS(LD.add(s.last,1)):'No watch data')+(ago?' · last import '+ago:'')+'. Open Garmin Connect to sync the watch; if that does not help, the import is stuck (GitHub Action, Settings → Garmin).');
+  if(s.shellSince)w.push('Watch details are missing since '+LD.fmtS(s.shellSince)+': workouts arrive without time or heart rate.');
+  if(s.err)w.push('Last load failed: '+s.err);
+  return {note:ago?'import '+ago:'',warn:w.join(' ')};
+}
 /* what is missing today for a verdict: '' or e.g. 'HRV missing today' */
 function missingToday(x){
   const m=[num(x.hrv)==null?'HRV':null,num(x.rhr)==null?'resting HR':null].filter(Boolean);
@@ -249,7 +266,9 @@ function today(){
     .concat(acts(t).map(a=>actName(a)+' ✓ · '+hm(a.min)+(a.km?' · '+LD.r1(a.km)+' km':'')))
     /* a session ticked off by hand (Done, no log or watch activity) counts too */
     .concat(sl0.filter(sl=>sl.p.k!=='r'&&!autoDone(t,sl)&&(dayOf(t).done||{})[sl.key]).map(sl=>LD.planName(sl.p)+' ✓'));
-  h+='<section class="os-nowb" aria-label="Now"><div class="os-nowl"><span class="os-nowt">Now</span><span class="os-muted">'+(m?'Watch data from '+(m.d===t?'today':esc(LD.fmtD(m.d))):'No watch data yet')+'</span></div>';
+  const FR=freshness(t);
+  h+='<section class="os-nowb" aria-label="Now"><div class="os-nowl"><span class="os-nowt">Now</span><span class="os-muted">'+(m?'Watch data from '+(m.d===t?'today':esc(LD.fmtD(m.d))):'No watch data yet')+(FR.note?' · '+esc(FR.note):'')+'</span></div>';
+  if(FR.warn)h+='<div class="os-nowms os-fresh"><span class="os-nowm"><span style="color:var(--warn)">'+esc(FR.warn)+'</span><button class="os-link" data-a="osRefresh">Check now</button></span></div>';
   if(run){const ns=Object.keys(run.sets||{}).reduce((s,k)=>s+(run.sets[k]||[]).filter(q=>q&&q.reps!=null).length,0),rl=LD.restLeft?LD.restLeft():0;
     h+='<div class="os-nowr"><div><b>Workout running · '+esc(LD.PT[run.type]?LD.planName(LD.PT[run.type]):(LD.TNAME[run.type]||'Strength'))+'</b><small>'+ns+' set'+(ns===1?'':'s')+' logged'+(rl?' · rest '+LD.fmtT(rl):'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Back to log <span aria-hidden="true">→</span></button></div>';}
   else if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p),sa=nxt.key==='main'||nxt.key==='pm'?' data-slot="'+nxt.key+'"':'',go=nxt.p.k==='s'?'<button class="btn os-go" data-a="nav" data-id="train"'+sa+'>Start <span aria-hidden="true">→</span></button>':'<button class="btn os-go" data-a="nav" data-id="train"'+sa+'>Open <span aria-hidden="true">→</span></button>';
@@ -917,11 +936,11 @@ function cardioDay(s,sl){
   const p=sl?sl.p:LD.planFor(s),t=LD.T(),tk=sl?autoMap(s).get(sl.key):null;
   const list=sl?acts(s).filter(a=>tk&&String(a.id)===tk.id):acts(s);
   if(list.length)return list.map(a=>actHtml(a,p,s)).join('');
-  const g=window.LDGarmin,last=g&&g.latest?g.latest():null;
+  const g=window.LDGarmin,last=g&&g.latest?g.latest():null,imp=g&&g.status?agoText(g.status().imp):'';
   const st=stepsHtml(p),fu=fuelFor(p);
   let h=(st||(fu&&fu.g)?'<section class="os-panel os-pad os-plan-c">'+(st?'<div class="os-subh">The session</div>'+st:'')+(fu&&fu.g?'<div class="os-subh">Fueling · about '+fu.min+' min</div>'+fuelHtml(p):'')+'</section>':'')
     +'<section class="os-panel os-wait"><div class="os-big sm">'+(s>t?'Planned.':'Waiting for Garmin.')+'</div><p class="os-desc">'
-    +(s>t?'After the session, time, heart rate, power and zones show up here by themselves.':'Garmin → intervals.icu → here, every 30 min. Nothing to type in.'+(last?' Latest data: '+esc(LD.fmtS(last))+'.':''))+'</p>'
+    +(s>t?'After the session, time, heart rate, power and zones show up here by themselves.':'Garmin → intervals.icu → here, automatically several times a day; the import can run hours late. Nothing to type in.'+(imp?' Last import '+esc(imp)+'.':'')+(last?' Newest watch day: '+esc(LD.fmtS(last))+'.':''))+'</p>'
     +'<div class="os-cta"><button class="btn ghost" data-a="osRefresh">Check now</button><button class="os-link" data-a="tmode" data-m="cardio">Log by hand instead</button></div></section>';
   return h;
 }
@@ -1414,7 +1433,7 @@ Object.assign(LD.ACT,{
     if(!z&&window.LDGarmin&&window.LDGarmin.merge){window.LDGarmin.merge();z=st.sessions.find(q=>q.gid===id);}
     if(!z){const a=acts(el.dataset.date).find(q=>String(q.id)===id);if(!a)return;
       z={id:'g'+id,gid:id,date:el.dataset.date,type:'cardio',kind:actName(a),min:a.min!=null?Math.round(a.min):null,dist:a.km!=null?LD.r1(a.km):null,w:a.watts!=null?Math.round(a.watts):null,hr:a.hr!=null?Math.round(a.hr):null};st.sessions.push(z);}const v=+el.dataset.v;z.feel=z.feel===v?null:v;LD.save();LD.render();},
-  osRefresh:()=>{if(window.LDGarmin){LD.toast('Checking for new Garmin data…');window.LDGarmin.refresh();}},
+  osRefresh:()=>{const G=window.LDGarmin;if(G){LD.toast('Checking for new watch data…');G.refresh().then(r=>{LD.toast(G.resultText?G.resultText(r):'Done');LD.safeRender();});}},
   osD:el=>{const u=LD.ui;if(!u.osD)u.osY=window.scrollY;u.osD={t:el.dataset.t,id:el.dataset.id,d:el.dataset.d};LD.render(false);window.scrollTo(0,0);},
   osBack:()=>{const u=LD.ui,y=u.osY||0;u.osD=null;LD.render(false);window.scrollTo(0,y);},
   osRange:el=>{LD.ui.osR=+el.dataset.v;LD.render();}

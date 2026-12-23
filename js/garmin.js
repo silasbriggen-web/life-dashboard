@@ -1,5 +1,5 @@
 /* Garmin values in the app.
-   A GitHub Action (garmin/sync.py) copies your Garmin Connect data into the Supabase table garmin_daily.
+   A GitHub Action (garmin/sync_intervals.py) copies your watch data from intervals.icu into the Supabase table garmin_daily.
    This file reads that table and fills in weight, sleep, resting HR, VO2max and cardio sessions,
    but never overwrites something you typed yourself. */
 (function(){
@@ -120,26 +120,49 @@ function merge(){
   return ch;
 }
 
+/* Load the rows and weigh-ins. Resolves to {ok:true, last:<newest watch day>} or {ok:false, why:'offline'|'signin'|'error'}.
+   The scale beats Garmin also for days older than the window and when the scale table cannot be read: the weigh-ins
+   seen before are kept (otherwise merge would fill the Garmin weight into those days). */
 async function refresh(){
   const sync=window.LDSync,sb=sync&&sync.client(),user=sync&&sync.user();
-  if(!sb||!user||!navigator.onLine)return;
+  if(!sb||!user)return {ok:false,why:'signin'};
+  if(!navigator.onLine)return {ok:false,why:'offline'};
   try{
     const from=LD.add(LD.T(),-120); // 4 months, for the 90-day charts
-    const r=await sb.from('garmin_daily').select('date,data').eq('user_id',user.id).gte('date',from).order('date');
+    const r=await sb.from('garmin_daily').select('date,data,updated_at').eq('user_id',user.id).gte('date',from).order('date');
     if(r.error)throw r.error;
-    const rows={};(r.data||[]).forEach(x=>{rows[x.date]=x.data||{};});
+    const rows={};let imp=null; /* when the import last wrote: the newest updated_at of the rows */
+    (r.data||[]).forEach(x=>{rows[x.date]=x.data||{};if(x.updated_at&&(!imp||Date.parse(x.updated_at)>Date.parse(imp)))imp=String(x.updated_at);});
+    imp=imp||cache.imp||null;
     // keep older cached rows (outside the 120-day window) so the history card stays filled
-    Object.keys(cache.rows).forEach(d=>{if(d<from)rows[d]=cache.rows[d];});
+    Object.keys(cache.rows||{}).forEach(d=>{if(d<from)rows[d]=cache.rows[d];});
     // weigh-ins from the scale (Zepp Life → Apple Health → Shortcut); the table exists only after supabase/scale.sql
-    const scale={};
-    const q=await sb.from('scale_weights').select('date,kg').eq('user_id',user.id).gte('date',from);
+    const old=cache.scale||{},q=await sb.from('scale_weights').select('date,kg').eq('user_id',user.id).gte('date',from);
+    const scale={};Object.keys(old).forEach(d=>{if(q.error||d<from)scale[d]=old[d];});
     if(!q.error)(q.data||[]).forEach(x=>{scale[x.date]=+x.kg;});
-    cache={rows:rows,scale:scale,scaleOk:!q.error,at:new Date().toISOString(),err:null};saveCache();
+    /* curves and records: the newest ones seen are kept, so they never disappear from Progress */
+    const ex={};['curves','records'].forEach(k=>{const v=newestWith(rows,k)||(cache.extras||{})[k]||newestWith(cache.rows,k);if(v)ex[k]=v;});
+    cache={rows:rows,scale:scale,scaleOk:!q.error,at:new Date().toISOString(),imp:imp,extras:ex,err:null};saveCache();
     if(!merge())LD.safeRender();
-  }catch(e){cache.err=(e&&e.message)||String(e);saveCache();}
+    return {ok:true,last:latestDate()};
+  }catch(e){cache.err=(e&&e.message)||String(e);saveCache();LD.safeRender();return {ok:false,why:'error',err:cache.err};}
 }
 
-function latestDate(){const ds=Object.keys(cache.rows).sort();return ds[ds.length-1]||null;}
+/* the newest day with real watch values (night, steps or a workout); a row with only curves or records does not count */
+const hasWatch=r=>!!r&&(['hrv','rhr','sleep_h','sleep_score','steps'].some(k=>num(r[k])!=null)||(Array.isArray(r.activities)&&r.activities.length>0));
+function latestDate(){const R=cache.rows||{},ds=Object.keys(R).sort();for(let i=ds.length-1;i>=0;i--)if(hasWatch(R[ds[i]]))return ds[i];return null;}
+/* how fresh the data is, for Today: newest watch day, when the import last wrote, the last load error, and since when
+   the watch passes on workouts without details (2+ shells in 7 days, Spec 5 A) */
+function status(){
+  const R=cache.rows||{},t=LD.T();let shells=0,since=null;
+  for(let i=6;i>=0;i--){const d=LD.add(t,-i),n=num((R[d]||{}).stub_n)||0;if(n>0){shells+=n;since=since||d;}}
+  return {last:latestDate(),imp:cache.imp||null,err:cache.err||null,shellSince:shells>=2?since:null};
+}
+/* user-facing result of a refresh */
+function resultText(r){
+  if(!r||!r.ok)return r&&r.why==='offline'?'Offline. Try again when you are online.':r&&r.why==='signin'?'Sign in first (Settings → Sync).':'Could not load watch data: '+((r&&r.err)||'unknown error');
+  return r.last?'Watch data loaded · newest: '+(r.last===LD.T()?'today':LD.fmtS(r.last)):'Checked · the import has no watch data yet.';
+}
 function todayHtml(s){
   const r=cache.rows[s],last=latestDate();
   if(!last)return '';
@@ -166,7 +189,7 @@ function setupHtml(){
   const last=latestDate();
   return '<section class="card"><div class="lab">Garmin</div><p class="muted">'+(last?'Latest Garmin day: '+LD.esc(LD.fmtD(last))+'.':'No Garmin data yet. Set up the GitHub Action (README, step 4).')+(cache.err?' Last error: '+LD.esc(cache.err):'')+'</p><p class="muted sm">Imported automatically: weight, sleep, resting HR (weekly average), VO₂max and cardio sessions. Values you type yourself always win; a deleted Garmin session stays deleted.</p><div class="btns"><button class="btn ghost" data-a="garminRefresh">Load Garmin data</button></div></section>';
 }
-LD.ACT.garminRefresh=()=>{refresh().then(()=>{LD.toast(cache.err?'Garmin: '+cache.err:'Garmin data loaded');LD.render();});};
+LD.ACT.garminRefresh=()=>{refresh().then(r=>{LD.toast(resultText(r));LD.render();});};
 
 /* ---------- scale (Zepp Life) ----------
    The iPhone Shortcut posts the latest Apple Health weight to the database function add_weight
@@ -215,12 +238,14 @@ Object.assign(LD.ACT,{
 });
 
 /* newest daily extra (curves / records) that the import stored in a row; null when there is none */
-function latestWith(key){
-  const ds=Object.keys(cache.rows).sort();
-  for(let i=ds.length-1;i>=0;i--){const v=(cache.rows[ds[i]]||{})[key];if(v&&typeof v==='object'&&Object.keys(v).length)return v;}
+function newestWith(R,key){
+  const ds=Object.keys(R||{}).sort();
+  for(let i=ds.length-1;i>=0;i--){const v=(R[ds[i]]||{})[key];if(v&&typeof v==='object'&&Object.keys(v).length)return v;}
   return null;
 }
+/* the rows first; if no row has them any more, the last ones seen (they never disappear) */
+const latestWith=key=>newestWith(cache.rows,key)||((cache.extras||{})[key])||null;
 
-window.LDGarmin={curves:()=>latestWith('curves'),records:()=>latestWith('records'),merge:merge,refresh:refresh,hasData:()=>!!latestDate(),latest:latestDate,rows:dedRows,rawRows:()=>cache.rows,useRows:r=>{cache=Object.assign({},cache,{rows:r||{},scale:{}});}/* tests */,todayHtml:todayHtml,setupHtml:setupHtml,scaleHtml:scaleHtml};
+window.LDGarmin={curves:()=>latestWith('curves'),records:()=>latestWith('records'),merge:merge,refresh:refresh,resultText:resultText,status:status,hasData:()=>!!latestDate(),latest:latestDate,rows:dedRows,rawRows:()=>cache.rows,useRows:r=>{cache=Object.assign({},cache,{rows:r||{},scale:{}});}/* tests */,todayHtml:todayHtml,setupHtml:setupHtml,scaleHtml:scaleHtml};
 LD.render();
 })();
