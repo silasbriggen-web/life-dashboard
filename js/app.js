@@ -1329,7 +1329,9 @@ const ACT={
  reset:()=>{
    if(!arm('reset'))return;
    if(!spareNow('Your data before “Reset all data”')){toast('Storage is full, so no spare copy could be kept. Nothing was erased. Export a backup first.');return;}
-   replaceAll(defaults(),'All data erased · a spare copy is in Settings → Backup');
+   /* the built-in plan as a chosen plan: with «auto» the first logged session would turn it into the migrated old plan (50 agents #30) */
+   const o=defaults();o.plan=LP.defaultPlan();delete o.plan.auto;
+   replaceAll(o,'All data erased · a spare copy is in Settings → Backup');
  },
  impApply:()=>{
    const o=ui.impPrev;if(!o)return;
@@ -1498,7 +1500,7 @@ window.LD={
   get state(){return state;},
   setState(o){state=o;migrate();saveLocal();applyTheme();ui.armed=null;safeRender();},
   save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,catchUp:catchUp,byHand:byHand,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
-  render:render,safeRender:safeRender,toast:toast,arm:arm,
+  render:render,safeRender:safeRender,toast:toast,arm:arm,safeRender:safeRender,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,

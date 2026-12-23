@@ -544,7 +544,8 @@ if(configured&&window.supabase&&window.supabase.createClient){
     if(was!==user.id){
       if(ev==='SIGNED_IN'&&!was)LD.toast('Signed in');
       // Run outside the auth callback (Supabase recommends not awaiting inside it).
-      setTimeout(()=>{syncOnce().then(()=>{if(window.LDGarmin)window.LDGarmin.refresh();LD.render();});},0);
+      /* a field being typed in is not drawn over (50 agents #44) */
+      setTimeout(()=>{syncOnce().then(()=>{if(window.LDGarmin)window.LDGarmin.refresh();(LD.safeRender||LD.render)();});},0);
     }
   });
   document.addEventListener('visibilitychange',()=>{

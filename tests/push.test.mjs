@@ -186,6 +186,10 @@ test('js/push.js: planDays() marks today as sick after the check-in, 14 days ahe
   eq(d[0].sick, true); ok(!('sick' in d[1]));
   LD.planFor = () => null;
   eq(JSON.parse(JSON.stringify(ctx.LDPush.planDays())), [{ d: T, t: '', desc: '', k: 'r', sick: true }]);
+  /* 50 agents #42: a refused time is not saved and the page is drawn again (the field showed it as if saved) */
+  let r = 0; LD.render = () => { r++; }; LD.save = () => {};
+  LD.CHG.pushPref({ dataset: { k: 'morning.from' }, type: 'time', value: 'xx' });
+  ok(r === 1 && !(LD.state.settings.push && LD.state.settings.push.morning && LD.state.settings.push.morning.from === 'xx'), 'bad time: drawn again, not stored');
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

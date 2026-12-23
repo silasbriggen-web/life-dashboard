@@ -395,6 +395,7 @@ try{
   // Reset all data: the fresh state has a plan at once (no reload needed), Training renders, Undo brings the data back
   {const n=LD.state.sessions.length;LD.ui.tab='more';LD.render();go('reset');go('reset');
    ok(LD.state.plan&&Array.isArray(LD.state.plan.week)&&LD.state.sessions.length===0,'reset: empty data with a plan');
+   ok(!LD.state.plan.auto,'reset: the built-in plan is a chosen plan, the first logged session does not replace it (50 agents #30)');
    LD.ui.tab='train';LD.render();ok(view().length>500&&!/undefined|NaN/.test(strip(view())),'Training renders after reset');
    go('undoReplace');ok(LD.state.sessions.length===n,'undo after reset');}
 }catch(e){ok(false,'exception '+e.stack);}

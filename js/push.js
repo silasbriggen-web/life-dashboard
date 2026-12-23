@@ -39,9 +39,10 @@ function setPref(k,v){
   if(!g||!(a[1] in g))return;
   if(a[1]==='on')g.on=!!v;
   else{
-    if(!HM.test(v)){LD.toast('Use a time like 07:30');return;}
+    /* not saved: draw again, so the field shows the stored time and not the refused one (50 agents #42) */
+    if(!HM.test(v)){LD.toast('Not saved: use a time like 07:30');LD.render();return;}
     g[a[1]]=v;
-    if(a[0]==='morning'&&p.morning.from>=p.morning.to){LD.toast('The latest time must be after the earliest');return;}
+    if(a[0]==='morning'&&p.morning.from>=p.morning.to){LD.toast('Not saved: the latest time must be after the earliest');LD.render();return;}
   }
   LD.state.settings.push={morning:p.morning,evening:p.evening,week:p.week};
   LD.save();LD.render();
