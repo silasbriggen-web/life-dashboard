@@ -150,7 +150,7 @@ try{
   ok(/data-chg="planSel"[^>]*><option value="" selected>Plan: auto<\/option><optgroup/.test(view()),'Training session list is grouped like Swap');
   ok(!/>PREP</.test(view())&&!/Prep day/.test(view()),'no old helper sessions in the Training list');
   go('setOk',{ex:'pu',i:'0'});
-  ok(/rest show/.test(el('#rest').className),'rest bar shows after a set');
+  ok(/rtimer show/.test(el('#rest').className),'rest bar shows after a set');
   ok(/Next: /.test(el('#rest').innerHTML),'rest bar says what comes next');
   ok(LD.activeWorkout()&&LD.activeWorkout().type==='B','workout is running');
   go('nav',{id:'today'});LD.render();
@@ -162,7 +162,7 @@ try{
   LD.render();go('finish');
   ok(LD.activeWorkout()&&/1 of \d+ sets logged · tap again to finish/.test(strip(view())),'finish with few sets asks once');
   go('finish');
-  ok(el('#rest').className==='rest','finish stops the rest timer');
+  ok(el('#rest').className==='rtimer','finish stops the rest timer');
   ok(!LD.activeWorkout(),'finished workout is not running any more');
   // M10: Finish tapped again later keeps the duration; the end is the last ✓, not the tap
   {const z=st.sessions.find(q=>q.date===t&&q.type==='B'),now=Date.now();

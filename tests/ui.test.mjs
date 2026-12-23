@@ -1,0 +1,94 @@
+/* Operation of the pages (Dec 2026 UI audit): keys and swipes, sheets, gym log, charts, wake lock.
+   Run: node tests/ui.test.mjs. Loads the real app scripts with a tiny fake DOM; document listeners are kept,
+   so key and touch events can be sent like in a browser. Synthetic data only. */
+import fs from 'fs';
+import vm from 'vm';
+import path from 'path';
+import { fileURLToPath } from 'url';
+const dir = path.dirname(fileURLToPath(import.meta.url));
+
+/* a fixed clock: Tuesday 22 Dec 2026, 10:00 local time (keeps ticking, so ids from Date.now() stay unique) */
+{ const RD = Date, t0 = new RD(2026, 11, 22, 10, 0).getTime(), r0 = RD.now(), now = () => t0 + (RD.now() - r0);
+  globalThis.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(now()); } static now() { return now(); } }; }
+const els = {};
+const mk = () => ({ innerHTML: '', textContent: '', value: '', className: '', style: {}, dataset: {}, children: [],
+  classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+  addEventListener() {}, removeEventListener() {}, setAttribute() {}, getAttribute() { return null; }, removeAttribute() {}, hasAttribute() { return false; },
+  appendChild() {}, remove() {}, insertAdjacentHTML() {}, querySelector: () => null, querySelectorAll: () => [], closest: () => null,
+  focus() {}, blur() {}, click() {}, scrollTo() {}, scrollIntoView() {}, getBoundingClientRect: () => ({ top: 0, left: 0, width: 0, height: 0 }) });
+const el = s => els[s] || (els[s] = mk());
+const store = {};
+const H = {};
+const g = globalThis;
+g.window = g;
+g.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+g.document = { querySelector: s => (s[0] === '#' ? el(s) : null), querySelectorAll: () => [], getElementById: id => el('#' + id),
+  addEventListener(t, f) { (H[t] = H[t] || []).push(f); }, removeEventListener() {}, createElement: () => mk(), body: mk(), head: mk(), documentElement: mk(),
+  visibilityState: 'visible', activeElement: null, title: '' };
+const wl = { req: 0, rel: 0, live: 0 };
+Object.defineProperty(g, 'navigator', { value: { onLine: false, userAgent: 'node', clipboard: null,
+  wakeLock: { request: () => { wl.req++; wl.live++; const s = { released: false, release() { if (!s.released) { s.released = true; wl.rel++; wl.live--; } return Promise.resolve(); }, addEventListener() {} }; return Promise.resolve(s); } } },
+  configurable: true });
+g.location = { hostname: 'x', protocol: 'file:', search: '', hash: '', href: 'file:///x' };
+g.innerWidth = 390; g.scrollY = 0; g.scrollTo = () => {}; g.addEventListener = () => {};
+g.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
+g.fetch = () => Promise.reject(new Error('offline'));
+g.setInterval = () => 0; g.requestAnimationFrame = f => setTimeout(f, 0);
+for (const f of ['config', 'plan', 'ampel', 'watch', 'review', 'lift', 'app', 'sync', 'garmin', 'brief', 'os']) {
+  vm.runInThisContext(fs.readFileSync(path.join(dir, '..', 'js', f + '.js'), 'utf8'), { filename: f + '.js' });
+}
+
+let pass = 0, fail = 0;
+const queue = [];
+const test = (name, fn) => queue.push([name, fn]);
+const ok = (v, m) => { if (!v) throw new Error(m || 'expected true'); };
+const LD = g.LD, T = LD.T();
+const view = () => el('#view').innerHTML;
+const send = (type, ev) => (H[type] || []).forEach(f => f(Object.assign({ preventDefault() {}, target: null }, ev)));
+const key = k => send('keydown', { key: k });
+const btn = ds => ({ dataset: ds, closest: () => null });
+
+test('arrow keys change the day in Training, but not behind an open sheet or a detail page', () => {
+  LD.ui.tab = 'train'; LD.ui.date = T; LD.ui.osSheet = null; LD.ui.osD = null; LD.render();
+  key('ArrowRight'); ok(LD.ui.date === LD.add(T, 1), 'no sheet: next day');
+  LD.ui.date = T;
+  LD.ACT.osSheet(btn({ t: 'after', d: T, k: 'main' }));
+  key('ArrowRight'); key('ArrowLeft');
+  ok(LD.ui.date === T, 'sheet open: the day stays'); ok(LD.ui.osSheet, 'sheet stays open');
+  key('Escape'); ok(!LD.ui.osSheet, 'Esc closes the sheet');
+  LD.ui.osD = { t: 'week', d: LD.monday(T) };
+  key('ArrowLeft'); ok(LD.ui.date === T, 'detail page: the day stays');
+  key('Escape'); ok(!LD.ui.osD, 'Esc goes back from a detail page');
+});
+test('arrow keys change the week in Plan, not behind a sheet', () => {
+  LD.ui.tab = 'cal'; LD.ui.osw = LD.monday(T); LD.render();
+  LD.ACT.osSheet(btn({ t: 'adjust', d: T }));
+  key('ArrowRight'); ok(LD.ui.osw === LD.monday(T), 'week stays behind the sheet');
+  LD.ui.osSheet = null; key('ArrowRight'); ok(LD.ui.osw === LD.add(LD.monday(T), 7), 'without a sheet: next week');
+  LD.ui.osw = null;
+});
+test('a sideways swipe in Training does nothing while a sheet is open', () => {
+  LD.ui.tab = 'train'; LD.ui.date = T; LD.ui.tmode = 'cardio'; LD.render(); /* no sets on the page: swiping is allowed */
+  LD.ACT.osSheet(btn({ t: 'adjust', d: T }));
+  send('touchstart', { touches: [{ clientX: 300, clientY: 100 }] });
+  send('touchend', { changedTouches: [{ clientX: 100, clientY: 105 }], target: { closest: () => null } });
+  ok(LD.ui.date === T, 'day unchanged behind the sheet');
+  LD.ui.osSheet = null;
+  send('touchstart', { touches: [{ clientX: 300, clientY: 100 }] });
+  send('touchend', { changedTouches: [{ clientX: 100, clientY: 105 }], target: { closest: () => null } });
+  ok(LD.ui.date === LD.add(T, 1), 'without a sheet the swipe pages');
+  LD.ui.date = T; LD.ui.tmode = 'day';
+});
+test('the rest timer has its own class; rest-day marks keep theirs', () => {
+  const css = fs.readFileSync(path.join(dir, '..', 'css', 'app.css'), 'utf8') + fs.readFileSync(path.join(dir, '..', 'css', 'os.css'), 'utf8');
+  ok(!/(^|[\s,}])\.rest[\s{.:,]/m.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), 'no bare .rest rule (it hid rest chips and dots)');
+  ok(/\.rtimer\{position:fixed/.test(css), 'timer rule');
+});
+
+(async () => {
+  for (const [name, fn] of queue) {
+    try { await fn(); pass++; console.log('ok   ' + name); } catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); }
+  }
+  console.log('\n' + pass + ' passed, ' + fail + ' failed');
+  process.exit(fail ? 1 : 0);
+})();

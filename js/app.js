@@ -205,7 +205,7 @@ function freshStart(){
 migrate();
 let qt=null;
 const queueSave=()=>{clearTimeout(qt);qt=setTimeout(save,250);};
-const ui={tab:'today',date:T(),modal:null,tmode:'day',armed:null,at:null,bopen:null,boxToday:T()};
+const ui={tab:'today',date:T(),tmode:'day',armed:null,at:null,bopen:null,boxToday:T()};
 
 function setPath(p,v){
   const ks=p.split('|');let o=state;
@@ -1006,19 +1006,19 @@ async function copyText(id){
    Lives outside #view so re-rendering the page does not stop it. */
 const rest={end:0,iv:null,ac:null,hide:null};
 function restSec(ex){const m=String(ex.rest||'').match(/(\d+)(?:\s*[–-]\s*(\d+))?\s*(min|s)/);if(!m)return 90;const a=+m[1],b=m[2]?+m[2]:a;return Math.round((a+b)/2*(m[3]==='min'?60:1));}
-function restEl(){let e=$('#rest');if(!e){e=document.createElement('div');e.id='rest';e.className='rest';e.setAttribute('role','timer');document.body.appendChild(e);}return e;}
+function restEl(){let e=$('#rest');if(!e){e=document.createElement('div');e.id='rest';e.className='rtimer';e.setAttribute('role','timer');document.body.appendChild(e);}return e;}
 function restStart(sec,next){
   rest.end=Date.now()+sec*1000;clearTimeout(rest.hide);rest.next=next||'';
   try{const AC=window.AudioContext||window.webkitAudioContext;if(AC){rest.ac=rest.ac||new AC();if(rest.ac.state==='suspended')rest.ac.resume();}}catch(x){}
   const e=restEl();
   e.innerHTML='<span class="rt"><span class="rl">Rest</span><b id="restT"></b>'+(next?'<small>'+esc(next)+'</small>':'')+'</span><button class="ib t" data-a="restAdd" data-d="-15" aria-label="15 seconds less">−15</button><button class="ib t" data-a="restAdd" data-d="30" aria-label="30 seconds more">+30</button><button class="ib" data-a="restStop" aria-label="Stop the timer">×</button>';
-  e.className='rest show';
+  e.className='rtimer show';
   clearInterval(rest.iv);rest.iv=setInterval(restTick,250);restTick();
 }
 /* a short note in the same bar (superset: go straight on), hides by itself */
 function restNote(txt){
   clearInterval(rest.iv);clearTimeout(rest.hide);rest.iv=null;rest.end=0;
-  const e=restEl();e.className='rest show note';
+  const e=restEl();e.className='rtimer show note';
   e.innerHTML='<span class="rt"><b>'+esc(txt)+'</b></span><button class="ib" data-a="restStop" aria-label="Close">×</button>';
   rest.hide=setTimeout(()=>ACT.restStop(),6000);
 }
@@ -1026,7 +1026,7 @@ function restTick(){
   const left=Math.ceil((rest.end-Date.now())/1000),el=$('#restT');
   if(left>0){if(el)el.textContent=fmtT(left);return;}
   clearInterval(rest.iv);rest.iv=null;
-  const e=restEl();e.className='rest show done';
+  const e=restEl();e.className='rtimer show done';
   e.innerHTML='<span class="rt"><b>Rest over</b>'+(rest.next?'<small>'+esc(rest.next)+'</small>':'')+'</span><button class="ib t" data-a="restStop">OK</button>';
   beep();try{if(navigator.vibrate)navigator.vibrate([200,100,200]);}catch(x){}
   rest.hide=setTimeout(()=>ACT.restStop(),8000);
@@ -1037,7 +1037,7 @@ function beep(){
 }
 const ACT={
  restAdd:t=>{if(!rest.iv)return;rest.end=Math.max(Date.now()+1000,rest.end+(+t.dataset.d)*1000);restTick();},
- restStop:()=>{clearInterval(rest.iv);clearTimeout(rest.hide);rest.iv=null;rest.end=0;restEl().className='rest';},
+ restStop:()=>{clearInterval(rest.iv);clearTimeout(rest.hide);rest.iv=null;rest.end=0;restEl().className='rtimer';},
  /* gym log: + / − on a value (2.5 kg, 1 rep), kept as a draft until ✓ */
  stp:t=>{
    const id=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f,tm=ui.stm,ex=EXALL[id];if(!ex||!tm)return;
@@ -1244,7 +1244,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='hidden')saveIfChanged();
-  else{const n=T();if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;if(!ui.osSheet)render();}else if((ui.tab==='today'||ui.tab==='prog')&&!ui.modal&&!ui.osSheet)safeRender();} /* an open sheet keeps what you entered */
+  else{const n=T();if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;if(!ui.osSheet)render();}else if((ui.tab==='today'||ui.tab==='prog')&&!ui.osSheet)safeRender();} /* an open sheet keeps what you entered */
 });
 /* Another window of the app (browser tab + installed app) saved: take its state over, so this window never writes
    an old state back. If this window has unsaved changes, saving now merges both (saveLocal). */
@@ -1265,13 +1265,13 @@ setInterval(()=>{
   if(document.visibilityState!=='visible')return;
   if(ui.tab==='train')updBudget();
   const n=T();
-  if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;if(!ui.modal)safeRender();return;}
+  if(n!==ui.boxToday){if(ui.date===ui.boxToday)ui.date=n;ui.boxToday=n;if(!ui.osSheet)safeRender();return;}
 },60000);
 window.addEventListener('pagehide',()=>saveIfChanged());
 document.addEventListener('keydown',e=>{
   // Desktop: arrow keys move between days (Today/Train) or weeks (Plan), like the swipe on the phone
-  if((e.key!=='ArrowLeft'&&e.key!=='ArrowRight')||e.altKey||e.ctrlKey||e.metaKey||ui.modal)return;
-  const tg=e.target;if(tg&&tg.closest&&tg.closest('input,textarea,select,[contenteditable]'))return;
+  if((e.key!=='ArrowLeft'&&e.key!=='ArrowRight')||e.altKey||e.ctrlKey||e.metaKey||navLocked())return;
+  const tg=e.target;if(tg&&tg.closest&&tg.closest('input,textarea,select,[contenteditable],.os-chart'))return; /* a chart uses the arrows for its points */
   const fw=e.key==='ArrowRight';
   if(ui.tab==='train'){e.preventDefault();ACT[fw?'dnext':'dprev']();}
   else if(ui.tab==='cal'&&window.LDOS){e.preventDefault();ACT[fw?'osWeekNext':'osWeekPrev']();}
@@ -1282,7 +1282,7 @@ let wasPhone=isPhone();
 window.addEventListener('resize',()=>{if(isPhone()!==wasPhone){wasPhone=isPhone();render();}});
 document.addEventListener('touchstart',e=>{const q=e.touches[0];tx=q.clientX;ty=q.clientY;},{passive:true});
 document.addEventListener('touchend',e=>{
-  if(tx==null||ui.tab!=='train'||ui.modal){tx=null;return;}
+  if(tx==null||ui.tab!=='train'||navLocked()){tx=null;return;}
   const q=e.changedTouches[0],dx=q.clientX-tx,dy=q.clientY-ty;tx=null;
   if(Math.abs(dx)<70||Math.abs(dy)>45)return;
   if(e.target&&e.target.closest&&e.target.closest('input,textarea,select,.seg'))return;
@@ -1291,6 +1291,9 @@ document.addEventListener('touchend',e=>{
 },{passive:true});
 /* In the gym log a sideways swipe never changes the day (sets would land on another day); ‹ › still do */
 function swipeOk(){const v=$('#view');return !(v&&/class="setb/.test(v.innerHTML||''));}
+/* arrows and swipes never change the day or week behind an open sheet or a detail page (its input would be lost or the page
+   behind would change unseen) */
+function navLocked(){return !!(ui.osSheet||ui.osD);}
 /* ================= bridge for sync.js and garmin.js ================= */
 /* something typed or open that a reload would lose (an update then waits for "Reload now"): a running workout,
    sets not ticked yet, an open sheet or preview, a save still waiting, or a field whose text differs from what was drawn */
@@ -1315,7 +1318,7 @@ window.LD={
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
-  unsaved:unsaved,
+  unsaved:unsaved,navLocked:navLocked,
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}

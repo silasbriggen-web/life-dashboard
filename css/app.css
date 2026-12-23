@@ -166,16 +166,16 @@ h1{font-size:32px;font-weight:750;letter-spacing:-.025em;line-height:1.1}
 /* ===== done items ===== */
 /* ===== plan: day view on the phone, week grid on large screens ===== */
 /* ===== rest timer (gym) ===== */
-.rest{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);z-index:25;display:flex;align-items:center;gap:8px;
+.rtimer{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);z-index:25;display:flex;align-items:center;gap:8px;
   background:var(--fg);color:var(--bg);border-radius:999px;padding:6px 6px 6px 18px;box-shadow:0 12px 30px rgba(0,0,0,.25);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s,transform .2s,visibility 0s .2s;white-space:nowrap}
-.rest.show{opacity:1;visibility:visible;pointer-events:auto;transform:translate(-50%,0);transition:opacity .2s,transform .2s}
-.rest .rl{font-size:13px;opacity:.7}
-.rest b{font-size:20px;font-variant-numeric:tabular-nums;min-width:52px}
-.rest .ib{background:rgba(127,127,127,.25);color:inherit;height:38px;min-width:38px}
-.rest.done{background:var(--ok);color:#fff;padding-left:20px}
-.rest.done b{min-width:0;font-size:16px}
+.rtimer.show{opacity:1;visibility:visible;pointer-events:auto;transform:translate(-50%,0);transition:opacity .2s,transform .2s}
+.rtimer .rl{font-size:13px;opacity:.7}
+.rtimer b{font-size:20px;font-variant-numeric:tabular-nums;min-width:52px}
+.rtimer .ib{background:rgba(127,127,127,.25);color:inherit;height:38px;min-width:38px}
+.rtimer.done{background:var(--ok);color:#fff;padding-left:20px}
+.rtimer.done b{min-width:0;font-size:16px}
 @media (min-width:900px){
-  .rest{bottom:28px;left:calc(50% + 116px)}
+  .rtimer{bottom:28px;left:calc(50% + 116px)}
   #view>.now{column-span:all}
 }
 /* ===== Today: coming up ===== */

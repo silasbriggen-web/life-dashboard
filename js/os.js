@@ -1451,7 +1451,9 @@ document.addEventListener('keydown',e=>{
   const el=e.target;
   if((e.key==='Enter'||e.key===' ')&&el&&el.getAttribute&&el.getAttribute('role')==='button'&&el.dataset.a){e.preventDefault();el.click();}
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&LD.ui.osSheet)closeSheet();});
+/* Esc closes a sheet, else goes back from a detail page */
+function onEsc(){if(LD.ui.osSheet){closeSheet();return true;}if(LD.ui.osD){LD.ACT.osBack();return true;}return false;}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&onEsc())e.preventDefault();});
 /* Training's session list (Audit 1 M12): a choice goes through the usual preview (swap, rest of the week, Undo);
    «Plan: auto» brings the day back to its plan, also a skipped or moved session */
 function planPick(d,id){
