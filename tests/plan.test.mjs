@@ -596,6 +596,14 @@ test('M2/M3 two hard days in a row are reported for a morning change, also for Â
   const r2 = P.rebalanceWeek(week(['A', 'REST', 'B', 'ZW_SS', 'REST', 'RIDE', 'REST']), { type: 'swap', d: D(4), id: 'RUN_I' });
   ok(r2.warnBase.some(x => x.rule === 'hardHard'), 'Thu ZW_SS then Fri RUN_I: ' + JSON.stringify(r2.warnBase));
 });
+test('50 agents #06: taking the last rest day of the week is a heads-up', () => {
+  const w = week(['A', 'RUN_E', 'B', 'ZW_SS', 'C', 'RUN_E', 'REST']);
+  const r = P.rebalanceWeek(w, { type: 'swap', d: D(6), id: 'RUN_E' });
+  ok(r.ok, r.err);
+  ok(r.warnBase.some(x => x.rule === 'noRest' && x.d === D(6)), JSON.stringify(r.warnBase));
+  const r2 = P.rebalanceWeek(week(['A', 'REST', 'B', 'REST', 'C', 'RUN_E', 'REST']), { type: 'swap', d: D(6), id: 'RUN_E' });
+  ok(!r2.warnBase.some(x => x.rule === 'noRest'), 'rest days left: no heads-up');
+});
 test('M15 a long session on a work-day morning is a heads-up, never on the weekend', () => {
   const S2 = P.sessionsOf({ sessions: { LONG: { t: 'Long ride', k: 'c', min: 120, tags: ['easy', 'endurance'] } } });
   const w = { days: days(['A', 'REST', 'B', 'REST', 'C', 'REST', 'REST']), sessions: S2, today: MON };

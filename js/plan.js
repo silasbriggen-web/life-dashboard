@@ -598,7 +598,9 @@ function rebalanceWeek(week,change,rules){
      «Only this change» (warnBase, M3); plus a long session on a work-day morning (over 50 min, Mon–Fri, M15) */
   const longMorning=a=>{const o=[];for(let k=0;k<n;k++){const id=a[k];if(a[k]===ids[k]||isRest(id)||dow(days[k].d)>4)continue;
     const m=+(S[id]&&S[id].min)||0;if(m>50&&!S[id].opt)o.push({d:days[k].d,rule:'longMorning',why:'long session ('+m+' min) on a work-day morning'});}return o;};
-  const warnOf=a=>breaks(a).filter(b=>b.c>=COST.hardHard).map(b=>({d:days[b.k].d,rule:b.rule,why:b.why})).concat(longMorning(a));
+  /* the last rest day of the week taken (50 agents #06): named on the day that lost it */
+  const restLost=a=>{if(a.filter(x=>isRest(x)||opt(x)).length>=need)return [];let k=a.findIndex((x,i)=>isRest(ids[i])&&!isRest(x));if(k<0)k=0;return n?[{d:days[k].d,rule:'noRest',why:'no rest day left this week'}]:[];};
+  const warnOf=a=>breaks(a).filter(b=>b.c>=COST.hardHard).map(b=>({d:days[b.k].d,rule:b.rule,why:b.why})).concat(longMorning(a),restLost(a));
   return {ok:true,base:base,result:res,direct:direct,changes:changes,dropped:dropped,warn:warnOf(res),warnBase:warnOf(base)};
 }
 
