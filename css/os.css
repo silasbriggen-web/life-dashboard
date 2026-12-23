@@ -693,3 +693,7 @@ body.rt-on .toast{bottom:calc(160px + env(safe-area-inset-bottom,0px))}
 @media (prefers-reduced-motion:reduce){
   :root[data-theme="os"] *,:root[data-theme="os"] *::before,:root[data-theme="os"] *::after{transition:none!important;animation-duration:.001ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}
 }
+/* workouts to watch and Zwift: one quiet line per session (js/wko.js) */
+.os-wko{font-size:13px;color:var(--muted);margin:6px 0 0}
+.os-wko.ok{color:var(--ok-text)}
+.os-wko.no,.os-wko.err{color:var(--warn)}

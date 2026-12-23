@@ -31,7 +31,7 @@ store['silas.life.v1']=JSON.stringify(old);
 const root=path.join(__dirname,'..','js');
 let pass=0,fail=0;
 const ok=(v,msg)=>{if(v){pass++;}else{fail++;console.log('FAIL '+msg);}};
-['config','workout','plan','ampel','watch','review','lift','app','sync','garmin','brief','os','push'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
+['config','workout','plan','ampel','watch','review','lift','app','sync','garmin','brief','os','push','wko'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
 const LD=window.LD,view=()=>el('#view').innerHTML,strip=h=>h.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
 const go=(a,ds)=>LD.ACT[a]({dataset:ds||{}});
 const sheet=()=>{const h=view(),i=h.indexOf('class="os-sheet"');return i<0?'':strip(h.slice(i));};
@@ -349,6 +349,19 @@ try{
   {const real=Date;global.Date=class extends real{constructor(...a){a.length?super(...a):super(real.now());}getHours(){return 8;}};
    ok(wq(),'morning without a weight this week: quick input');go('osWSkip');ok(!/os-wq/.test(view()),'quick input can be dismissed');
    st.settings.wDismiss=null;st.weights[t]=80;LD.render();ok(!/os-wq/.test(view()),'no quick input once this week has a weight');global.Date=real;}
+  // workouts to watch and Zwift (Spec 3): off by default, switch in Settings, preview of wk, one line per session
+  {LD.ui.tab='more';LD.render();ok(/Workouts to watch and Zwift/.test(strip(view()))&&!/data-chg="wko"[^>]*checked/.test(view()),'workouts: off by default');
+   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"wk","plan":{"sessions":{"ZW_T":{"t":"Zwift tempo","k":"c","wk":[{"min":10,"lo":50,"u":"ftp"},{"rep":3,"steps":[{"min":5,"lo":90,"u":"ftp"}]}]}}}}\n```';
+   go('clCheck');ok(/workout for watch\/Zwift: 2 steps · 25 min/.test(strip(view())),'import preview names the workout: '+(strip(view()).match(/New session: Zwift.{0,80}/)||[''])[0]);
+   go('clApply');ok(st.plan.sessions.ZW_T&&st.plan.sessions.ZW_T.wk.length===2,'wk stored in the plan');
+   const dd=st.days[t]?JSON.parse(JSON.stringify(st.days[t])):null;st.days[t]=Object.assign({},st.days[t],{plan:'ZW_T'});delete st.days[t].skip;delete st.days[t].mode;
+   LD.ui.tab='today';LD.render();ok(!/os-wko/.test(view()),'off: no line at the session');
+   LD.CHG.wko({dataset:{k:'ride'},checked:true});ok(st.settings.wko.ride===true&&st.settings.wko.run===false,'switch on rides only');
+   LD.ui.tab='today';LD.render();ok(/os-wko wait/.test(view())&&/Waiting/.test(strip(view())),'on: the session says Waiting');
+   ok(!/on your watch/i.test(strip(view())),'never claims «on your watch»');
+   st.plan.sessions.ZW_T.wk=[{min:10,lo:80,u:'lthr'}];LD.render();ok(/Not sent: step 1 has a heart-rate target/.test(strip(view())),'the reason at the session');
+   LD.ui.tab='more';LD.render();ok(/data-chg="wko" data-k="ride" checked/.test(view()),'Settings shows the switch on');
+   LD.CHG.wko({dataset:{k:'ride'},checked:false});delete st.plan.sessions.ZW_T;if(dd)st.days[t]=dd;else delete st.days[t];LD.render();}
   // Reset all data: the fresh state has a plan at once (no reload needed), Training renders, Undo brings the data back
   {const n=LD.state.sessions.length;LD.ui.tab='more';LD.render();go('reset');go('reset');
    ok(LD.state.plan&&Array.isArray(LD.state.plan.week)&&LD.state.sessions.length===0,'reset: empty data with a plan');

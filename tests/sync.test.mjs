@@ -443,6 +443,35 @@ await test('States without mt/imp: three-way merge works, a conflict falls back 
   eq(m.state.days, { a: 1, b: 2, c: 2 });
   ok(m.lost.r && !m.lost.l);
 });
+await test('Spec 3 merge: settings.wko per key, plan wk the newer plan entry, Send again per day', async () => {
+  const S = device('X', {}).S;
+  const SS = [{ min: 10, lo: 88, u: 'ftp' }], SS2 = [{ min: 20, lo: 90, u: 'ftp' }];
+  const base = { settings: { theme: 'auto', wko: { ride: false, run: false } }, plan: { sessions: { ZW_SS: { t: 'Z', k: 'c', wk: SS } } }, days: {}, tomb: {} };
+  const r = clone(base), l = clone(base);
+  r.settings.wko.ride = true; /* other device: rides on */
+  l.settings.wko.run = true;  /* this device: runs on */
+  r.days['2027-01-06'] = { wkAgain: 5 };
+  l.days['2027-01-07'] = { wkAgain: 6 };
+  r.plan.sessions.ZW_SS.wk = SS2; r.mt = { 'plan|sessions': '2026-12-22T10:00:00Z' };
+  l.plan.sessions.ZW_SS.wk = [{ min: 30, lo: 95, u: 'ftp' }]; l.mt = { 'plan|sessions': '2026-12-22T09:00:00Z' };
+  const m = S.merge(base, r, l, {}).state;
+  eq(m.settings.wko, { ride: true, run: true });
+  eq(m.plan.sessions.ZW_SS.wk, SS2, 'the newer plan entry wins');
+  eq(Object.keys(m.days).sort(), ['2027-01-06', '2027-01-07']);
+  /* one device changes the minutes, the other the target: the newer workout as a whole, not a mix */
+  const r2 = clone(base), l2 = clone(base);
+  r2.plan.sessions.ZW_SS.wk = [{ min: 12, lo: 88, u: 'ftp' }]; r2.mt = { 'plan|sessions': '2026-12-22T08:00:00Z' };
+  l2.plan.sessions.ZW_SS.wk = [{ min: 10, lo: 92, u: 'ftp' }]; l2.mt = { 'plan|sessions': '2026-12-22T09:00:00Z' };
+  const m2 = S.merge(base, r2, l2, {});
+  eq(m2.state.plan.sessions.ZW_SS.wk, [{ min: 10, lo: 92, u: 'ftp' }]);
+  ok(m2.lost.r, 'the other version is kept as a spare copy');
+  /* only one side changed wk: taken over */
+  const r3 = clone(base); r3.plan.sessions.ZW_SS.wk = SS2;
+  eq(S.merge(base, r3, clone(base), {}).state.plan.sessions.ZW_SS.wk, SS2);
+  /* a device without the field (older version) never removes it */
+  const old = clone(base); delete old.settings.wko;
+  eq(S.merge(old, clone(base), old, {}).state.settings.wko, base.settings.wko);
+});
 await test('Edit times: a save stamps only the entries that changed', async () => {
   const [A] = await pair();
   A.edit(s => { s.days['2026-12-20'].note = 'x'; });

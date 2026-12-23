@@ -183,6 +183,19 @@ Weg der Daten: Knopf in der App (nötig wegen iOS) → Abo in `push_subs` → di
 
 Gut zu wissen: Der Plan für «Tomorrow» reicht fünf Tage voraus und wird bei jedem Öffnen erneuert; ohne Öffnen der App gibt es nach fünf Tagen nur noch die Ampel ohne Einheit. Unter Windows kommen Nachrichten nur, solange der Browser im Hintergrund laufen darf. Logs: Supabase → Edge Functions → push-reminders → Logs; Takt: Integrations → Cron.
 
+## 9. Workouts auf Uhr und Zwift (über intervals.icu), standardmässig AUS
+
+Intervalle aus dem Plan landen als geplante Workouts in intervals.icu, das sie an Garmin und Zwift weitergibt. Zwei Schalter, beide aus:
+
+1. **App:** Settings → *Workouts to watch and Zwift* → «Rides» und/oder «Runs» (`settings.wko`, synchronisiert).
+2. **Server:** Repository-Variable `PUSH_WORKOUTS` = `1` (GitHub → Settings → Secrets and variables → Actions → **Variables**). Ohne sie macht `garmin/push_workouts.py` nur einen Trockenlauf und schreibt nur Anzahlen ins Log.
+
+Gesendet wird nur, was Claude im Plan-Block als `wk` liefert (Schritte mit Dauer und Ziel in % FTP, Watt, % LTHR oder % Schwellentempo). Ohne `wk` oder mit fehlendem Ziel sendet die App nichts und nennt den Grund an der Einheit; ein Ziel wird nie aus dem Beschreibungstext geraten. Rad geht als `VirtualRide` (keine Pulsziele, Zwift kann sie nicht), Lauf als `Run`, Kraft gar nicht. Easy, Short, On the road und Auslassen löschen das Workout, Verschieben legt es am neuen Tag an. Das Skript ändert nur Termine, die es selbst angelegt hat, nie vergangene Tage, heute nur vor der Startzeit.
+
+Weg der Daten: App → Tabelle `planned_workouts.days` (nächste 7 Tage) → Garmin-Workflow alle 30 Minuten nach dem Import → `push_workouts.py` → intervals.icu → Garmin Connect / Zwift. Ergebnis pro Workout in `planned_workouts.sent`; die App zeigt «Sent to intervals.icu», «Waiting» oder «Not sent: …», nie «on your watch».
+
+**Einrichten:** `supabase/workouts.sql` einmal im SQL Editor ausführen. In intervals.icu: Settings → Garmin → «Upload planned workouts» ankreuzen (ohne «Not»-Filter); Zwift verbinden; FTP in intervals.icu und Zwift gleich; für Läufe das Schwellentempo in den Lauf-Einstellungen setzen (sonst «No target» auf der Uhr).
+
 ## Updates einspielen
 
 1. Dateien ändern.

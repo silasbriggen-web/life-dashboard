@@ -134,6 +134,14 @@ function listKey(l,r,b){
   const all=[l,r,Array.isArray(b)?b:[]];
   return ['date','from'].find(f=>all.every(a=>{const s=new Set();return a.every(x=>{if(!isObj(x)||x[f]==null||s.has(String(x[f])))return false;s.add(String(x[f]));return true;});}))||null;
 }
+/* a value merged as one piece: the side that changed it, or the newer edit when both did */
+function whole(b,r,l,ek,ctx){
+  if(same(l,r))return l;
+  if(same(b,l))return r;
+  if(same(b,r))return l;
+  const w=ctx.win(ek);ctx.lost[w==='l'?'r':'l']=true;
+  return w==='l'?l:r;
+}
 /* b = base, r = cloud, l = this device. ctx: {tomb, win(entryKey) → 'l'|'r', lost:{l,r}} */
 function merge3(b,r,l,d,ek,ctx){
   if(same(l,r))return l;
@@ -146,6 +154,9 @@ function merge3(b,r,l,d,ek,ctx){
       if(d===0&&k==='tomb'){o.tomb=Object.assign({},isObj(r.tomb)?r.tomb:{},isObj(l.tomb)?l.tomb:{});return;}
       if(d===0&&k==='mt'){const m=Object.assign({},isObj(r.mt)?r.mt:{});Object.keys(isObj(l.mt)?l.mt:{}).forEach(x=>{if(!m[x]||ms(l.mt[x])>ms(m[x]))m[x]=l.mt[x];});o.mt=m;return;}
       if(d===0&&k==='planUndo'){if(l.planUndo!==undefined)o.planUndo=l.planUndo;return;} // the undo snapshot belongs to the device that made the change
+      // a session's workout steps (wk, Spec 3) are one whole: changed on both devices, the newer plan entry wins as a
+      // whole, never a mix of steps from both
+      if(d===3&&k==='wk'&&ek==='plan|sessions'){const v=whole(bb[k],r[k],l[k],ek,ctx);if(v!==undefined)o[k]=v;return;}
       const v=merge3(bb[k],r[k],l[k],d+1,d===0?k:d===1?ek+'|'+k:ek,ctx);
       if(v!==undefined)o[k]=v;
     });

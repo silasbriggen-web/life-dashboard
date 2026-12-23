@@ -633,6 +633,7 @@ function setupHtml(){
   let h='';
   if(window.LDSync)h+=window.LDSync.html();
   if(window.LDPush)h+=window.LDPush.html();
+  if(window.LDWko)h+=window.LDWko.html();
   if(window.LDGarmin)h+=window.LDGarmin.setupHtml()+window.LDGarmin.scaleHtml();
   h+='<section class="card"><div class="lab">Body weight goal</div><p class="muted sm">Target change per month in kg (for example 0.8 to 1.2; negative to lose). It draws a band in the weight chart. Leave both empty for no band.</p><p class="muted sm" id="wr-hint" role="status"></p><div class="fgrid"><label>From<input class="in" inputmode="decimal" data-bind="settings|wrMin" data-t="n" value="'+(state.settings.wrMin!=null?state.settings.wrMin:'')+'" placeholder="kg / month"></label><label>To<input class="in" inputmode="decimal" data-bind="settings|wrMax" data-t="n" value="'+(state.settings.wrMax!=null?state.settings.wrMax:'')+'" placeholder="kg / month"></label></div></section>';
   h+='<section class="card"><div class="lab">Backup</div><p class="muted sm">Your data is saved on this device and works without signal'+(window.LDSync&&window.LDSync.active()?', and is synced to your account.':'. Turn on sync above to share it between iPhone and PC.')+' A backup file is still a good idea once a month.</p><div class="btns"><button class="btn" data-a="export">Export backup</button><button class="btn ghost" data-a="showBackup">Show backup text</button></div>';
@@ -740,6 +741,7 @@ Regeln für den Block:
 - "## How it felt" im Export: Morgen-Check-in (1–10, krank/Schmerz), Rückmeldung nach dem Training (1–10, Schmerz, Notiz) und Tagesnotizen der letzten 14 Tage. Kraft-Sätze stehen als kg×Wdh (RIR n), Übungsnotizen in [note: …]. Nutze das für die Planung.
 - "days": einzelne Tage auf eine Einheit setzen. Tage mit "Changed this week in the app" hat Silas selbst umgeplant: nur ändern, wenn er es will.
 - "steps": optional pro Ausdauer-Einheit, die Abschnitte in Reihenfolge (je max. 120 Zeichen). "% FTP" rechnet die App selbst in Watt um. Ohne "steps" teilt die App "d" an den Kommas auf.
+- "wk": optional pro Ausdauer-Einheit in "plan.sessions" (Rad oder Lauf): das Workout für Uhr und Zwift als Schritte, z. B. [{"n": "Warm-up", "min": 15, "lo": 50, "hi": 65, "u": "ftp"}, {"rep": 3, "steps": [{"n": "Work", "min": 10, "lo": 88, "hi": 93, "u": "ftp"}, {"n": "Easy", "min": 5, "lo": 50, "u": "ftp"}]}] (nur Formatbeispiel). "min" Minuten, "lo"/"hi" Zielbereich ("hi" optional), "u" Einheit: "ftp" (% FTP), "w" (Watt), "lthr" (% Schwellenpuls), "pace" (% Schwellentempo); "cad" Trittfrequenz optional. Jeder Schritt braucht Dauer und Ziel; "rep" 2–30, keine Wiederholung in einer Wiederholung. Rad nur "ftp" oder "w" (Zwift kann keine Pulsziele), Lauf nur "pace" oder "lthr". Nur schicken, wenn die Ziele feststehen: Ohne "wk" sendet die App nichts, sie rät nie ein Ziel aus "d". "wk" ersetzt "d" und "steps" nicht. Gesendet wird nur, wenn Silas es in Settings eingeschaltet hat.
 - "goals": {"weightRate": [min, max]} = Zielrate des Körpergewichts in kg pro Monat (zeichnet ein Band im Gewichtsdiagramm; [] = kein Band).
 - "focus": Wochenfokus pro Woche, Schlüssel = Montag der Woche.
 - "goal": Saisonziel für die Startseite ("b" = Test-ID, deren letzter Wert angezeigt wird, z. B. k5, ftp).
@@ -901,8 +903,11 @@ function clDiff(x){
     /* evening sessions (pm / pmB): only the days that have one */
     const ev=a=>Array.isArray(a)?a.map((k,i)=>k?DAY[i]+' '+nm(k):null).filter(Boolean).join(' · '):'';
     Object.keys(P.sessions||{}).forEach(k=>{const n=P.sessions[k],o=(cur.sessions||{})[k];
-      if(o&&o.t===n.t&&(o.d||'')===(n.d||''))return; /* same as before: no line */
-      L.push((o?'Changed session: ':'New session: ')+LP.shortTitle(n.t)+(o&&LP.shortTitle(o.t)!==LP.shortTitle(n.t)?' (was '+LP.shortTitle(o.t)+')':'')+(o&&o.d!==n.d&&n.d?' – '+n.d:''));});
+      /* wk: the workout for watch and Zwift (js/workout.js); a change of it alone is a change too */
+      const wkCh=JSON.stringify((o&&o.wk)||null)!==JSON.stringify(n.wk||null),W=window.LDWorkout;
+      const wkT=wkCh?(n.wk&&W?' · workout for watch/Zwift: '+W.summary(n.wk):o&&o.wk?' · workout for watch/Zwift removed':''):'';
+      if(o&&o.t===n.t&&(o.d||'')===(n.d||'')&&!wkCh)return; /* same as before: no line */
+      L.push((o?'Changed session: ':'New session: ')+LP.shortTitle(n.t)+(o&&LP.shortTitle(o.t)!==LP.shortTitle(n.t)?' (was '+LP.shortTitle(o.t)+')':'')+(o&&o.d!==n.d&&n.d?' – '+n.d:'')+wkT);});
     if(P.week){const old=LP.weekFor({week:cur.week},'2000-01-03'),d=[];P.week.forEach((k,i)=>{if(k!==old[i])d.push(DAY[i]+' '+nm(old[i])+' → '+nm(k));});L.push('Base week: '+(d.length?d.join(', '):'no change'));}
     (P.phases||[]).forEach(p=>{const was=(cur.phases||[]).some(q=>q.from===p.from);L.push((was?'Phase changed ':'New phase ')+(p.name?'«'+p.name+'» ':'')+fmtS(p.from)+(p.to?' – '+fmtS(p.to):' on')+(p.weekB?' · week A: ':': ')+wk(p.week)+(ev(p.pm)?' · evenings'+(p.pmB?' A':'')+': '+ev(p.pm):'')+(p.weekB?' · week B: '+wk(p.weekB):'')+(ev(p.pmB)?' · evenings B: '+ev(p.pmB):''));});
     Object.keys(P.tests||{}).sort().forEach(d=>L.push(P.tests[d]?'Test day '+fmtD(d)+': '+P.tests[d].t:'Test day '+fmtD(d)+' removed'));
