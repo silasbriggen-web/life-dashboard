@@ -328,6 +328,7 @@ function today(){
   const sls=slots(t),w=B?B.weatherInfo(t,sls.map(sl=>({p:sl.p,at:sl.at,done:isDone(t,sl)}))):null; /* run hint at the run's own time */
   let tp=sls.length?sls.map((sl,i)=>slotHtml(t,sl,i===0)).join(''):'<p class="os-desc">Skipped. Nothing to catch up.</p>';
   if(w&&!w.fail)tp+='<div class="os-wx"><span><b>'+w.mx+'°</b> / '+w.mn+'° · '+esc(w.label)+' · rain '+(w.rain!=null?w.rain+' %':'–')+'</span>'+(w.run?'<span class="os-muted">'+esc(w.run)+'</span>':'')+'</div>';
+  else if(w&&w.fail)tp+='<div class="os-wx"><span class="os-muted">Weather unavailable right now.</span></div>'; /* said, not left out (50 agents #24) */
   const dn=p.k==='c'?doneToday(t):null,open=sls.some(sl=>sl.p.k!=='r'&&!isDone(t,sl));
   tp+='<div class="os-cta">'+(dn?'<span class="os-done">'+esc(dn)+'</span><button class="os-link" '+goD('act',acts(t)[0].id,t)+'>All stats →</button>':'')
     +'<button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+t+'">Adjust day</button>'
@@ -990,8 +991,10 @@ function cardioDay(s,sl){
   const list=sl?acts(s).filter(a=>tk&&String(a.id)===tk.id):acts(s);
   if(list.length)return list.map(a=>actHtml(a,p,s)).join('');
   const g=window.LDGarmin,last=g&&g.latest?g.latest():null,imp=g&&g.status?agoText(g.status().imp):'';
-  const st=stepsHtml(p),fu=fuelFor(p);
-  let h=(st||(fu&&fu.g)?'<section class="os-panel os-pad os-plan-c">'+(st?'<div class="os-subh">The session</div>'+st:'')+(fu&&fu.g?'<div class="os-subh">Fueling · about '+fu.min+' min</div>'+fuelHtml(p):'')+'</section>':'')
+  /* Easy / Short / On the road: the planned steps and fueling no longer fit, the mode says what to do (50 agents #04) */
+  const md=slotMode(s,sl||{key:'main'});
+  const st=md?'':stepsHtml(p),fu=md?null:fuelFor(p);
+  let h=(md?'<section class="os-panel os-pad os-plan-c"><div class="os-subh">'+esc(MODE[md]||md)+'</div><p class="os-desc">'+esc(modeText(p,md))+'</p></section>':'')+(st||(fu&&fu.g)?'<section class="os-panel os-pad os-plan-c">'+(st?'<div class="os-subh">The session</div>'+st:'')+(fu&&fu.g?'<div class="os-subh">Fueling · about '+fu.min+' min</div>'+fuelHtml(p):'')+'</section>':'')
     +'<section class="os-panel os-wait"><div class="os-big sm">'+(s>t?'Planned.':'Waiting for Garmin.')+'</div><p class="os-desc">'
     +(s>t?'After the session, time, heart rate, power and zones show up here by themselves.':'Garmin → intervals.icu → here, automatically several times a day; the import can run hours late. Nothing to type in.'+(imp?' Last import '+esc(imp)+'.':'')+(last?' Newest watch day: '+esc(LD.fmtS(last))+'.':''))+'</p>'
     +'<div class="os-cta"><button class="btn ghost" data-a="osRefresh">Check now</button><button class="os-link" data-a="tmode" data-m="cardio">Log by hand instead</button></div></section>';
@@ -1005,7 +1008,7 @@ function trend(key,lab,unit,pts,o){
   const vals=pts.filter(p=>p.v!=null);
   const last=vals.length?vals[vals.length-1].v:null,first=vals.length?vals[0].v:null;
   const fmt=o.fmt||(v=>Math.round(v*10)/10);
-  const dl=last!=null&&first!=null&&vals.length>1?last-first:null,good=dl==null||dl===0?'':((o.lowGood?dl<0:dl>0)?' up':' down');
+  const dl=last!=null&&first!=null&&vals.length>1?last-first:null,good=dl==null||dl===0||o.neutral?'':((o.lowGood?dl<0:dl>0)?' up':' down');
   let h='<button class="os-tr" '+(o.go||goD('m',key))+'><span class="os-tl"><b>'+lab+'</b><small>'+(o.sub||'')+'</small></span>'
     +'<span class="os-ts">'+(vals.length>1?lineSvg([{pts:pts}],{label:lab,w:90,h:36,axis:false,dates:false,connect:1,band:o.band}):'')+'</span>'
     +'<span class="os-tv"><b>'+(last!=null?fmt(last):'–')+'</b>'+(unit?'<small>'+unit+'</small>':'')+(dl!=null?'<em class="'+good+'">'+(dl>0?'+':dl<0?'−':'±')+fmt(Math.abs(dl))+'</em>':'')+'</span><span class="os-chev" aria-hidden="true">›</span></button>';
@@ -1151,7 +1154,7 @@ function prog(){
   let mo='';
   [['bb_high','Body battery','','peak of the day'],['steps','Steps','','per day'],['stress','Stress','','Garmin, lower is calmer'],['sleep_hr','Sleeping HR','bpm','average during sleep'],
    ['spo2','SpO₂','%','overnight'],['resp','Respiration','br/min','overnight'],['hrv_sdnn','HRV (SDNN)','ms','second HRV measure'],['atl','Fatigue','ATL','7-day load'],['ramp','Ramp rate','/wk','fitness change per week'],['body_fat','Body fat','%','from the scale'],['weight_kg','Weight (scale)','kg','from intervals.icu']].forEach(q=>{
-    const pts=series(q[0],28,t);if(pts.some(p=>p.v!=null))mo+=trend(q[0],q[1],q[2],pts,{sub:q[3],fmt:(METRIC[q[0]]||{}).f,lowGood:(METRIC[q[0]]||{}).low});});
+    const pts=series(q[0],28,t);if(pts.some(p=>p.v!=null))mo+=trend(q[0],q[1],q[2],pts,{sub:q[3],fmt:(METRIC[q[0]]||{}).f,lowGood:(METRIC[q[0]]||{}).low,neutral:(METRIC[q[0]]||{}).neutral});});
   if(mo)h+=sec('More from the watch','<div class="os-panel os-trends">'+mo+'</div>');
   // strength: estimated max per lift
   h+='<div id="pj-str" class="os-anchor"></div>'+sec('Strength',strengthList(),'','os-strength');
@@ -1200,7 +1203,7 @@ const METRIC={
   sleep_hr:{l:'Sleeping HR',u:'bpm',f:v=>Math.round(v),low:1},
   ctl:{l:'Fitness (CTL)',u:'',f:v=>Math.round(v),note:'Chronic training load: the 42-day average of your daily load. Goes up slowly when you train consistently.'},
   atl:{l:'Fatigue (ATL)',u:'',f:v=>Math.round(v),low:1,note:'Acute training load: the 7-day average. Fitness minus fatigue is your form.'},
-  ramp:{l:'Ramp rate',u:'/wk',f:v=>Math.round(v*10)/10,note:'How fast fitness changes per week. Above about 5–7 per week is a lot.'},
+  ramp:{l:'Ramp rate',u:'/wk',neutral:1,f:v=>Math.round(v*10)/10,note: /* neither up nor down is good by itself: no colour (50 agents #19) */'How fast fitness changes per week. Above about 5–7 per week is a lot.'},
   vo2:{l:'VO₂max',u:'',f:v=>Math.round(v)},
   weight_kg:{l:'Weight',u:'kg',f:v=>Math.round(v*10)/10},
   body_fat:{l:'Body fat',u:'%',f:v=>Math.round(v*10)/10,low:1},
@@ -1216,7 +1219,7 @@ function metricBody(key,pts,o){
   if(!s)return empty('No data in this range yet.');
   let h=P(lineSvg([{pts:pts}],{label:M.l,band:M.band||(M.nband&&normalRange()?normalRange()[M.nband]:null),h:200,w:640,connect:1,unit:M.u?' '+M.u:'',ft:v=>String(M.f(v))}));
   h+=sec('Numbers',P(statsGrid([stat('Latest',M.f(s.last),M.u),stat('Average',M.f(s.avg),M.u),stat('Lowest',M.f(s.min),M.u,LD.fmtS(s.minD)),stat('Highest',M.f(s.max),M.u,LD.fmtS(s.maxD)),
-    s.ch!=null?stat('Change',{h:'<span class="'+(((M.low?s.ch<0:s.ch>0))?'os-up':'os-down')+'">'+(s.ch>0?'+':'')+esc(M.f(s.ch))+'</span>'},M.u,'second half vs first half'):null,stat('Days with data',s.n,'')])));
+    s.ch!=null?stat('Change',{h:'<span class="'+(M.neutral?'':((M.low?s.ch<0:s.ch>0))?'os-up':'os-down')+'">'+(s.ch>0?'+':'')+esc(M.f(s.ch))+'</span>'},M.u,'second half vs first half'):null,stat('Days with data',s.n,'')])));
   if(!o||!o.noWeeks){const w=weeklyAvg(key,8,LD.T()).filter(x=>x.v!=null);
     if(w.length>1)h+=sec('Weekly average',P(tbl(['Week','Average','Days'],w.slice().reverse().map(x=>['W'+isoWeek(x.mo)+' · '+LD.fmtS(x.mo),M.f(x.v)+' '+M.u,x.n]))));}
   if(M.note)h+='<p class="os-note os-foot2">'+M.note+'</p>';

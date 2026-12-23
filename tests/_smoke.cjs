@@ -365,6 +365,13 @@ try{
     ok(!/Tonight/.test(nb)?/40 min/.test(nb)&&/Easy/.test(nb):true,'Now card: Easy with 40 min: '+nb.slice(0,160));}
    else ok(true,'no single main session today (Now test not run)');
    if(dd==='null')delete st.days[t];else st.days[t]=JSON.parse(dd);LD.ui.tab=tab;LD.render();}
+  // 50 agents #04: an Easy cardio day shows the Easy text instead of the planned steps; #24: a failed weather load is said
+  {let d=null;for(let i=1;i<14&&!d;i++){const q=LD.add(t,i);if(LD.planFor(q).k==='c')d=q;}
+   if(d){const keep=JSON.stringify(st.days[d]||null);st.days[d]=Object.assign({},st.days[d]||{},{mode:'easy'});
+    const h=strip(LDOS.cardioDay(d));ok(/Easy/.test(h)&&/30 min easy Zone 2/.test(h)&&!/The session/.test(h),'Easy cardio day: mode text, no steps');
+    if(keep==='null')delete st.days[d];else st.days[d]=JSON.parse(keep);}
+   const B=window.LDBrief,wi=B&&B.weatherInfo;if(B){B.weatherInfo=()=>({fail:1});const tab=LD.ui.tab;LD.ui.tab='today';LD.render();
+    ok(/Weather unavailable/.test(strip(view())),'failed weather load is said on Today');B.weatherInfo=wi;LD.ui.tab=tab;LD.render();}}
   // weight target band: import, chart, Today quick input
   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"rate","goals":{"weightRate":[1.2,0.8]}}\n```';
   go('clCheck');ok(/Weight target: 0\.8 to 1\.2 kg per month/.test(strip(view())),'import preview names the weight target');
