@@ -335,6 +335,14 @@ try{
    ok(/data-t="checkin"[^>]*>Feeling <b>2\/10/.test(view()),'the saved check-in can be opened again');
    if(ci0)st.checkins[t]=ci0;else delete st.checkins[t];
    A.ampelFor=realF;window.LDGarmin=realG;if(Object.keys(dd).length)st.days[t]=dd;LD.ui.tab='more';LD.render();}
+  // 50 agents #18: the readiness number ignores HRV / resting HR until the baseline has 14 days
+  {const realG=window.LDGarmin,ci0=(st.checkins||{})[t];if(st.checkins)delete st.checkins[t];
+   const mk=n=>{const r={};for(let i=1;i<=n;i++)r[LD.add(t,-i)]={hrv:40+(i%3),rhr:60-(i%2)};r[t]={hrv:80,rhr:45};return r;};
+   window.LDGarmin={rows:()=>mk(3)};const few=LDOS.readiness({d:t,x:{hrv:80,rhr:45}},t);
+   ok(few.v===50&&few.base<14,'3 days of data: HRV and resting HR do not move the readiness ('+few.v+')');
+   window.LDGarmin={rows:()=>mk(20)};const full=LDOS.readiness({d:t,x:{hrv:80,rhr:45}},t);
+   ok(full.v>60&&full.base>=14,'20 days of data: they count ('+full.v+')');
+   window.LDGarmin=realG;if(ci0)st.checkins[t]=ci0;}
   // weight target band: import, chart, Today quick input
   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"rate","goals":{"weightRate":[1.2,0.8]}}\n```';
   go('clCheck');ok(/Weight target: 0\.8 to 1\.2 kg per month/.test(strip(view())),'import preview names the weight target');

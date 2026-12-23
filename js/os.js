@@ -82,13 +82,14 @@ function readiness(m,t){
   const x=m.x,hb=baseline('hrv',t),rb=baseline('rhr',t);
   let s=50;
   const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
-  if(hrv!=null&&hb.m!=null&&hb.s)s+=Math.max(-2.5,Math.min(2.5,(hrv-hb.m)/hb.s))*10;
-  if(rhr!=null&&rb.m!=null&&rb.s)s-=Math.max(-2.5,Math.min(2.5,(rhr-rb.m)/rb.s))*7;
+  /* HRV and resting HR count only with a baseline of 14 days, as in the traffic light */
+  if(hrv!=null&&hb.m!=null&&hb.s&&hb.n>=14)s+=Math.max(-2.5,Math.min(2.5,(hrv-hb.m)/hb.s))*10;
+  if(rhr!=null&&rb.m!=null&&rb.s&&rb.n>=14)s-=Math.max(-2.5,Math.min(2.5,(rhr-rb.m)/rb.s))*7;
   if(sl!=null)s+=Math.max(-12,Math.min(8,(sl-7.5)*6));
   if(ss!=null)s+=Math.max(-10,Math.min(8,(ss-75)/2.5));
   const ci=(LD.state.checkins||{})[t];
   if(ci&&ci.feel)s+=Math.max(-12,Math.min(8,(ci.feel-6)*2.5));
-  return {v:Math.round(Math.max(3,Math.min(99,s))),hb:hb,rb:rb};
+  return {v:Math.round(Math.max(3,Math.min(99,s))),hb:hb,rb:rb,base:Math.min(hb.n||0,rb.n||0)};
 }
 const ADVICE={
   sick:['Rest today.','You feel ill or have pain: no hard training. A walk is fine; below the neck (fever, chest, body aches) means full rest.'],
@@ -1231,7 +1232,7 @@ function readinessDetail(){
   if(ss!=null)c+=contrib('Sleep score',Math.round(ss),ss>=80?'Optimal':ss>=70?'Good':ss>=55?'Fair':'Pay attention',ss/100,'from Garmin');
   const ci=checkin(t);if(ci)c+=contrib('How you feel',ci.feel+'/10',ci.sick?'Pay attention':ci.feel>=8?'Optimal':ci.feel>=6?'Good':ci.feel>=4?'Fair':'Pay attention',ci.feel/10,'morning check-in'+(ci.sick?' · ill or pain':''));
   if(ctl!=null&&atl!=null){const f=ctl-atl;c+=contrib('Form',(f>0?'+':'')+Math.round(f),f>=-10?'Good':f>=-25?'Fair':'Pay attention',.5+f/60,'fitness '+Math.round(ctl)+' − fatigue '+Math.round(atl));}
-  let h=back+hero('Today · Readiness',rd?rd.v+' of 100.':'No data yet.',a?ADVICE[a][0]:'',a?[ADVICE[a][1]]:[],rangeSeg());
+  let h=back+hero('Today · Readiness',rd?rd.v+' of 100.':'No data yet.',a?ADVICE[a][0]:'',a?[ADVICE[a][1]]:rd&&rd.base<14?['Baseline is being built ('+rd.base+'/14 days): HRV and resting HR do not count yet.']:[],rangeSeg());
   h+=sec('Contributors',c?P(c):empty('Waiting for watch data.'));
   h+=sec('Readiness · '+R+' days',P(lineSvg([{pts:RD}],{label:'Readiness',band:[45,55],h:180,w:640,connect:1})));
   h+='<p class="os-note os-foot2">Readiness starts at 50, your normal day. HRV above your 60-day baseline and resting HR below it add points; short sleep, a low sleep score and both of them below normal take points away.'+' The traffic light uses the same baseline and only last night’s values: green when HRV and resting HR are in your normal range (at most half a spread worse than the baseline) and the sleep score, if there is one, is 70 or more; red when HRV is 1.5 spreads below, resting HR 1.5 above, or the sleep score is under 50; a check-in feeling of 3 or less is never green. It needs 14 days of data.'+'</p>';
@@ -1544,6 +1545,6 @@ function planPick(d,id){
   snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
   LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
 }
-window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots};
+window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness};
 LD.render();
 })();
