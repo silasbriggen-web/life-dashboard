@@ -1105,9 +1105,11 @@ function curvesHtml(){
   const pc=cv.pace&&mk(cv.pace,[[1000,'1 km'],[5000,'5 km'],[10000,'10 km'],[21097,'Half']],t=>ff(t));
   if(pc&&pc.yr.x.length>2){const sp=(set)=>({x:set.x,v:set.x.map((x,i)=>set.v[i]/(x/1000))});
     const a=sp(pc.yr),sets=[a].concat(pc.d42&&pc.d42.x.length?[Object.assign(sp(pc.d42),{dash:1,col:'var(--os-ink2)'})]:[]);
-    out.push(sec('Pace curve','<div class="os-panel os-pad">'+curveSvg(sets,{label:'Pace curve',invert:1,ticks:[[400,'400 m'],[1000,'1 km'],[5000,'5 km'],[10000,'10 km'],[21097,'21 km']],fy:v=>Math.floor(v/60)+':'+String(Math.round(v%60)).padStart(2,'0'),tip:(x,v)=>(x>=1000?x/1000+' km':x+' m')+' · '+Math.floor(v/60)+':'+String(Math.round(v%60)).padStart(2,'0')+' /km'})+legend+(pc.rows.length?tbl(['Distance','12 months','42 days'],pc.rows):'')+'<p class="os-note os-foot2">Table: best time. Faster is higher in the chart. Where the dashed line is above the solid one, you are currently at your best.</p></div>'));}
+    out.push(sec('Pace curve','<div class="os-panel os-pad">'+curveSvg(sets,{label:'Pace curve',invert:1,ticks:[[400,'400 m'],[1000,'1 km'],[5000,'5 km'],[10000,'10 km'],[21097,'21 km']],fy:v=>paceMS(v),tip:(x,v)=>(x>=1000?x/1000+' km':x+' m')+' · '+paceMS(v)+' /km'})+legend+(pc.rows.length?tbl(['Distance','12 months','42 days'],pc.rows):'')+'<p class="os-note os-foot2">Table: best time. Faster is higher in the chart. Where the dashed line is above the solid one, you are currently at your best.</p></div>'));}
   return out.join('');
 }
+/* seconds → m:ss, rounded first (299.6 s was «4:60») (50 agents #14) */
+function paceMS(v){const s=Math.round(v);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}
 function prog(){
   const t=LD.T(),m=morning(t),x=m?m.x:{},r=rows();
   const H28=series('hrv',28,t),R28=series('rhr',28,t);
@@ -1549,6 +1551,6 @@ function planPick(d,id){
   snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
   LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
 }
-window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness,unlinkMove:unlinkMove};
+window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness,unlinkMove:unlinkMove,paceMS:paceMS};
 LD.render();
 })();

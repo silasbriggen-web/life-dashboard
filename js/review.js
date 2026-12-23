@@ -38,7 +38,7 @@ function targetBand(series,rate,from,to){
 function ratePerMonth(series,days){
   if(series.length<2)return null;
   const last=series[series.length-1],lo=add(last.d,-(days||28)),first=series.find(s=>s.d>=lo);
-  if(!first||first.d===last.d)return null;
+  if(!first||diff(first.d,last.d)<14)return null; /* two weighings 3 days apart are no monthly rate (50 agents #17) */
   return (last.avg-first.avg)/diff(first.d,last.d)*30.44;
 }
 /* "Weight this week": nothing in this ISO week yet? */

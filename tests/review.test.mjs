@@ -80,6 +80,7 @@ test('rate per month from the averages; needs two points', () => {
   eq(R.ratePerMonth(R.weightSeries({ '2026-12-01': 80 }), 28), null);
   const r = R.ratePerMonth(R.weightSeries({ '2026-12-01': 80, '2026-12-31': 81 }), 60);
   ok(r > 0.9 && r < 1.1, String(r));
+  eq(R.ratePerMonth(R.weightSeries({ '2026-12-01': 80, '2026-12-04': 79 }), 28), null, '3 days apart: no monthly rate (50 agents #17)');
 });
 test('weight this week', () => { ok(R.hasWeightThisWeek({ '2026-12-16': 80 }, '2026-12-20')); ok(!R.hasWeightThisWeek({ '2026-12-16': 80 }, '2026-12-21')); ok(!R.hasWeightThisWeek({ '2026-12-16': null }, '2026-12-20')); });
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
