@@ -54,9 +54,12 @@ function setPref(k,v){
 function planDays(){
   const out=[],t=LD.T(),ci=LD.state.checkins||{};
   for(let i=0;i<14;i++){
-    const d=LD.add(t,i),p=LD.planFor(d),sick=!!(ci[d]&&ci[d].sick);
+    const d=LD.add(t,i),sick=!!(ci[d]&&ci[d].sick);
+    /* the whole day (Spec 1): both sessions, skipped ones left out, Easy/Short in the title; same format for the server */
+    const OS=window.LDOS,P=window.LDPlan,items=OS&&OS.dayItems&&P&&P.pushLine?OS.dayItems(d):null;
+    const p=items?(items.length?P.pushLine(items):null):LD.planFor(d);
     if(p||sick){
-      const o=p?{d:d,t:String(p.t||'').slice(0,80),desc:String(p.d||'').slice(0,160),k:p.k||'c'}:{d:d,t:'',desc:'',k:'r'};
+      const o=p?{d:d,t:String(p.t||'').slice(0,80),desc:String(items?p.desc:p.d||'').slice(0,160),k:p.k||'c'}:{d:d,t:'',desc:'',k:'r'};
       if(sick)o.sick=true;
       out.push(o);
     }
@@ -175,6 +178,10 @@ setInterval(()=>{if(document.visibilityState==='visible')upload(false).catch(()=
     setTimeout(()=>{upload(true).catch(()=>{});},8000);
     if(local.endpoint&&supported)navigator.serviceWorker.getRegistration().then(r=>r&&r.pushManager.getSubscription()).then(s=>{
       if(s===null){local.endpoint=null;saveLocal();LD.render();} // subscription expired or permission removed
+      else if(s&&s.endpoint&&s.endpoint!==local.endpoint){ // the browser renewed the subscription: register the new address
+        const sb=client(),u=user(),j=s.toJSON();
+        if(sb&&u)sb.from('push_subs').upsert({endpoint:j.endpoint,user_id:u.id,sub:j,device:device()}).then(r=>{if(!r.error){local.endpoint=j.endpoint;saveLocal();}});
+      }
     }).catch(()=>{});
     return;
   }

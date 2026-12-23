@@ -174,6 +174,21 @@ try{
     LD.ui.date=y;LD.ui.stm='B';LD.ui.armed='finish';go('finish');
     ok(!zy.min,'finishing an old day by hand gives it no clock duration');
     st.sessions=st.sessions.filter(q=>q!==zy);LD.ui.date=t;LD.ui.sum=null;}
+  // Spec 1: the evening push uses the whole day: skipped morning without evening → rest; an added session → both names
+  {const PD=()=>window.LDPush.planDays(),d1=LD.add(t,1),keepD=st.days[d1];
+    const pick=()=>PD().find(x=>x.d===d1);
+    st.days[d1]={plan:'A',skip:true};ok(pick().k==='r','skipped morning, no evening: no evening push for that day');
+    {const tb=LD.ui.tab;LD.ui.tab='today';LD.render();ok(/Tomorrow<\/span>.{0,200}<em>Skipped<\/em>/.test(view()),'Coming up says «Skipped»');LD.ui.tab=tb;}
+    st.days[d1]={plan:'A',extra:[{id:'RUN_E'}],mode:'short'};const p=pick();
+    ok(/\(short\) \+ /.test(p.t)&&p.k!=='r'&&/^\d+ min$/.test(p.desc),'two sessions: both names, mode, minutes: '+JSON.stringify(p));
+    if(keepD)st.days[d1]=keepD;else delete st.days[d1];
+    // acceptance 4: «Open» for the evening session opens it in Training (steps), not the gym log
+    const keepT=st.days[t],tb=LD.ui.tab;st.days[t]=Object.assign({},keepT||{},{plan:'A',planPm:'RIDE'});
+    go('nav',{id:'train',slot:'pm'});let v=view();
+    ok(/data-a="slotSel" data-k="pm">Evening/.test(v)&&/class="on" data-a="slotSel" data-k="pm"/.test(v),'two sessions: Morning | Evening, evening chosen');
+    ok(!/data-a="setOk"/.test(v),'the evening ride shows, not the gym log');
+    go('slotSel',{k:'main'});ok(/data-a="setOk"/.test(view()),'Morning shows the gym log');
+    LD.ui.slot=null;if(keepT)st.days[t]=keepT;else delete st.days[t];LD.ui.tab=tb;LD.render();}
   // report 11: swapped in a superset after one set → partner stays last of the group, replacement only needs the open sets
   {const LLf=window.LDLift,ids=Object.keys(LD.EXALL),tm='TSS';
     LD.EX[tm]=[Object.assign({},LD.EXALL[ids[0]],{g:'A',s:3}),Object.assign({},LD.EXALL[ids[1]],{g:'A',s:3}),Object.assign({},LD.EXALL[ids[2]],{g:undefined,s:2})];

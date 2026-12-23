@@ -472,8 +472,11 @@ function vTrain(){
   let h=(O?O.trainTop(s):'')+storageBanner();
   h+='<div class="seg os-modes">'+['day'].concat(Object.keys(EX).filter(k=>!(((state.plan.templates||{})[k]||{}).old)),['cardio','hist']).map(k=>'<button class="'+(m===k?'on':'')+'" data-a="tmode" data-m="'+k+'">'+(k==='day'?'Today\u2019s session':k==='cardio'?'Cardio':k==='hist'?'History':esc(TNAME[k]||k))+'</button>').join('')+'</div>';
   if(m==='day'){
+    /* two sessions on the day (Spec 1): «Morning | Evening», the evening one with its steps, fueling and watch data */
+    const TS=O&&O.trainSlots?O.trainSlots(s):null,cur=TS&&TS.cur,two=!!(TS&&TS.list.length>1),q=cur?cur.p:p,own=cur&&(two||cur.key!=='main')?cur:null;
+    if(two)h+='<div class="seg os-slot">'+TS.list.map(x=>'<button class="'+(x===cur?'on':'')+'" data-a="slotSel" data-k="'+x.key+'">'+(x.key==='pm'?'Evening':'Morning')+' · '+esc(planName(x.p))+'</button>').join('')+'</div>';
     if(p.tests)h+='<section class="card"><div class="lab">Test results</div>'+testsHtml(p,s)+'</section>';
-    if(p.k==='s'&&p.tm&&EX[p.tm])h+=strengthHtml(p.tm,s);else if(p.k==='c')h+=(O?O.cardioDay(s):cardioHtml(s));
+    if(q.k==='s'&&q.tm&&EX[q.tm])h+=strengthHtml(q.tm,s);else if(q.k==='c')h+=(O?O.cardioDay(s,own):cardioHtml(s));
     else h+='<p class="os-intro">Rest day. Sleep, walk, stretch.</p>';
   }
   else if(m==='cardio')h+=cardioHtml(s);else if(m==='hist')h+=histHtml();else h+=strengthHtml(m,s);
@@ -1050,11 +1053,13 @@ const ACT={
    if(n.tab==='train'){ /* a running workout stays open until Finish */
      const run=activeWorkout(),p=planFor(T());ui.date=T();
      ui.tmode=run&&!(p.k==='s'&&p.tm===run.type)?run.type:'day';
+     ui.slot=t.dataset.slot?{d:T(),k:t.dataset.slot}:null; /* «Open» in the Now block opens that session (morning or evening) */
    }
    ui.armed=null;render(false);window.scrollTo(0,0);
  },
  dprev:()=>{ui.date=add(ui.date,-1);render();},
  dnext:()=>{ui.date=add(ui.date,1);render();},
+ slotSel:t=>{ui.slot={d:ui.date,k:t.dataset.k};ui.armed=null;ui.swapFor=null;render(false);},
  tmode:t=>{ui.tmode=t.dataset.m;ui.armed=null;ui.swapFor=null;ui.sum=null;render(false);window.scrollTo(0,0);},
  addCardio:()=>{
    const z={id:'s'+Date.now(),date:ui.date,type:'cardio',kind:$('#cd-k').value,min:pnum($('#cd-m').value),dist:pnum($('#cd-d').value),w:pnum($('#cd-w').value),hr:pnum($('#cd-h').value),feel:pnum($('#cd-f').value),note:$('#cd-n').value.trim()};

@@ -611,5 +611,28 @@ test('T8 legs two days in a row is found also when both days train upper body to
   ok(r.warnBase.some(x => /legs two days/.test(x.why)), JSON.stringify(r.warnBase));
 });
 
+/* ---------- Spec 1: one day plan (push, Coming up, Training) ---------- */
+test('Spec 1: dayPlan lists morning, evening and added sessions with skip and mode', () => {
+  const plan = { v: 1, week: ['A', 'REST', 'B', 'REST', 'C', 'RIDE', 'REST'], pm: ['RIDE', 'RUN_E', '', '', '', '', ''], sessions: P.DEFAULT.sessions };
+  const Sx = P.sessionsOf(plan);
+  const a = P.dayPlan(plan, MON, { skip: true, modePm: 'easy', extra: [{ id: 'RUN_E' }] }, Sx);
+  eq(a.map(x => [x.key, x.id, x.skip, x.mode]), [['main', 'A', true, null], ['pm', 'RIDE', false, 'easy'], ['x0', 'RUN_E', false, null]]);
+  const b = P.dayPlan(plan, MON, { skipPm: true }, Sx);
+  eq(b.map(x => [x.key, x.skip]), [['main', false], ['pm', true]], 'a skipped evening stays in the list as skipped');
+});
+test('Spec 1 acceptance 1: morning skipped, no evening → rest (no evening push)', () => {
+  eq(P.pushLine([{ key: 'main', id: 'A', t: 'Upper body A', k: 's', skip: true, min: 0 }]).k, 'r');
+  eq(P.pushLine([]).k, 'r');
+});
+test('Spec 1 acceptance 2: rest in the morning, run in the evening → the run', () => {
+  const l = P.pushLine([{ key: 'main', id: 'REST', t: 'Rest', k: 'r', min: 0 }, { key: 'pm', id: 'RUN_E', t: 'Easy run', k: 'c', min: 30 }]);
+  eq([l.t, l.desc, l.k], ['Easy run', '30 min', 'c']);
+});
+test('Spec 1 acceptance 3: two sessions → both names, minutes summed, mode in the title', () => {
+  const l = P.pushLine([{ key: 'main', id: 'A', t: 'Upper body A · gym', k: 's', mode: 'short', min: 25 }, { key: 'pm', id: 'ZW_SS', t: 'Zwift Zone 2', k: 'c', min: 60 }]);
+  eq([l.t, l.desc, l.k], ['Upper body A (short) + Zwift Zone 2', '85 min', 's']);
+  ok(!/ · /.test(l.t), 'no « · » in the title: the server cuts the title there');
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

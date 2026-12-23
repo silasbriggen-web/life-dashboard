@@ -250,7 +250,7 @@ function today(){
   h+='<section class="os-nowb" aria-label="Now"><div class="os-nowl"><span class="os-nowt">Now</span><span class="os-muted">'+(m?'Watch data from '+(m.d===t?'today':esc(LD.fmtD(m.d))):'No watch data yet')+'</span></div>';
   if(run){const ns=Object.keys(run.sets||{}).reduce((s,k)=>s+(run.sets[k]||[]).filter(q=>q&&q.reps!=null).length,0),rl=LD.restLeft?LD.restLeft():0;
     h+='<div class="os-nowr"><div><b>Workout running · '+esc(LD.PT[run.type]?LD.planName(LD.PT[run.type]):(LD.TNAME[run.type]||'Strength'))+'</b><small>'+ns+' set'+(ns===1?'':'s')+' logged'+(rl?' · rest '+LD.fmtT(rl):'')+'</small></div><button class="btn os-go" data-a="nav" data-id="train">Back to log <span aria-hidden="true">→</span></button></div>';}
-  else if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p),go=nxt.p.k==='s'?'<button class="btn os-go" data-a="nav" data-id="train">Start <span aria-hidden="true">→</span></button>':'<button class="btn os-go" data-a="nav" data-id="train">Open <span aria-hidden="true">→</span></button>';
+  else if(nxt){const q=typeOf(nxt.p),mn=planMins(nxt.p),sa=nxt.key==='main'||nxt.key==='pm'?' data-slot="'+nxt.key+'"':'',go=nxt.p.k==='s'?'<button class="btn os-go" data-a="nav" data-id="train"'+sa+'>Start <span aria-hidden="true">→</span></button>':'<button class="btn os-go" data-a="nav" data-id="train"'+sa+'>Open <span aria-hidden="true">→</span></button>';
     h+='<div class="os-nowr"><div><b>'+(nxt.key==='pm'?'Tonight · ':'')+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+'</small></div>'+go+'</div>';}
   else h+='<div class="os-nowr"><div><b>'+(miss.length?'Not logged yet':dnList.length?'Done for today':restDay&&sl0.length?'Nothing planned today':sl0.length?'Done for today':'Skipped today')+'</b><small>'
     +(dnList.length?esc(dnList.join(' · ')):miss.length?'Log it if you trained, or move it.':restDay&&sl0.length?'Walk, stretch, sleep early.':sl0.length?'Nothing else planned.':'Nothing to catch up.')+'</small></div></div>';
@@ -281,8 +281,10 @@ function today(){
     +ampelOffer(t,a,sls);
   // coming up
   let cu='<div class="os-list">';
-  for(let i=1;i<=4;i++){const d=LD.add(t,i),q=LD.planFor(d),tq=typeOf(q);
-    cu+=row('<span class="os-when">'+(i===1?'Tomorrow':DAYN[dw(d)])+'</span><span class="os-chip '+tq.c+'">'+tq.t+'</span>',esc(LD.planName(q)),'','os-cu');}
+  /* the whole day (Spec 1): both sessions, «Skipped» where skipped, «optional» where it is */
+  for(let i=1;i<=4;i++){const d=LD.add(t,i),its=dayItems(d).filter(x=>x.k!=='r'||x.skip),on=its.find(x=>!x.skip),q=on?on.p:its.length?((LD.PT||{}).REST||{k:'r',t:'Rest'}):LD.planFor(d),tq=typeOf(q);
+    const txt=its.length?its.map(x=>x.skip?'<s>'+esc(LD.planName(x.p))+'</s> <em>Skipped</em>':esc(LD.planName(x.p))+(x.mode&&MODE[x.mode]?' <em>'+esc(MODE[x.mode])+'</em>':'')+(x.opt?' <em>optional</em>':'')).join(' + '):esc(LD.planName(q));
+    cu+=row('<span class="os-when">'+(i===1?'Tomorrow':DAYN[dw(d)])+'</span><span class="os-chip '+tq.c+'">'+tq.t+'</span>',txt,'','os-cu');}
   if(tests[0])cu+=row('<span class="os-when">Next test</span>',esc(tests[0].n)+' <em>in '+tests[0].in+' d</em>','','os-cu');
   cu+='</div>';
   // morning brief
@@ -397,12 +399,27 @@ function setDay(d,patch){
 function timeOf(p){const m=String((p&&p.d)||'').match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);return m?m[0].padStart(5,'0'):null;}
 /* every session of a day: the planned one (unless skipped) plus added ones, by time */
 function slots(d){
-  const x=dayOf(d),PT=LD.PT||{},out=[],P=window.LDPlan,pm=P.pmOf(LD.state.plan,d,x,PT),two=P.pmFor(LD.state.plan,d,PT); /* 06:00 only on the plan's own two-session days, not where an evening was moved to */
-  /* a swapped or moved-in session keeps the slot's time (the planned one's), unless it has its own */
-  if(!x.skip)out.push({key:'main',p:LD.planFor(d),at:x.at||timeOf(LD.planFor(d))||timeOf(LD.planAuto(d))||(two?'06:00':null)});
-  if(pm)out.push({key:'pm',p:pm,at:x.atPm||timeOf(pm)||'18:00'}); /* evening session from the plan (pm), or the day's own (planPm) */
-  (x.extra||[]).forEach((e,i)=>{const q=PT[e.id];if(q)out.push({key:'x'+i,p:q,at:e.at||timeOf(q),extra:i});});
+  const P=window.LDPlan,two=P.pmFor(LD.state.plan,d,LD.PT||{}); /* 06:00 only on the plan's own two-session days, not where an evening was moved to */
+  /* one day plan for the whole app (js/plan.js dayPlan); a swapped or moved-in session keeps the slot's time (the planned one's), unless it has its own */
+  const out=dayPlanOf(d).filter(e=>!e.skip).map(e=>e.key==='main'?{key:'main',p:e.p,at:e.at||timeOf(e.p)||timeOf(LD.planAuto(d))||(two?'06:00':null)}
+    :e.key==='pm'?{key:'pm',p:e.p,at:e.at||timeOf(e.p)||'18:00'}:{key:e.key,p:e.p,at:e.at||timeOf(e.p),extra:e.extra});
   const k=s=>s.at||(s.key==='main'?'00':'99');return out.sort((a,b)=>k(a)<k(b)?-1:1);
+}
+const dayPlanOf=d=>window.LDPlan.dayPlan(LD.state.plan,d,dayOf(d),LD.PT||{});
+/* the day for the evening push and previews: every session with its minutes and mode (skipped ones flagged) */
+/* Training on a day with two sessions: which one is shown. ui.slot when chosen (only for that day), else the evening
+   once the morning is done or it is 14:00, else the morning */
+function trainSlots(d){
+  const sl=slots(d).filter(x=>(x.key==='main'||x.key==='pm')&&x.p&&x.p.k!=='r');
+  if(sl.length<2)return {list:sl,cur:sl[0]||null};
+  const u=LD.ui.slot&&LD.ui.slot.d===d?LD.ui.slot.k:null,main=sl.find(x=>x.key==='main'),pm=sl.find(x=>x.key==='pm');
+  const now=new Date(),late=d<LD.T()||(d===LD.T()&&now.getHours()>=14);
+  const run=d===LD.T()&&LD.activeWorkout?LD.activeWorkout():null,lifting=run&&main.p.k==='s'&&main.p.tm===run.type;
+  const cur=u?sl.find(x=>x.key===u):!lifting&&(isDone(d,main)||late)?pm:main;
+  return {list:sl,cur:cur||main};
+}
+function dayItems(d){
+  return dayPlanOf(d).map(e=>{const sl={key:e.key,p:e.p};return Object.assign({},e,{min:e.skip?0:slotMins(d,sl)});});
 }
 /* which sessions of a day are done by data (js/watch.js): each logged session or watch activity ticks off one slot of its sport;
    the start time decides morning or evening. A tick from the watch can be undone (days[d].unauto, by activity id); nothing is ever moved. */
@@ -892,8 +909,10 @@ function actHtml(a,p,s){
   h+='<div class="os-feel"><span>How did it feel?</span><div>'+[1,2,3,4,5,6,7,8,9,10].map(v=>'<button class="'+(fv===v?'on':'')+'" data-a="osFeel" data-id="'+esc(String(a.id))+'" data-date="'+s+'" data-v="'+v+'">'+v+'</button>').join('')+'</div></div>';
   return '<section class="os-panel os-actp">'+h+'</section>';
 }
-function cardioDay(s){
-  const p=LD.planFor(s),list=acts(s),t=LD.T();
+function cardioDay(s,sl){
+  /* sl: one session of a two-session day (Training «Morning | Evening»): its plan, and only the activity that ticked it */
+  const p=sl?sl.p:LD.planFor(s),t=LD.T(),tk=sl?autoMap(s).get(sl.key):null;
+  const list=sl?acts(s).filter(a=>tk&&String(a.id)===tk.id):acts(s);
   if(list.length)return list.map(a=>actHtml(a,p,s)).join('');
   const g=window.LDGarmin,last=g&&g.latest?g.latest():null;
   const st=stepsHtml(p),fu=fuelFor(p);
@@ -1411,6 +1430,6 @@ function planPick(d,id){
   snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
   LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
 }
-window.LDOS={detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots};
+window.LDOS={detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots};
 LD.render();
 })();

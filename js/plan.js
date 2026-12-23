@@ -145,6 +145,28 @@ function planFor(plan,s,day,S){
   const o=day&&day.plan;
   return (o&&S[o])?S[o]:planAuto(plan,s,S);
 }
+/* Spec 1: one day plan for the whole app (Today, Coming up, push, Training): the morning session (skipped ones stay in
+   the list with skip:true, so a preview can say «Skipped»), the evening session, then added ones; with the day's mode */
+function dayPlan(plan,s,day,S){
+  S=S||sessionsOf(plan);day=day||{};
+  const main=planFor(plan,s,day,S),pm=pmOf(plan,s,day,S),out=[];
+  if(main)out.push({key:'main',id:main.id,p:main,t:main.t,k:main.k,at:day.at||null,mode:day.mode||null,opt:isOpt(main.id,S),skip:!!day.skip});
+  if(day.skipPm&&!testOn(plan,s)){const q=day.planPm&&S[day.planPm]&&S[day.planPm].k!=='r'?S[day.planPm]:pmFor(plan,s,S);
+    if(q)out.push({key:'pm',id:q.id,p:q,t:q.t,k:q.k,at:day.atPm||null,mode:day.modePm||null,opt:isOpt(q.id,S),skip:true});}
+  else if(pm)out.push({key:'pm',id:pm.id,p:pm,t:pm.t,k:pm.k,at:day.atPm||null,mode:day.modePm||null,opt:isOpt(pm.id,S),skip:false});
+  (Array.isArray(day.extra)?day.extra:[]).forEach((e,i)=>{const q=e&&S[e.id];if(q)out.push({key:'x'+i,id:q.id,p:q,t:q.t,k:q.k,at:e.at||null,mode:null,opt:isOpt(q.id,S),skip:false,extra:i});});
+  return out;
+}
+/* the evening push for a day: the active sessions' names joined, the mode in the title, minutes summed;
+   nothing active (all skipped, rest) → k:'r', so the server sends nothing. items: dayPlan entries with min */
+const MODE_T={short:'short',easy:'easy',travel:'on the road'};
+function pushLine(items){
+  const on=(items||[]).filter(x=>x&&!x.skip&&x.k!=='r'&&x.id!=='NOPLAN');
+  if(!on.length)return {t:'',desc:'',k:'r'};
+  const name=x=>String(x.t||'').split(' · ')[0].trim()+(x.mode&&MODE_T[x.mode]?' ('+MODE_T[x.mode]+')':'')+(x.opt?' (optional)':'');
+  const min=on.reduce((a,x)=>a+(+x.min>0?+x.min:0),0);
+  return {t:on.map(name).join(' + ').slice(0,80),desc:min?min+' min':'',k:on.some(x=>x.k==='s')?'s':on[0].k||'c'};
+}
 
 /* ---------- migration of states from before state.plan ----------
    Until Dec 2026 the plan was code. Every synced device has had state.plan since then (it lives in the private data,
@@ -579,7 +601,7 @@ const API={
   defaultPlan:defaultPlan,shortTitle:shortTitle,inferTags:inferTags,tagsOf:tagsOf,sport:sport,sessionsOf:sessionsOf,
   phaseAt:phaseAt,weekFor:weekFor,abOf:abOf,hasAB:hasAB,isoWeek:isoWeek,pmFor:pmFor,pmOf:pmOf,changePm:changePm,nowSlot:nowSlot,greeting:greeting,isOpt:isOpt,testOn:testOn,restId:restId,planAuto:planAuto,planFor:planFor,
   hasHistory:hasHistory,legacyPlan:legacyPlan,migrateState:migrateState,
-  parsePlan:parsePlan,mergePlan:mergePlan,easyOf:easyOf,rebalanceWeek:rebalanceWeek
+  parsePlan:parsePlan,mergePlan:mergePlan,easyOf:easyOf,rebalanceWeek:rebalanceWeek,dayPlan:dayPlan,pushLine:pushLine
 };
 root.LDPlan=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
