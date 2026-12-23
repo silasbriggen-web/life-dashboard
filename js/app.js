@@ -175,6 +175,7 @@ function migrate(){
   ['todos','events','hiddenFixed','reviews','supp','learn','money','countdowns','goals'].forEach(k=>{delete state[k];});
   ['revW','revM'].forEach(k=>{delete state.settings[k];});
   Object.keys(state.tomb||{}).forEach(k=>{if(state.tomb[k]<add(T(),-120))delete state.tomb[k];});
+  joinDoubles();
   LP.migrateState(state); // the old built-in plan and custom.week/phases → state.plan (once; other data untouched)
   applyCustom();
 }
@@ -311,11 +312,46 @@ function buildCheckin(m){
 }
 
 /* ================= TRAIN ================= */
+/* The id comes from the day and the template, so the same workout started on two devices is one session after a
+   sync (merged set by set), not two. A deleted id is not used again (its tombstone would hide the new one). */
+function sessId(s,tm){
+  const b='s-'+s+'-'+tm,tb=state.tomb||{};let id=b,n=1;
+  while(tb[id]||state.sessions.some(x=>x.id===id))id=b+'-'+(++n);
+  return id;
+}
 function ensureSession(s,tm){
   let z=state.sessions.find(x=>x.date===s&&x.type===tm);
-  if(!z){z={id:'s'+Date.now(),date:s,type:tm,sets:{},note:''};state.sessions.push(z);}
+  if(!z){z={id:sessId(s,tm),date:s,type:tm,sets:{},note:''};state.sessions.push(z);}
   return z;
 }
+/* Strength sessions of the same day and template (from two devices before the fixed ids): one session.
+   The smallest id stays (the same on every device), a set missing there is taken from the other; the other id is
+   tombstoned so a sync does not bring it back. */
+function joinDoubles(){
+  const by={};
+  state.sessions.forEach(z=>{if(z.type!=='cardio'&&!z.gid&&z.date&&z.type)(by[z.date+'|'+z.type]=by[z.date+'|'+z.type]||[]).push(z);});
+  const drop=new Set();
+  Object.keys(by).forEach(k=>{
+    const L=by[k];if(L.length<2)return;
+    L.sort((a,b)=>String(a.id)<String(b.id)?-1:1);
+    const keep=L[0];keep.sets=keep.sets||{};
+    L.slice(1).forEach(o=>{
+      Object.keys(o.sets||{}).forEach(ex=>{
+        const a=keep.sets[ex]=keep.sets[ex]||[];
+        (o.sets[ex]||[]).forEach((x,i)=>{if(x&&x.reps!=null&&!(a[i]&&a[i].reps!=null))a[i]=x;});
+      });
+      if(o.note&&String(keep.note||'').indexOf(o.note)<0)keep.note=(keep.note?keep.note+' · ':'')+o.note;
+      if(o.xn)keep.xn=Object.assign({},o.xn,keep.xn||{});
+      if(o.swap)keep.swap=Object.assign({},o.swap,keep.swap||{});
+      if(o.start&&(!keep.start||o.start<keep.start))keep.start=o.start;
+      if(o.end&&(!keep.end||o.end>keep.end)){keep.end=o.end;if(keep.start)keep.min=Math.max(1,Math.round((keep.end-keep.start)/60000));}
+      drop.add(o.id);state.tomb[o.id]=T();
+    });
+  });
+  if(drop.size)state.sessions=state.sessions.filter(z=>!drop.has(z.id));
+}
+/* a value typed by hand: Garmin and the scale never overwrite it (false, not deleted: the mark survives a sync merge) */
+function byHand(p){if(/^weights\||^days\|[^|]+\|sleep$/.test(p)){state.gsrc=state.gsrc||{};state.gsrc[p]=false;}}
 /* ---------- gym log ----------
    A set is logged by ✓ (kg, reps, optional RIR, rest timer). Until then its values are a suggestion (last time) and
    edits live in ui.draft, so opening the page or tapping + / − never logs anything by itself. */
@@ -1058,7 +1094,7 @@ document.addEventListener('input',e=>{
     const p=t.dataset.bind;let v=t.value;
     if(t.dataset.t==='n')v=pnum(v);
     if(/^settings\|wr(Min|Max)$/.test(p)){const hn=document.getElementById('wr-hint');if(hn)hn.textContent=t.value.trim()!==''&&v==null?'Not a number. Enter kg per month, for example 0.8 or -0.5. It is not saved.':'';}
-    if(state.gsrc&&state.gsrc[p])delete state.gsrc[p]; // typed by hand: Garmin no longer overwrites it
+    byHand(p); // typed by hand: Garmin no longer overwrites it
     if(p.indexOf('weights|')===0&&v==null){delete state.weights[p.split('|')[1]];}
     else setPath(p,v);
     queueSave();after(p);
@@ -1135,7 +1171,7 @@ window.LD={
   KEY:KEY,KINDS:KINDS,BMD:BMD,
   get state(){return state;},
   setState(o){state=o;migrate();saveLocal();applyTheme();ui.armed=null;safeRender();},
-  save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
+  save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,byHand:byHand,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
   render:render,safeRender:safeRender,toast:toast,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},

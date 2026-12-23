@@ -1187,7 +1187,7 @@ Object.assign(LD.ACT,{
   },
   osWSave:()=>{const el=document.getElementById('os-wq-i'),v=el?parseFloat(String(el.value).trim().replace(',','.')):NaN,t=LD.T();
     if(!(v>=30&&v<=250)){LD.toast('Enter your weight in kg, for example 78.4');return;}
-    LD.state.weights[t]=LD.r1(v);if(LD.state.gsrc)delete LD.state.gsrc['weights|'+t];LD.save();LD.toast('Weight saved');LD.render();},
+    LD.state.weights[t]=LD.r1(v);LD.byHand('weights|'+t);LD.save();LD.toast('Weight saved');LD.render();},
   osWSkip:()=>{LD.state.settings.wDismiss=LD.monday(LD.T());LD.save();LD.render();},
   osAmpel:el=>{const d=LD.T(),v=el.dataset.v,x=dayOf(d);
     if(v==='rest'){rebal({type:'skip',d:d});return;} /* the usual preview: nothing is moved before you confirm */

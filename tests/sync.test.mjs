@@ -333,6 +333,45 @@ await test('Conditional update that never matches (format problem) falls back to
   eq(cloud().days['2026-12-23'], { note: 'A' });
 });
 
+/* ===== lists without an id (Audit 3 medium, Sim 11 / 17b) ===== */
+await test('Sim 11: a new 5 km result on each device: both stay, sorted by date', async () => {
+  const [A, B] = await pair(Object.assign(base(), { bench: { k5: [{ date: '2026-11-15', v: 1290 }] } }));
+  A.edit(s => { s.bench.k5.push({ date: '2026-12-20', v: 1250 }); });
+  B.edit(s => { s.bench.k5.push({ date: '2026-12-21', v: 1240 }); });
+  await A.sync(); await B.sync(); await A.sync();
+  eq(cloud().bench.k5.map(e => e.date), ['2026-11-15', '2026-12-20', '2026-12-21']);
+  eq(A.s.bench.k5, B.s.bench.k5);
+});
+await test('Sim 11: one device replaces a result, the other corrects it: no mix of date and value', async () => {
+  const [C, D] = await pair(Object.assign(base(), { bench: { k5: [{ date: '2026-12-01', v: 1300 }] } }));
+  C.edit(s => { s.bench.k5 = [{ date: '2026-12-02', v: 1280 }]; });
+  D.edit(s => { s.bench.k5[0].v = 1295; });
+  await C.sync(); await D.sync();
+  const k5 = cloud().bench.k5;
+  ok(!k5.some(e => e.date === '2026-12-02' && e.v === 1295), 'mixed entry: ' + JSON.stringify(k5));
+  ok(k5.some(e => e.date === '2026-12-02' && e.v === 1280), 'C’s entry stays: ' + JSON.stringify(k5));
+});
+await test('Sim 17b: a new plan phase on each device: both stay', async () => {
+  const ph = (from, name) => ({ from, to: from, name, week: ['A', 'REST', 'B', 'REST', 'C', 'RIDE', 'REST'] });
+  const [A, B] = await pair(Object.assign(base(), { plan: { v: 1, phases: [ph('2026-12-01', 'Base')] } }));
+  A.edit(s => { s.plan.phases.push(ph('2027-01-04', 'Build A')); });
+  B.edit(s => { s.plan.phases.push(ph('2027-02-01', 'Build B')); });
+  await A.sync(); await B.sync(); await A.sync();
+  eq(cloud().plan.phases.map(p => p.name), ['Base', 'Build A', 'Build B']);
+});
+await test('Sim 16: the plan undo snapshot stays per device', async () => {
+  const [A, B] = await pair();
+  A.edit(s => { s.planUndo = { w: 'A' }; s.days['2026-12-23'] = { note: 'A' }; });
+  B.edit(s => { s.planUndo = { w: 'B' }; s.days['2026-12-24'] = { note: 'B' }; });
+  await A.sync(); await B.sync();
+  eq(B.s.planUndo, { w: 'B' });
+});
+await test('Edit times older than 120 days are dropped', async () => {
+  const [A] = await pair();
+  A.edit(s => { s.mt = { 'days|old': '2026-01-01T00:00:00.000Z' }; s.days['2026-12-23'] = { note: 'x' }; });
+  ok(!A.s.mt['days|old'] && A.s.mt['days|2026-12-23']);
+});
+
 /* ===== migration of existing devices (states without edit times or base) ===== */
 function oldDevice(name, state, dirty) {
   return device(name, state, { 'k.sync': JSON.stringify({ remoteAt: server.row.updated_at, dirty: !!dirty, localAt: null, lastOk: null }) });

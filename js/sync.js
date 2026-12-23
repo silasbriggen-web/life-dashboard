@@ -157,6 +157,14 @@ function merge3(b,r,l,d,ek,ctx){
       // same length (e.g. the sets of an exercise): position by position
       return l.map((x,i)=>merge3(Array.isArray(b)?b[i]:undefined,r[i],x,d+1,ek,ctx));
     }
+    if(/^sessions\|/.test(ek)){
+      // the sets of an exercise logged on two devices (set 1 here, set 2 there): position by position, an empty
+      // place (null) is no value; the list keeps the longer length
+      const bb=Array.isArray(b)?b:[],n=Math.max(l.length,r.length,bb.length),u=x=>x==null?undefined:x,out=[];
+      for(let i=0;i<n;i++){const v=merge3(u(bb[i]),u(r[i]),u(l[i]),d+1,ek,ctx);out.push(v===undefined?null:v);}
+      while(out.length&&out[out.length-1]===null&&out.length>Math.min(l.length,r.length))out.pop();
+      return out;
+    }
   }
   // both changed the same value: the newer edit wins, the other side is kept as an emergency copy
   const w=ctx.win(ek);ctx.lost[w==='l'?'r':'l']=true;

@@ -376,5 +376,45 @@ await test('A3-H4 restore without sign-in (sync not set up): spare copy and Undo
   W.act('undoReplace'); eq(W.LD.state.sessions.length, 8);
 });
 
+/* ================= Audit 3 medium: scale mark, same workout on two devices ================= */
+await test('A3-M4 Sim 9b: B takes 75.9 from the scale, A types 74.2 offline later: 74.2 stays, without the scale mark', async () => {
+  const [, A] = await ready('A', seed());
+  const [, B] = await ready('B');
+  A.ctx.navigator.onLine = false;
+  step(); B.LD.state.weights[T0] = 75.9; B.LD.state.gsrc['weights|' + T0] = true; B.LD.save(); await B.sync(); // what garmin.js does
+  step(); A.el('os-wq-i').value = '74.2'; A.act('osWSave');
+  A.ctx.navigator.onLine = true; await A.sync(); await B.sync();
+  for (const w of [A, B]) {
+    eq(w.LD.state.weights[T0], 74.2, w.dev.name);
+    eq(w.LD.state.gsrc['weights|' + T0], false, w.dev.name + ' mark: typed by hand');
+  }
+});
+function logSet(w, tm, ex, i, kg, reps) {
+  w.LD.ui.tab = 'train'; w.LD.ui.date = T0; w.LD.ui.tmode = tm; w.LD.render();
+  w.LD.ui.draft = { [T0 + '|' + tm + '|' + ex + '|' + i]: { kg, reps } };
+  w.act('setOk', { ex, i: String(i) });
+}
+await test('A3-M6 Sim 10: the same workout opened offline on two devices is one session after the sync, with all sets', async () => {
+  const [, A] = await ready('A', seed());
+  const [, B] = await ready('B');
+  A.ctx.navigator.onLine = false; B.ctx.navigator.onLine = false;
+  step(); logSet(A, 'B', 'pu', 0, 10, 6);
+  step(); logSet(B, 'B', 'pu', 1, 10, 5);
+  A.ctx.navigator.onLine = true; B.ctx.navigator.onLine = true;
+  await A.sync(); await B.sync(); await A.sync();
+  const z = cloud().sessions.filter(x => x.date === T0 && x.type === 'B');
+  eq(z.length, 1, 'one session');
+  eq(z[0].sets.pu.map(x => x && x.reps), [6, 5]);
+});
+await test('A3-M6 doubles from before the fixed ids are joined on load, the other id stays deleted', async () => {
+  const st = seed();
+  st.sessions.push({ id: 's100', date: T0, type: 'B', sets: { pu: [{ kg: 10, reps: 6 }] }, note: 'iPhone' });
+  st.sessions.push({ id: 's200', date: T0, type: 'B', sets: { pu: [null, { kg: 10, reps: 5 }] }, note: 'Laptop' });
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(st) }), { cloud: false });
+  const z = W.LD.state.sessions.filter(x => x.date === T0 && x.type === 'B');
+  eq(z.length, 1); eq(z[0].id, 's100'); eq(z[0].sets.pu.map(x => x.reps), [6, 5]);
+  ok(W.LD.state.tomb.s200, 'tombstoned');
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
