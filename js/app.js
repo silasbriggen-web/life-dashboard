@@ -1065,7 +1065,7 @@ const ACT={
    const z={id:'s'+Date.now(),date:ui.date,type:'cardio',kind:$('#cd-k').value,min:pnum($('#cd-m').value),dist:pnum($('#cd-d').value),w:pnum($('#cd-w').value),hr:pnum($('#cd-h').value),feel:pnum($('#cd-f').value),note:$('#cd-n').value.trim()};
    state.sessions.push(z);save();render();toast('Cardio saved');
  },
- delSess:t=>{if(!arm('sess'+t.dataset.id))return;const z=state.sessions.find(x=>x.id===t.dataset.id);if(z&&z.gid)state.gdel[z.gid]=true;tombstone(t.dataset.id);state.sessions=state.sessions.filter(x=>x.id!==t.dataset.id);save();render();},
+ delSess:t=>{if(!arm('sess'+t.dataset.id))return;const z=state.sessions.find(x=>x.id===t.dataset.id);if(z&&z.gid)[z.gid].concat(z.gids||[]).forEach(g=>{state.gdel[String(g)]=true;}); /* every source of the workout */tombstone(t.dataset.id);state.sessions=state.sessions.filter(x=>x.id!==t.dataset.id);save();render();},
  clCopy:()=>clClip(claudeExport(),'Copied – paste it into your Claude chat'),
  clInstr:()=>clClip(CLAUDE_INSTR,'Instructions copied'),
  clCheck:()=>{const v=($('#cl-imp')||{}).value||'';const r=clParse(v);if(r.err){ui.clErr=r.err;ui.clPrev=null;}else{ui.clErr='';ui.clPrev=r;}render();},

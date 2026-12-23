@@ -77,7 +77,38 @@ function matchWatch(o){
   return {ticks:ticks,shown:shown};
 }
 
-const API={sportOfActivity:sportOfActivity,isIndoorRide:isIndoorRide,kindOfActivity:kindOfActivity,sportOfSlot:sportOfSlot,periodOf:periodOf,matchWatch:matchWatch,minFor:minFor};
+/* Spec 2: the same workout from two sources (watch and Zwift, or Garmin before and intervals.icu after the switch) counts once.
+   Same when: same sport, start at most 10 min apart, overlap at least 80 % of the shorter one. Without a start time
+   (older rows) only the same sport and minutes within 5 %. Kept: the one with watts, else the one with distance;
+   empty fields (heart rate …) come from the other. ids: every id of the group. The input is not changed. */
+const tmin=s=>{const m=String(s||'').match(/^(\d{4}-\d\d-\d\d)[T\s](\d{1,2}):(\d{2})/);return m?Date.UTC(+m[1].slice(0,4),+m[1].slice(5,7)-1,+m[1].slice(8))/60000+(+m[2])*60+(+m[3]):null;};
+function sameAct(a,b){
+  if(sportOfActivity(a.type)!==sportOfActivity(b.type)||String(a.id)===String(b.id))return false;
+  const ma=num(a.min),mb=num(b.min);if(!(ma>0&&mb>0))return false;
+  const sa=tmin(a.start),sb=tmin(b.start);
+  if(sa==null||sb==null)return sa==null&&sb==null&&Math.abs(ma-mb)<=.05*Math.max(ma,mb);
+  if(Math.abs(sa-sb)>10)return false;
+  const ov=Math.min(sa+ma,sb+mb)-Math.max(sa,sb);
+  return ov>=.8*Math.min(ma,mb);
+}
+function dedupe(acts){
+  const out=[];
+  (acts||[]).forEach(a=>{
+    if(!a||typeof a!=='object')return;
+    const i=out.findIndex(g=>g.members.some(m=>sameAct(m,a)));
+    if(i<0){out.push({members:[a]});return;}
+    out[i].members.push(a);
+  });
+  return out.map(g=>{
+    if(g.members.length===1)return g.members[0];
+    const rank=x=>(num(x.watts)>0?2:0)+(num(x.km)>0?1:0);
+    const ms=g.members.slice().sort((x,y)=>rank(y)-rank(x)),o=Object.assign({},ms[0]);
+    ms.slice(1).forEach(m=>Object.keys(m).forEach(k=>{if(o[k]==null||o[k]==='')o[k]=m[k];}));
+    o.ids=ms.map(m=>String(m.id));
+    return o;
+  });
+}
+const API={dedupe:dedupe,sportOfActivity:sportOfActivity,isIndoorRide:isIndoorRide,kindOfActivity:kindOfActivity,sportOfSlot:sportOfSlot,periodOf:periodOf,matchWatch:matchWatch,minFor:minFor};
 root.LDWatch=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;
 })(typeof window!=='undefined'?window:globalThis);

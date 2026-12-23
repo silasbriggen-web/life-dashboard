@@ -174,6 +174,33 @@ try{
     LD.ui.date=y;LD.ui.stm='B';LD.ui.armed='finish';go('finish');
     ok(!zy.min,'finishing an old day by hand gives it no clock duration');
     st.sessions=st.sessions.filter(q=>q!==zy);LD.ui.date=t;LD.ui.sum=null;}
+  // Spec 2 in the app: Garmin + Zwift give one session; feel stays when the second source comes later; a deleted
+  // ride does not come back over the other source; old Garmin sessions next to the new intervals.icu ones are joined
+  {const G=window.LDGarmin,d=LD.add(t,-2),keepS=JSON.parse(JSON.stringify(st.sessions)),keepDel=Object.assign({},st.gdel),keepTomb=Object.assign({},st.tomb);
+    const gar={id:'g71',type:'cycling',start:d+'T18:02:00',min:60,hr:140},zw={id:'z71',type:'virtualride',start:d+'T18:03:00',min:59,watts:210,km:30};
+    G.useRows({[d]:{activities:[gar]}});G.merge();
+    let mine=st.sessions.filter(z=>z.date===d&&z.gid);ok(mine.length===1&&mine[0].gid==='g71','first source: one session');
+    mine[0].feel=4;
+    G.useRows({[d]:{activities:[gar,zw]}});G.merge();
+    mine=st.sessions.filter(z=>z.date===d&&z.gid);
+    ok(mine.length===1&&mine[0].feel===4&&mine[0].w===210&&mine[0].hr===140,'second source later: still one, feel kept, watts filled in: '+JSON.stringify(mine));
+    LD.ui.armed='sess'+mine[0].id;go('delSess',{id:mine[0].id});
+    G.useRows({[d]:{activities:[zw]}});G.merge();
+    ok(!st.sessions.some(z=>z.date===d&&z.gid),'a deleted ride does not come back over the other source');
+    // source switch: an old Garmin session (id no longer in the rows) next to the new one of the same ride
+    const d2=LD.add(t,-3);st.sessions.push({id:'gOLD5',gid:'OLD5',date:d2,type:'cardio',kind:'Zwift',min:61,dist:null,w:null,hr:null,feel:5,note:'my note'});
+    G.useRows({[d2]:{activities:[{id:'i88',type:'cycling',start:d2+'T07:00:00',min:60,km:31}]}});
+    const spBefore=window.LDSync.spares?window.LDSync.spares().length:0;G.merge();
+    const two=st.sessions.filter(z=>z.date===d2&&z.gid);
+    ok(two.length===1&&two[0].gid==='i88'&&two[0].feel===5&&two[0].note==='my note','old and new copy joined, feel and note kept: '+JSON.stringify(two));
+    ok(!!st.tomb.gOLD5,'the joined copy gets a tombstone');
+    ok(!window.LDSync.spares||window.LDSync.spares().length>=Math.min(spBefore+1,2)||spBefore>=2,'a spare copy is kept first');
+    // two real rides of the same length the same day stay two
+    const d3=LD.add(t,-4);G.useRows({[d3]:{activities:[{id:'r1',type:'cycling',start:d3+'T07:00:00',min:60},{id:'r2',type:'cycling',start:d3+'T18:00:00',min:60}]}});G.merge();
+    ok(st.sessions.filter(z=>z.date===d3&&z.gid).length===2,'two rides the same day stay two');
+    st.sessions.push({id:'gO1',gid:'O1',date:d3,type:'cardio',kind:'Zwift',min:60},{id:'gO2',gid:'O2',date:d3,type:'cardio',kind:'Zwift',min:60});G.merge();
+    ok(st.sessions.filter(z=>z.date===d3&&z.gid).length===2,'two old + two new copies of two rides → two sessions, not one');
+    st.sessions=keepS;st.gdel=keepDel;st.tomb=keepTomb;G.useRows({});LD.render();}
   // Spec 1: the evening push uses the whole day: skipped morning without evening → rest; an added session → both names
   {const PD=()=>window.LDPush.planDays(),d1=LD.add(t,1),keepD=st.days[d1];
     const pick=()=>PD().find(x=>x.d===d1);

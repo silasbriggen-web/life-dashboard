@@ -97,5 +97,24 @@ test('Spec 4: a session on «Easy» is ticked by a ride, run or walk of 20 min o
   eq(keys(W.matchWatch({ slots: sl, acts: [act(1, 'walking', '12:00', 15)] })), []);
   eq(keys(W.matchWatch({ slots: [{ key: 'main', sport: 'run', at: '06:00', mins: 45 }], acts: [act(1, 'walking', '12:00', 50)] })), [], 'a walk never ticks a normal run');
 });
+/* ---- Spec 2: the same workout from two sources counts once ---- */
+test('Spec 2.1: Garmin 18:02 60 min + Zwift 18:03 59 min → one ride with watts and heart rate', () => {
+  const r = W.dedupe([{ id: 'g1', type: 'cycling', start: D + 'T18:02:00', min: 60, hr: 140 }, { id: 'z1', type: 'virtualride', start: D + 'T18:03:00', min: 59, watts: 210, km: 30 }]);
+  eq(r.length, 1); eq([r[0].id, r[0].watts, r[0].hr, r[0].ids], ['z1', 210, 140, ['z1', 'g1']]);
+});
+test('Spec 2.2: two real rides at 09:00 and 18:00 stay two', () => {
+  eq(W.dedupe([act('a', 'cycling', '09:00', 60), act('b', 'cycling', '18:00', 60)]).length, 2);
+});
+test('Spec 2.3: a run and a ride at the same time stay two', () => {
+  eq(W.dedupe([act('a', 'running', '18:00', 40), act('b', 'cycling', '18:00', 40)]).length, 2);
+});
+test('Spec 2: start close but little overlap (10 min warm-up next to a 60 min ride) stays two', () => {
+  eq(W.dedupe([act('a', 'cycling', '18:00', 10), act('b', 'cycling', '18:09', 60)]).length, 2);
+});
+test('Spec 2.6: the load of a week counts once (deduped list feeds the totals)', () => {
+  const r = W.dedupe([{ id: 1, type: 'cycling', start: D + 'T07:00:00', min: 90, load: 80 }, { id: 2, type: 'virtualride', start: D + 'T07:01:00', min: 89, load: 82, watts: 200 }]);
+  eq(r.reduce((s, a) => s + a.load, 0), 82);
+});
+
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 if (fail) process.exit(1);

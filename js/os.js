@@ -140,10 +140,12 @@ function kindOf(z){
 }
 function sessMin(z){return z.type==='cardio'?(num(z.min)||0):(num(z.min)||50);}
 /* Strength sessions the watch recorded (Garmin → intervals.icu). They count as done on days without sets logged in the app. */
+/* an activity counts as deleted when any id of it is (the same workout can come from two sources, js/watch.js dedupe) */
+const idsOf=a=>(a.ids||[a.id]).map(String),gone=(a,gd)=>idsOf(a).some(i=>gd[i]);
 function watchLifts(from,to){
   const r=rows(),out=[],gd=LD.state.gdel||{};
   Object.keys(r).forEach(d=>{if(d<from||d>to)return;(r[d].activities||[]).forEach(a=>{
-    if(window.LDWatch.sportOfActivity(a.type)==='strength'&&!gd[String(a.id)])out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
+    if(window.LDWatch.sportOfActivity(a.type)==='strength'&&!gone(a,gd))out.push({id:'w'+a.id,gid:String(a.id),date:d,type:'watch',watch:1,min:num(a.min)!=null?Math.round(a.min):null,hr:num(a.hr)!=null?Math.round(a.hr):null,load:num(a.load)});});});
   return out;
 }
 function done(from,to){
@@ -426,11 +428,12 @@ function dayItems(d){
 function autoMap(d){
   const sls=slots(d),W=window.LDWatch,PL=window.LDPlan,x=dayOf(d);
   const own=LD.state.sessions.filter(z=>z.date===d&&LD.sessHasData(z)),lifts=own.filter(z=>z.type!=='cardio'&&!z.watch);
-  const gdel=LD.state.gdel||{},acts=((rows()[d]||{}).activities||[]).filter(a=>!gdel[String(a.id)]); /* a watch session deleted in the app ticks nothing */
+  const gdel=LD.state.gdel||{},acts=((rows()[d]||{}).activities||[]).filter(a=>!gone(a,gdel)); /* a watch session deleted in the app ticks nothing */
+  const un=Object.assign({},x.unauto);acts.forEach(a=>{if(idsOf(a).some(i=>un[i]))un[String(a.id)]=true;}); /* a tick taken off holds for every id of the workout */
   const list=acts.map(a=>({id:a.id,type:a.type,start:a.start,min:a.min}))
     .concat(lifts.map(z=>({id:'s'+z.id,type:'strength',own:true,min:z.min})))
-    .concat(own.filter(z=>z.type==='cardio'&&!(z.gid&&acts.some(a=>String(a.id)===String(z.gid)))).map(z=>({id:'s'+z.id,type:/ride|zwift|bike/i.test(z.kind||'')?'cycling':/run/i.test(z.kind||'')?'running':'other',own:true,min:z.min})));
-  const r=W.matchWatch({slots:sls.map(sl=>({key:sl.key,at:sl.at,sport:W.sportOfSlot(sl.p,PL.sport),mins:slotMins(d,sl),easy:slotMode(d,sl)==='easy'})),acts:list,lifted:lifts.length>0,skip:x.unauto});
+    .concat(own.filter(z=>z.type==='cardio'&&!(z.gid&&acts.some(a=>[String(z.gid)].concat(z.gids||[]).some(g=>idsOf(a).indexOf(String(g))>=0)))).map(z=>({id:'s'+z.id,type:/ride|zwift|bike/i.test(z.kind||'')?'cycling':/run/i.test(z.kind||'')?'running':'other',own:true,min:z.min})));
+  const r=W.matchWatch({slots:sls.map(sl=>({key:sl.key,at:sl.at,sport:W.sportOfSlot(sl.p,PL.sport),mins:slotMins(d,sl),easy:slotMode(d,sl)==='easy'})),acts:list,lifted:lifts.length>0,skip:un});
   const out=new Map();Object.keys(r.ticks).forEach(k=>out.set(k,r.ticks[k]));
   return out;
 }
@@ -866,7 +869,7 @@ function trainBottom(){
 
 /* ---------- cardio from Garmin (via intervals.icu): nothing to type in ---------- */
 const NOT_CARDIO=/strength|yoga|pilates|breath|meditation|stretch|mobility/;
-function acts(s){const r=rows()[s]||{},gd=LD.state.gdel||{};return (r.activities||[]).filter(a=>!gd[String(a.id)]&&!NOT_CARDIO.test(String(a.type||'').toLowerCase())&&window.LDWatch.sportOfActivity(a.type)!=='strength');}
+function acts(s){const r=rows()[s]||{},gd=LD.state.gdel||{};return (r.activities||[]).filter(a=>!gone(a,gd)&&!NOT_CARDIO.test(String(a.type||'').toLowerCase())&&window.LDWatch.sportOfActivity(a.type)!=='strength');}
 function actName(a){const t=String(a.type||'');return /virtual_ride|indoor/.test(t)?'Zwift ride':/cycl|ride/.test(t)?'Ride':/run/.test(t)?(a.trainer?'Treadmill run':'Run'):/swim/.test(t)?'Swim':/walk|hik/.test(t)?'Walk':(a.name||'Cardio');}
 function actKind(a){const n=actName(a);return /ride/i.test(n)?'Ride':/run/i.test(n)?'Run':'Other';}
 function pace(min,km){const x=Math.round(min*60/km);return Math.floor(x/60)+':'+String(x%60).padStart(2,'0');}

@@ -14,6 +14,45 @@ const num=v=>(v==null||v===''||isNaN(+v))?null:+v;
 /* Garmin activity type → the app's cardio kinds. null = not imported (strength is logged in the app). */
 function kindFor(a,date){return window.LDWatch.kindOfActivity(a.type,a.min,date);} /* the same mapping as the auto-tick (js/watch.js) */
 
+/* the rows with each workout once (js/watch.js dedupe); the raw rows in the cache stay as they came */
+let ded=null,dedOf=null;
+function dedRows(){
+  if(dedOf!==cache.rows){ded={};dedOf=cache.rows;const W=window.LDWatch;
+    Object.keys(cache.rows||{}).forEach(d=>{const r=cache.rows[d];
+      ded[d]=r&&Array.isArray(r.activities)&&r.activities.length>1&&W&&W.dedupe?Object.assign({},r,{activities:W.dedupe(r.activities)}):r;});}
+  return ded;
+}
+const dedRow=d=>dedRows()[d];
+/* Imported sessions saved twice: the same workout from both sources (same group now), or a session from the old
+   Garmin import whose id no longer exists after the switch to intervals.icu, next to the new one of the same kind and
+   about the same length. The new one stays, your feel and note move over, the other is removed (with a tombstone, so
+   sync does not bring it back). A spare copy is kept first. Days without rows are left alone. */
+/* the two sources name kinds differently ("Ride" / "Road ride" / "Zwift"): compare the sport */
+const sportK=k=>{const s=String(k||'').toLowerCase();return /ride|zwift|bike|cycl/.test(s)?'bike':/run/.test(s)?'run':/swim/.test(s)?'swim':s;};
+function fixDupes(st){
+  const rows=cache.rows||{},byDate={};let ch=false,spared=false;
+  (st.sessions||[]).forEach(z=>{if(z&&z.gid&&z.type==='cardio')(byDate[z.date]=byDate[z.date]||[]).push(z);});
+  Object.keys(byDate).forEach(d=>{
+    const list=byDate[d];if(list.length<2||!rows[d])return;
+    const raw=new Set(((rows[d]||{}).activities||[]).map(a=>String(a&&a.id))),grp={};
+    ((dedRow(d)||{}).activities||[]).forEach(a=>(a.ids||[String(a.id)]).forEach(i=>{grp[i]=String(a.id);}));
+    const took=new Set(),live=z=>raw.has(String(z.gid)),near=(a,b)=>a.min>0&&b.min>0&&Math.abs(a.min-b.min)<=Math.max(2,.05*Math.max(a.min,b.min));
+    for(let i=0;i<list.length;i++)for(let j=i+1;j<list.length;j++){
+      const a=list[i],b=list[j];if(!a||!b||sportK(a.kind)!==sportK(b.kind))continue;
+      const switched=live(a)!==live(b),same=live(a)&&live(b)?grp[String(a.gid)]&&grp[String(a.gid)]===grp[String(b.gid)]:switched&&near(a,b)&&!took.has(live(a)?a:b);
+      if(!same)continue;
+      if(switched)took.add(live(a)?a:b); /* one old copy per new session: two real rides of the same length stay two */
+      const keep=live(a)&&grp[String(a.gid)]===String(a.gid)||!live(b)?a:b,drop=keep===a?b:a;
+      if(!spared){spared=true;const S=window.LDSync;if(S&&S.keepSpare)S.keepSpare(JSON.parse(JSON.stringify(st)),'Before two copies of the same workout were joined','safe');}
+      Object.keys(drop).forEach(k=>{if(k==='id'||k==='gid'||k==='gids')return;if(keep[k]==null||keep[k]==='')keep[k]=drop[k];});
+      if(drop.note&&!/ · Garmin$/.test(drop.note)&&/ · Garmin$/.test(keep.note||''))keep.note=drop.note; /* your own note wins over the import's */
+      keep.gids=Array.from(new Set((keep.gids||[String(keep.gid)]).concat(drop.gids||[],[String(drop.gid)])));
+      st.sessions=st.sessions.filter(z=>z!==drop);st.tomb=st.tomb||{};st.tomb[drop.id]=new Date().toISOString();
+      list[list.indexOf(drop)]=null;ch=true;
+    }
+  });
+  return ch;
+}
 /* Copy Garmin rows into the app state. Returns true when something changed. */
 function merge(){
   const st=LD.state,rows=cache.rows,sc=cache.scale||{};
@@ -47,15 +86,24 @@ function merge(){
     // resting HR: collected per week, one 7-day average entry per week
     const rhr=num(r.rhr);
     if(rhr!=null){const m=LD.monday(d);(weeks[m]=weeks[m]||[]).push({d:d,v:rhr});}
-    // cardio sessions
-    (r.activities||[]).forEach(a=>{
-      const gid=String(a.id||'');if(!gid||st.gdel[gid])return;
-      if(st.sessions.some(z=>z.gid===gid))return;
+    // cardio sessions: the same workout from two sources once (js/watch.js dedupe); a deletion holds for every id of it
+    ((dedRow(d)||{}).activities||[]).forEach(a=>{
+      const gid=String(a.id||''),ids=a.ids||[gid];if(!gid||ids.some(i=>st.gdel[i]))return;
+      const has=st.sessions.filter(z=>z.gid&&(ids.indexOf(String(z.gid))>=0||(z.gids||[]).some(i=>ids.indexOf(String(i))>=0)));
+      const vals={min:num(a.min)!=null?Math.round(a.min):null,dist:num(a.km)!=null?LD.r1(+a.km):null,w:num(a.watts)!=null?Math.round(a.watts):null,hr:num(a.hr)!=null?Math.round(a.hr):null};
+      if(has.length){ // known: only empty fields are filled in, feel and note stay
+        const z=has[0];Object.keys(vals).forEach(k=>{if(z[k]==null&&vals[k]!=null){z[k]=vals[k];ch=true;}});
+        if(ids.length>1){const g=Array.from(new Set((z.gids||[]).concat(ids,[String(z.gid)])));if(g.length!==(z.gids||[]).length){z.gids=g;ch=true;}}
+        return;
+      }
       const kind=kindFor(a,d);if(!kind)return;
-      st.sessions.push({id:'g'+gid,gid:gid,date:d,type:'cardio',kind:kind,min:num(a.min)!=null?Math.round(a.min):null,dist:num(a.km)!=null?LD.r1(+a.km):null,w:num(a.watts)!=null?Math.round(a.watts):null,hr:num(a.hr)!=null?Math.round(a.hr):null,feel:null,note:(a.name||'')+' · Garmin'});
+      const o=Object.assign({id:'g'+gid,gid:gid,date:d,type:'cardio',kind:kind},vals,{feel:null,note:(a.name||'')+' · Garmin'});
+      if(ids.length>1)o.gids=ids.slice();
+      st.sessions.push(o);
       ch=true;
     });
   });
+  if(fixDupes(st))ch=true;
   Object.keys(weeks).forEach(m=>{
     const es=st.bench.rhr=st.bench.rhr||[],end=LD.add(m,6),inWk=es.filter(e=>e.date>=m&&e.date<=end);
     if(inWk.some(e=>!e.g))return; // you entered one by hand this week
@@ -172,6 +220,6 @@ function latestWith(key){
   return null;
 }
 
-window.LDGarmin={curves:()=>latestWith('curves'),records:()=>latestWith('records'),merge:merge,refresh:refresh,hasData:()=>!!latestDate(),latest:latestDate,rows:()=>cache.rows,todayHtml:todayHtml,setupHtml:setupHtml,scaleHtml:scaleHtml};
+window.LDGarmin={curves:()=>latestWith('curves'),records:()=>latestWith('records'),merge:merge,refresh:refresh,hasData:()=>!!latestDate(),latest:latestDate,rows:dedRows,rawRows:()=>cache.rows,useRows:r=>{cache=Object.assign({},cache,{rows:r||{},scale:{}});}/* tests */,todayHtml:todayHtml,setupHtml:setupHtml,scaleHtml:scaleHtml};
 LD.render();
 })();
