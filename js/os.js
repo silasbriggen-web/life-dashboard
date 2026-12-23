@@ -47,6 +47,12 @@ function morning(t){
 }
 /* intervals.icu sleep quality: 1 is the best, 4 the worst (Audit 4), so it is shown as a word, not "1 / 4" */
 const SLEEPQ={1:'Great',2:'Good',3:'Average',4:'Poor'};
+/* when the brief was made, in local time ("Wed 23 Dec · 04:52"), and "outdated" after 30 h (the Action often runs late) */
+function briefAt(iso,now){
+  const g=new Date(iso);if(isNaN(g))return '';
+  const p=n=>String(n).padStart(2,'0'),day=g.getFullYear()+'-'+p(g.getMonth()+1)+'-'+p(g.getDate());
+  return LD.fmtS(day)+' · '+p(g.getHours())+':'+p(g.getMinutes())+((now||Date.now())-g>30*3600e3?' · outdated':'');
+}
 /* how long ago an ISO time was, in words ("12 min ago", "5 h ago", "3 days ago"); '' when unknown */
 function agoText(iso,now){
   const ms=(now||Date.now())-Date.parse(iso||'');if(!isFinite(ms))return '';
@@ -316,7 +322,7 @@ function today(){
     const it=B.items(t),list=[].concat(it.news.slice(0,3).map(x=>['SRF',x]),it.sport.slice(0,2).map(x=>['Sport',x]),it.science.slice(0,1).map(x=>['Study',x]));
     if(list.length)br=sec('Morning brief','<div class="os-list">'+list.map(q=>{const x=q[1],ok=/^https?:\/\//.test(x.l||'');
       return '<a class="os-r os-news"'+(ok?' href="'+esc(x.l)+'" target="_blank" rel="noopener"':'')+'><span class="os-src">'+q[0]+'</span><span class="os-rl">'+esc(x.t)+'</span></a>';}).join('')+'</div>',
-      it.at?'<span class="os-muted">'+esc(LD.fmtS(String(it.at).slice(0,10)))+'</span>':'');
+      it.at?'<span class="os-muted">'+esc(briefAt(it.at))+'</span>':'');
   }
   const gc=goalCard(t);
   h+='<div class="os-main"><div>'+sec('Today','<div class="os-panel os-hero-panel">'+tp+'</div>')+(dw(t)===6?sec('Week review',reviewHtml(mon)):'')+br+'</div><div>'+(gc?sec('Season goal',gc):'')+sec('Coming up','<div class="os-panel">'+cu+'</div>')

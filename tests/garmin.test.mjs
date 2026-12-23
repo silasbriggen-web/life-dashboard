@@ -45,6 +45,9 @@ g.LDSync = Object.assign({}, g.LDSync, { client: () => sb, user: () => (signedIn
 store[LD.KEY + '.weather8'] = JSON.stringify({ at: Date.now(), d: {
   daily: { time: [T], temperature_2m_max: [9], temperature_2m_min: [-3], precipitation_probability_max: [10], weather_code: [0] },
   hourly: { time: [T + 'T06:00', T + 'T17:00'], temperature_2m: [-2, 8], precipitation_probability: [0, 10], weather_code: [0, 0] } } });
+/* a morning brief made 40 hours ago */
+const briefMade = new Date(Date.now() - 40 * 3600e3);
+store[LD.KEY + '.brief'] = JSON.stringify({ at: Date.now(), d: { generated: briefMade.toISOString(), news: [{ t: 'Headline one', l: 'https://example.org/1', d: briefMade.toISOString() }], sport: [], science: [] } });
 for (const f of ['garmin', 'brief', 'os']) load(f);
 const G = g.LDGarmin;
 
@@ -137,6 +140,11 @@ await test('Audit 4: sleep quality 1 (best on intervals.icu) shows as "Great", n
   const h = el('#view').innerHTML.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   ok(/Quality Great/.test(h) && !/\/ 4/.test(h), (h.match(/Last night.{0,160}/) || [''])[0]);
   LD.ui.osD = null;
+});
+
+await test('Audit 4: the brief shows its local time and "outdated" after 30 h', async () => {
+  const t = todayText(), hm = String(briefMade.getHours()).padStart(2, '0') + ':' + String(briefMade.getMinutes()).padStart(2, '0');
+  ok(t.indexOf('· ' + hm + ' · outdated') >= 0, (t.match(/Morning brief.{0,80}/) || [''])[0]);
 });
 
 console.log(`\n${pass} passed, ${fail} failed`);

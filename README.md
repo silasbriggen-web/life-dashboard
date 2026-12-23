@@ -7,7 +7,7 @@ Offline nutzbar, mit optionalem Cloud-Sync (Supabase) und automatischem Garmin-I
 ```
 index.html, css/, js/, icons/, manifest.webmanifest, sw.js   → die App (GitHub Pages)
 supabase/schema.sql                                          → Datenbank für Sync + Garmin
-garmin/sync.py, .github/workflows/garmin.yml                 → holt Garmin-Werte 3× täglich
+garmin/sync_intervals.py, .github/workflows/garmin.yml       → holt Uhrwerte über intervals.icu (mehrmals täglich)
 ```
 
 > **Wichtig:** Das Repo ist öffentlich (GitHub Pages ist gratis nur für öffentliche Repos).
@@ -69,16 +69,32 @@ gewinnt die neuere Änderung; die andere Version liegt als *Spare copy* unter Mo
 
 ## 4. Garmin-Import
 
-Garmin bietet Privatpersonen keine offizielle Schnittstelle. Das Script nutzt die inoffizielle
-Bibliothek [`garminconnect`](https://pypi.org/project/garminconnect/) – also dieselbe Anmeldung wie
-connect.garmin.com. Es kann ausfallen, wenn Garmin etwas ändert; die App zeigt dann
-„Garmin data missing since …“.
+**Heute über intervals.icu** (`garmin/sync_intervals.py`): Garmin und Zwift sind dort offiziell verbunden, das
+Script liest die Werte über die API von intervals.icu. Secrets: `INTERVALS_ATHLETE_ID` und `INTERVALS_API_KEY`
+(intervals.icu → Settings → Developer Settings) plus die drei Supabase-Secrets aus 4b. Sind beide
+intervals-Secrets gesetzt, gewinnt dieser Weg; der alte Garmin-Login unten ist nur noch Reserve (seit Mitte
+Dezember 2026 meist 401).
+
+Jeder Lauf liest zuerst die gespeicherten Tage und führt zusammen: neuer Wert vor altem, alter Wert vor leer,
+Einheiten pro ID. Kann der alte Stand nicht gelesen werden, wird nichts hochgeladen. Einheiten ohne Dauer
+(Hüllen) werden nur gezählt; ab 2 in 7 Tagen zeigt Today «Watch details are missing since …».
+
+**Zeitpunkt:** GitHub startet geplante Läufe oft Stunden zu spät oder lässt sie aus. Geplant sind Läufe ab
+03:13 (Winter) bzw. 04:13 (Sommer) alle 30 Minuten, tagsüber weiter alle 30 Minuten und nachts einer über 30
+Tage. Today zeigt, wann der Import zuletzt geschrieben hat, und warnt, wenn die Uhrdaten älter als gestern
+sind oder 24 h kein Import kam. Pünktlich wird es erst mit einem Auslöser von aussen (Supabase `pg_cron`).
 
 Übernommen werden: Gewicht, Schlaf, Ruhepuls (Wochenmittel als Benchmark), VO₂max, Cardio-Einheiten
 (Lauf, Rad/Zwift, Schwimmen, Fussball, lange Wanderungen). Auf der Today-Seite erscheinen zusätzlich
-HRV, Body Battery und Schritte. **Werte, die du selbst eintippst, werden nie überschrieben.**
+HRV und Schritte. **Werte, die du selbst eintippst, werden nie überschrieben.**
 
-### 4a. Garmin-Token erzeugen (empfohlen, funktioniert auch mit 2-Faktor-Login)
+Lokal testen ohne Upload: `INTERVALS_ATHLETE_ID` und `INTERVALS_API_KEY` setzen, dann
+`python garmin/sync_intervals.py --dry-run` (gibt nur Feldnamen, Anzahlen und das JSON aus).
+
+**Reserve: alter Garmin-Login.** Garmin bietet Privatpersonen keine offizielle Schnittstelle. Das Script
+`garmin/sync.py` nutzt die inoffizielle Bibliothek [`garminconnect`](https://pypi.org/project/garminconnect/).
+
+### 4a. Garmin-Token erzeugen (nur für die Reserve)
 
 1. Python installieren (einmalig): in PowerShell `winget install Python.Python.3.12`, Terminal neu öffnen.
 2. Im Projektordner:
@@ -101,7 +117,9 @@ Repository → **Settings → Secrets and variables → Actions → New reposito
 
 | Name | Wert |
 |---|---|
-| `GARMIN_TOKENS` | Token aus 4a |
+| `INTERVALS_ATHLETE_ID` | intervals.icu → Settings → Developer Settings, z. B. `i123456` |
+| `INTERVALS_API_KEY` | gleiche Seite (**geheim**) |
+| `GARMIN_TOKENS` | nur Reserve: Token aus 4a |
 | `SUPABASE_URL` | Project URL aus Schritt 2 |
 | `SUPABASE_SERVICE_KEY` | Project Settings → API Keys → `service_role` (Legacy) oder ein `sb_secret_…` Key (**geheim**, nie in die App!) |
 | `SUPABASE_USER_ID` | Authentication → Users → deine User-ID (gibt es nach der ersten Anmeldung in der App) |
@@ -109,10 +127,10 @@ Repository → **Settings → Secrets and variables → Actions → New reposito
 ### 4c. Starten
 
 **Actions → Garmin import → Run workflow** (beim ersten Mal z. B. `30` Tage eintragen).
-Danach läuft er automatisch um ca. 06:30, 13:00 und 21:00. In der App: **More → Setup → Load Garmin data**
-oder einfach die App neu öffnen.
+Danach läuft er automatisch (Zeiten oben). In der App: **Settings → Garmin → Load Garmin data**,
+«Check now» auf Today oder einfach die App neu öffnen; die Meldung sagt, ob das Laden geklappt hat.
 
-Lokal testen ohne Upload: Umgebungsvariable `GARMIN_TOKENS` setzen und `python garmin/sync.py --dry-run`.
+Reserve lokal testen ohne Upload: Umgebungsvariable `GARMIN_TOKENS` setzen und `python garmin/sync.py --dry-run`.
 
 ## 5. Waage (Zepp Life) über Apple Health
 
