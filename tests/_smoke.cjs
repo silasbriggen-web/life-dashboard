@@ -351,6 +351,13 @@ try{
     ok(!/data-a="setOk"/.test(view()),'skipped day: no set rows');
     if(keep==='null')delete st.days[d];else st.days[d]=JSON.parse(keep);LD.ui.tab=tab;LD.ui.date=dt;LD.ui.tmode=tm;LD.render();}
    else ok(true,'no strength day in the next 2 weeks (skip test not run)');}
+  // 50 agents #05: a day set by the Claude import drops its skip / move, and the other side of the move goes back
+  {const d1=LD.add(t,20),d2=LD.add(t,21),k1=JSON.stringify(st.days[d1]||null),k2=JSON.stringify(st.days[d2]||null),id=LD.planFor(d2).id||'REST';
+   st.days[d1]={skip:true,why:'moved',movedTo:d2};st.days[d2]={plan:id,movedFrom:d1};
+   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"day","days":{"'+d2+'":"'+id+'"}}\n```';go('clCheck');go('clApply');
+   ok(!st.days[d1].skip&&!st.days[d1].movedTo,'source day of the move is back');
+   ok(st.days[d2].plan===id&&!st.days[d2].movedFrom,'target day keeps the imported session, no move link');
+   if(k1==='null')delete st.days[d1];else st.days[d1]=JSON.parse(k1);if(k2==='null')delete st.days[d2];else st.days[d2]=JSON.parse(k2);}
   // weight target band: import, chart, Today quick input
   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"rate","goals":{"weightRate":[1.2,0.8]}}\n```';
   go('clCheck');ok(/Weight target: 0\.8 to 1\.2 kg per month/.test(strip(view())),'import preview names the weight target');

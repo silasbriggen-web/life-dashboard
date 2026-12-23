@@ -1546,6 +1546,6 @@ function planPick(d,id){
   snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
   LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
 }
-window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness};
+window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness,unlinkMove:unlinkMove};
 LD.render();
 })();

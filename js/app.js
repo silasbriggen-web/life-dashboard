@@ -934,7 +934,8 @@ function clApply(x){
   }
   if(x.data)LL.applyData(state,x.data);
   if(x.exercises)c.exercises=Object.assign({},c.exercises||{},x.exercises);
-  Object.keys(x.days||{}).forEach(d=>{state.days[d]=state.days[d]||{};state.days[d].plan=x.days[d];});
+  /* a session set for a day replaces a skip, a move or a mode there; the other side of a move goes back too (50 agents #05) */
+  Object.keys(x.days||{}).forEach(d=>{const O=window.LDOS;if(O&&O.unlinkMove)O.unlinkMove(d,false);const z=state.days[d]=state.days[d]||{};z.plan=x.days[d];['skip','why','mode','movedTo','movedFrom'].forEach(k=>delete z[k]);});
   if(x.normal)c.normal=x.normal;
   if(x.runHint!=null)c.runHint=x.runHint;
   if(x.weightRate){state.settings.wrMin=x.weightRate[0];state.settings.wrMax=x.weightRate[1];}
