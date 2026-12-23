@@ -50,7 +50,7 @@ textarea.in{min-height:120px;font-size:14px;font-family:ui-monospace,Menlo,Conso
 .exh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
 .exm{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;font-size:13px;color:var(--muted);flex-wrap:wrap}
 .exm .in{width:84px;min-height:34px;padding:4px 8px;text-align:center;font-size:14px}
-.hint{color:var(--ok);font-weight:650}.hint.hold{color:var(--muted);font-weight:500}
+.hint{color:var(--ok);font-weight:650}.hint.hold{color:var(--muted);font-weight:500}.hint.down{color:var(--warn);font-weight:600}.exm.adv .hint{flex:1;min-width:0}.exm .ssel{min-height:34px;padding:4px 8px;font-size:14px}
 .set{display:grid;grid-template-columns:24px 1fr 1fr;gap:8px;align-items:center;margin-top:6px}
 .set>span{color:var(--muted);font-size:13px;text-align:center}
 .set .in{text-align:center}

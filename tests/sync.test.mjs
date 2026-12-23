@@ -315,6 +315,20 @@ await test('Offline on both, the earlier device syncs last: its older edit of th
   eq(B.s.days['2026-12-20'].note, 'A late');
   ok(B.spares()[0].state.days['2026-12-20'].note === 'B early');
 });
+await test('Weight steps per exercise (liftStep): different exercises on two devices are both kept, the same one → the newer edit', async () => {
+  const [A, B] = await pair(Object.assign(base(), { liftStep: { sq: 5 } }));
+  A.edit(s => { s.liftStep.bp = 2; });
+  B.edit(s => { s.liftStep.row = 1.25; });
+  B.edit(s => { s.liftStep.sq = 2.5; });
+  await A.sync(); await B.sync(); await A.sync();
+  const sorted = o => Object.keys(o).sort().map(k => [k, o[k]]);
+  for (const d of [A, B]) eq(sorted(d.s.liftStep), [['bp', 2], ['row', 1.25], ['sq', 2.5]], d.name);
+  // a device that never had the field (older version) does not remove it
+  const [C, E] = await pair(Object.assign(base(), { liftStep: { sq: 5 } }));
+  E.edit(s => { s.days['2026-12-26'] = { note: 'E' }; });
+  await C.sync(); await E.sync(); await C.sync();
+  eq(C.s.liftStep, { sq: 5 }); eq(E.s.liftStep, { sq: 5 });
+});
 await test('Sets of one session edited on two devices are merged set by set', async () => {
   const init = Object.assign(base(), { sessions: [{ id: 'g', sets: { sq: [{ kg: 100, r: 5 }, { kg: 100, r: 5 }, { kg: 100, r: 5 }] } }] });
   const [A, B] = await pair(init);

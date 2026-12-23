@@ -176,6 +176,27 @@ try{
     LD.ui.date=y;LD.ui.stm='B';LD.ui.armed='finish';go('finish');
     ok(!zy.min,'finishing an old day by hand gives it no clock duration');
     st.sessions=st.sessions.filter(q=>q!==zy);LD.ui.date=t;LD.ui.sum=null;}
+  // next weight: shown with its reason, only a tap puts it into the open sets; logged sets stay; pain: no increase; own step
+  {const ex=LD.EX.B.find(e=>!e.sec&&!e.bw),id=ex.id,hi=ex.r[1],lo=ex.r[0],L=window.LDLift,keepS=JSON.parse(JSON.stringify(st.sessions)),keepFb=st.fb;
+    const prev={id:'adv1',date:LD.add(t,-7),type:'B',sets:{}};prev.sets[id]=Array.from({length:ex.s},()=>({kg:40,reps:hi,rir:2}));st.sessions.push(prev);
+    const z=st.sessions.find(q=>q.date===t&&q.type==='B');z.sets[id]=[{kg:40,reps:hi}];
+    LD.ui.draft={};LD.ui.tab='train';LD.ui.date=t;LD.ui.tmode='B';LD.ui.sum=null;LD.render();
+    const up=L.advise(ex,{date:prev.date,sets:prev.sets[id]},{date:t}).v,txt=strip(view());
+    ok(up>40&&txt.includes('↑ Up to '+up+' kg × '+lo+' · '+ex.s+'×'+hi+' at RIR 2 last time'),'advice with its reason: '+(txt.match(/.{0,20}Up to.{0,60}/)||[''])[0]);
+    ok(view().includes('data-a="advUse" data-ex="'+id+'"'),'«Use» button for the open sets');
+    ok(!Object.keys(LD.ui.draft).length&&z.sets[id].length===1,'nothing changed by itself');
+    go('advUse',{ex:id});
+    ok(z.sets[id][0].kg===40&&z.sets[id][0].reps===hi&&z.sets[id].length===1,'the logged set stays as it was');
+    const dk=i=>(LD.ui.draft||{})[t+'|B|'+id+'|'+i]||{};
+    ok(dk(1).kg===up&&dk(1).reps===lo&&(ex.s<3||dk(ex.s-1).kg===up)&&!dk(0).kg,'the open sets get the advice as drafts: '+JSON.stringify(LD.ui.draft));
+    LD.render();ok(!view().includes('data-a="advUse" data-ex="'+id+'"'),'«Use» gone once the open sets show the advice');
+    LD.ui.draft={};st.fb=Object.assign({},keepFb||{});st.fb[t+'|main']={feel:5,pain:true,note:''};LD.render();
+    ok(strip(view()).includes('Stay at 40 kg · Pain noted: no increase'),'pain today: no increase');
+    st.fb=keepFb;LD.CHG.liftStep({dataset:{ex:id},value:'2'});
+    ok(st.liftStep[id]===2&&strip(view()).includes('↑ Up to 42 kg'),'own step: the advice on its grid');
+    ok(view().includes('data-a="stp" data-ex="'+id+'" data-i="1" data-f="kg" data-d="2"'),'+ / − use the own step');
+    LD.CHG.liftStep({dataset:{ex:id},value:'abc'});ok(st.liftStep[id]===2,'a bad step is not saved');
+    delete st.liftStep[id];st.sessions=keepS;LD.ui.draft={};LD.render();}
   // Spec 2 in the app: Garmin + Zwift give one session; feel stays when the second source comes later; a deleted
   // ride does not come back over the other source; old Garmin sessions next to the new intervals.icu ones are joined
   {const G=window.LDGarmin,d=LD.add(t,-2),keepS=JSON.parse(JSON.stringify(st.sessions)),keepDel=Object.assign({},st.gdel),keepTomb=Object.assign({},st.tomb);

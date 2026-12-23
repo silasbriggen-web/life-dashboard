@@ -123,7 +123,7 @@ function defaults(){return{
  settings:{theme:'auto',startWeight:null,wrMin:null,wrMax:null,wDismiss:null,lastExport:null,schedOpen:true,work:{on:false,start:'08:00',end:'17:00'}},
   days:{},weights:{},measures:[],
  bench:{},
- sessions:[],targets:{},weeks:{},wreviews:{},
+ sessions:[],targets:{},liftStep:{},weeks:{},wreviews:{},
  gsrc:{},gdel:{},
  tomb:{} // ids of deleted sessions, so a sync merge does not bring them back
 };}
@@ -233,18 +233,32 @@ function dayStat(m,f){return avg(weekDays(m).map(s=>((state.days[s]||{})[f])).fi
 function lastSession(tm,before){
   return state.sessions.filter(z=>z.type===tm&&z.date<before&&sessHasData(z)).sort((a,b)=>a.date<b.date?1:-1)[0];
 }
-function hintFor(ex,last){
-  if(!last)return null;
-  const sets=(last.sets[ex.id]||[]).filter(x=>x&&x.reps!=null);
-  if(!sets.length)return null;
-  const hi=ex.r[1];
-  const top=sets.length>=ex.s&&sets.every(x=>x.reps>=hi);
-  if(top){
-    if(ex.sec)return{up:true,text:'↑ add 5 s next time'};
-    const inc=ex.low?5:2.5,kg=Math.max.apply(null,sets.map(x=>x.kg||0));
-    return{up:true,text:'↑ +'+inc+' kg → '+r1(kg+inc)+(ex.bw?' kg added':' kg')};
-  }
-  return{up:false,text:'Hold the weight, aim for '+hi+(ex.sec?' s':' reps')+' in every set'};
+/* ---------- next weight (js/lift.js advise): shown with its reason, put into the open sets only by a tap ---------- */
+/* the exercise's own step (kg, seconds for timed sets), chosen in the log; null = the default */
+const ownStep=id=>{const v=(state.liftStep||{})[id];return typeof v==='number'&&v>0?v:null;};
+const painOn=d=>{const fb=state.fb||{},ci=(state.checkins||{})[d];return !!(ci&&ci.sick)||Object.keys(fb).some(k=>k.indexOf(d+'|')===0&&fb[k]&&fb[k].pain);};
+/* the day of a strength session for advise(): mode (Easy / Short), deload week, pain entry, today's red light */
+function dayCtx(tm,s){
+  const ph=LP.phaseAt(state.plan,s)||{},deload=weekDays(monday(s)).some(d=>(planFor(d)||{}).id==='DELOAD')||/deload/i.test(ph.name||'');
+  let red=false;
+  if(s===T()&&window.LDOS&&window.LDOS.assess){try{red=window.LDOS.assess(s).a==='red';}catch(e){}}
+  return {date:s,mode:tm?modeOf(tm,s):null,deload:deload,pain:painOn(s),red:red};
+}
+/* advice for one exercise on day s; pain noted after its last session counts too (no increase) */
+function adviceFor(ex,tm,s,dc){
+  const last=LL.lastOf(state.sessions,ex.id,tm,s);
+  return LL.advise(ex,last,Object.assign({date:s},dc||{},{step:ownStep(ex.id),pain:!!((dc&&dc.pain)||(last&&painOn(last.date)))}));
+}
+/* the step per exercise (what your gym can load): used by the advice and by + / − */
+function stepSel(ex){
+  const cur=LL.advStep(ex,ownStep(ex.id)),opts=ex.sec?[5,10,15,30]:[0.5,1,1.25,2,2.5,5,10];
+  if(opts.indexOf(cur)<0)opts.push(cur);
+  return '<label>Step <select class="sel ssel" data-chg="liftStep" data-ex="'+esc(ex.id)+'" aria-label="'+esc((ex.sec?'Seconds step, ':'Weight step, ')+ex.n)+'">'
+    +opts.sort((a,b)=>a-b).map(v=>'<option value="'+v+'"'+(v===cur?' selected':'')+'>'+v+(ex.sec?' s':' kg')+'</option>').join('')+'</select></label>';
+}
+function advText(ex,a){
+  const val=a.field==='kg'?(ex.bw?'+'+a.v+' kg':a.v+' kg'):a.v+' s';
+  return (a.dir==='up'?'↑ Up to ':a.dir==='down'?'↓ Down to ':'Stay at ')+val+(a.reps!=null?' × '+a.reps:'')+' · '+a.why;
 }
 /* rir: also the reps in reserve, e.g. "20×10 (RIR 2)" (for Claude) */
 function setsTxt(ex,sets,rir){
@@ -405,7 +419,7 @@ function setRow(tm,ex,i,v,sg){
   const kg=done?v.kg:(dr.kg!=null?dr.kg:(v.kg!=null?v.kg:sg.kg)),reps=done?v.reps:(dr.reps!=null?dr.reps:sg.reps),rir=done?v.rir:dr.rir;
   const who='set '+(i+1)+', '+ex.n; /* «kg, set 2, Bench press»: every field has its own name for VoiceOver and voice control */
   const stp=(f,val,ph,inm)=>{
-    const d=LL.stepOf(ex,f),a=' data-ex="'+id+'" data-i="'+i+'" data-f="'+f+'"',u=f==='kg'?(ex.bw?'+kg':'kg'):ex.sec?'s':'reps';
+    const d=LL.stepOf(ex,f,ownStep(ex.id)),a=' data-ex="'+id+'" data-i="'+i+'" data-f="'+f+'"',u=f==='kg'?(ex.bw?'+kg':'kg'):ex.sec?'s':'reps';
     return '<div class="stp"><button class="ib" data-a="stp"'+a+' data-d="'+(-d)+'" aria-label="'+esc((f==='kg'?'Less weight, ':'Fewer reps, ')+who)+'">−</button>'
       +'<span class="stp-f"><input class="in sin'+(done?'':' sug')+'" inputmode="'+inm+'" placeholder="'+ph+'"'+a+' value="'+esc(val!=null?val:'')+'" aria-label="'+esc((f==='kg'?(ex.bw?'Added kg':'kg'):ex.sec?'Seconds':'Reps')+', '+who)+'"><span class="u" aria-hidden="true">'+u+'</span></span>'
       +'<button class="ib" data-a="stp"'+a+' data-d="'+d+'" aria-label="'+esc((f==='kg'?'More weight, ':'More reps, ')+who)+'">+</button></div>';
@@ -446,15 +460,25 @@ function strengthHtml(tm,s){
   h+='<div class="tbar sm" id="tb"'+(tb?'':' hidden')+'>'+tb+'</div>';
   if(tpl.note)h+='<p class="sm muted">'+esc(tpl.note)+'</p>';
   if(md==='short')h+='<p class="sm"><b>Short version</b> · the first 3 exercises, 2 working sets each.</p>';
+  const dc=dayCtx(tm,s);
   const exHtml=(ex,k,list)=>{
-    const cur=(sess&&sess.sets[ex.id])||[],lastS=lastSetsFor(ex.id,tm,s),lastTxt=setsTxt(ex,lastS),hn=last&&last.sets[ex.id]?hintFor(ex,last):null;
+    const cur=(sess&&sess.sets[ex.id])||[],lastS=lastSetsFor(ex.id,tm,s),lastTxt=setsTxt(ex,lastS),adv=adviceFor(ex,tm,s,dc);
     const grp=ex.g?list.filter(e=>e.g===ex.g):[],gi=grp.indexOf(ex),ssTag=ex.g?String.fromCharCode(65+list.filter((e,j)=>j<k&&e.g&&e.g!==ex.g&&list.findIndex(f=>f.g===e.g)===j).length)+(gi+1):'';
     h+='<div class="ex'+(ex.opt?' opt':'')+(ex.g?' ss'+(gi===0?' ss-first':'')+(gi===grp.length-1?' ss-last':''):'')+'"><div class="exh"><div><h2 class="exn">'+esc(ex.n)+'</h2>'+(ex.opt?'<span class="optb">Optional</span>':'')+'<span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></div>'
       +'<span class="muted sm">'+esc(ex.s+' × '+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1])+(ex.sec?' s':'')+' · '+(grp.length>1&&gi<grp.length-1?'no rest → '+ssTag.slice(0,1)+(gi+2):'rest '+ex.rest))+'</span></div>';
     if(grp.length>1)h+='<div class="ssn"><span class="optb ss">'+esc(ssTag)+'</span>'+esc(gi===grp.length-1?'Superset with '+grp.filter(e=>e!==ex).map(e=>e.n).join(', ')+' · rest after this one':'Superset: go straight to '+grp[gi+1].n+', no rest')+'</div>';
     if(ex.note)h+='<div class="sm muted" style="margin-top:4px">'+esc(ex.note)+'</div>';
-    h+='<div class="exm"><span>'+(lastTxt?'Last: '+esc(lastTxt):'No previous session')+'</span>'+(ex.sec?'':'<label>Target <input class="in" inputmode="decimal" placeholder="kg" data-bind="targets|'+esc(ex.id)+'" data-t="n" value="'+esc(state.targets[ex.id]!=null?state.targets[ex.id]:'')+'"></label>')+'</div>';
-    if(hn)h+='<div class="exm" style="margin-top:4px"><span class="sm '+(hn.up?'hint':'hint hold')+'">'+esc(hn.text)+'</span></div>';
+    h+='<div class="exm"><span>'+(lastTxt?'Last: '+esc(lastTxt):'No previous session')+'</span>'+(ex.sec?'':'<label>Target <input class="in" inputmode="decimal" placeholder="kg" data-bind="targets|'+esc(ex.id)+'" data-t="n" value="'+esc(state.targets[ex.id]!=null?state.targets[ex.id]:'')+'"></label>')+stepSel(ex)+'</div>';
+    if(adv){
+      /* «Use» only when an open set shows something else than the advice; logged sets are never touched */
+      const sgOf=i=>LL.suggest(ex,lastS,i),diff=[];
+      for(let i=0;i<ex.s;i++){const v=cur[i]||{};if(v.reps!=null)continue;const dr=draftOf(tm,ex.id,i)||{},sg=sgOf(i),f=adv.field;
+        const shown=dr[f]!=null?dr[f]:(v[f]!=null?v[f]:sg[f]),rs=dr.reps!=null?dr.reps:sg.reps;
+        if(shown!==adv.v||(adv.reps!=null&&rs!==adv.reps))diff.push(i);}
+      const t=advText(ex,adv);
+      h+='<div class="exm adv" style="margin-top:4px"><span class="sm hint'+(adv.dir==='up'?'':adv.dir==='down'?' down':' hold')+'">'+esc(t)+'</span>'
+        +(diff.length?'<button class="ib t" data-a="advUse" data-ex="'+esc(ex.id)+'" aria-label="'+esc('Use '+t.split(' · ')[0].replace(/^[↑↓] /,'')+' for the open sets of '+ex.n)+'">Use</button>':'')+'</div>';
+    }
     const ln=LL.lastNote(state.sessions,ex.id,s);
     if(ln)h+='<div class="sm muted" style="margin-top:4px">Last note: '+esc(ln.text)+' <em>('+esc(fmtS(ln.date))+')</em></div>';
     h+=warmHtml(ex);
@@ -775,7 +799,7 @@ function claudeExport(){
     const last=lastSession(k,add(t,1));
     L.push(k+' · '+(TNAME[k]||'')+(last?' (last done '+last.date+')':' (not done yet)'));
     EX[k].forEach(ex=>{
-      const lt=last?setsTxt(ex,last.sets[ex.id]):'',h=last?hintFor(ex,last):null;
+      const lt=last?setsTxt(ex,last.sets[ex.id]):'',av=adviceFor(ex,k,add(t,1)),h=av?{text:'next: '+advText(ex,av)}:null;
       L.push('  - '+ex.id+' · '+ex.n+' · '+ex.s+'×'+ex.r[0]+'–'+ex.r[1]+(ex.sec?' s':'')+' · '+(ex.rest||'')+(ex.low?' · legs':'')+(ex.bw?' · bodyweight+':'')
         /* superset group, optional, swap group and alternatives: a template sent back replaces the whole template, so these must be visible */
         +(ex.g?' · superset '+ex.g:'')+(ex.opt?' · optional':'')+(ex.sg?' · swap group '+ex.sg:'')+(Array.isArray(ex.alt)&&ex.alt.length?' · alternatives '+ex.alt.map(a=>a&&a.id||a).join('/'):'')+(lt?' · last: '+lt:'')+(h?' · '+h.text:''));
@@ -1209,6 +1233,17 @@ const ACT={
    if(nx){const j=(z.sets[nx.id]||[]).findIndex((x,q)=>q<nx.s&&!(x&&x.reps!=null)),n=j<0?(z.sets[nx.id]||[]).length:j,row=document.getElementById('set-'+nx.id+'-'+n);
      if(row&&row.scrollIntoView&&n<nx.s)try{row.scrollIntoView({block:'center',behavior:calm()?'auto':'smooth'});}catch(x){}}
  },
+ /* «Use» next to the advice: its weight (seconds) into the sets still open, as drafts like + / −; logged sets stay */
+ advUse:t=>{
+   const id=t.dataset.ex,tm=ui.stm;if(!tm||!EXALL[id])return;
+   const sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm),ML=shownList(tm,sess,ui.date);
+   const ex=ML.list.concat(ML.rest).find(e=>e.id===id)||EXALL[id],a=adviceFor(ex,tm,ui.date,dayCtx(tm,ui.date));if(!a)return;
+   let n=0;
+   for(let i=0;i<ex.s;i++){const v=sess&&sess.sets[id]&&sess.sets[id][i];if(v&&v.reps!=null)continue;
+     draftSet(tm,id,i,a.field,a.v);if(a.reps!=null)draftSet(tm,id,i,'reps',a.reps);n++;}
+   render();
+   toast(n?(a.field==='kg'?(ex.bw?'+'+a.v+' kg':a.v+' kg'):a.v+' s')+' in '+n+' open set'+(n>1?'s':''):'All sets are logged');
+ },
  /* Undo of «taken back»: the set as it was, unless it was logged again meanwhile */
  setRedo:()=>{
    const u=ui.unset;ui.unset=null;if(!u)return;
@@ -1304,6 +1339,11 @@ const ACT={
  }
 };
 const CHG={
+ /* the step of an exercise (what the gym can load): kept per exercise, the template is not changed */
+ liftStep:t=>{
+   const id=t.dataset.ex,v=pnum(t.value);if(!EXALL[id]||v==null||!(v>0&&v<=50))return;
+   state.liftStep=state.liftStep&&typeof state.liftStep==='object'?state.liftStep:{};state.liftStep[id]=v;save();render();
+ },
  planSel:t=>{const s=ui.date;if(window.LDOS&&window.LDOS.planPick){window.LDOS.planPick(s,t.value||null);return;}setPath('days|'+s+'|plan',t.value||null);save();render();},
  testin:t=>{
    const id=t.dataset.id,s=t.dataset.date,b=BMD[id],raw=t.value.trim();
