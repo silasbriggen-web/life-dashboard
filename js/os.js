@@ -118,19 +118,26 @@ function ringSvg(f,label,col,w){
   w=w||140;const r=w/2-9,c=2*Math.PI*r;f=f==null?0:Math.max(0,Math.min(1,f));
   return '<svg width="'+w+'" height="'+w+'" viewBox="0 0 '+w+' '+w+'" role="img" aria-label="'+esc(label)+'"><circle cx="'+w/2+'" cy="'+w/2+'" r="'+r+'" fill="none" stroke="var(--os-track)" stroke-width="7"/><circle cx="'+w/2+'" cy="'+w/2+'" r="'+r+'" fill="none" stroke="'+(col||'var(--os-ink)')+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+(c*f).toFixed(1)+' '+c.toFixed(1)+'" transform="rotate(-90 '+w/2+' '+w/2+')"/></svg>';
 }
+/* chart width in viewBox units: on phones about the real width of the panel, so 12 px text stays 12 px (a 640 wide
+   chart squeezed to 310 px made it 5 px); larger screens scale down to 12 px in fitCharts (js/app.js) */
+const cw=w=>window.innerWidth<900?Math.max(240,Math.min(w,(window.innerWidth||390)-76)):w;
+/* an axis number: whole numbers for wide ranges, one decimal for narrow ones (sleep 7.2–7.9 h, weight) */
+const axisFmt=span=>v=>span<4?String(Math.round(v*10)/10):String(Math.round(v));
 function lineSvg(sets,o){
   o=o||{};
-  const W=o.w||260,H=o.h||110,L=o.axis===false?4:26,R=6,Tp=8,B=o.dates===false?6:18;
+  const full=o.dates!==false,W=full?cw(o.w||260):(o.w||260),H=o.h||110,L=o.axis===false?4:(o.fy?40:30),R=8,Tp=10,B=full?22:6;
   const all=[].concat.apply([],sets.map(s=>s.pts.filter(p=>p.v!=null)));
   if(all.length<2)return empty('Not enough data yet.');
   let lo=Math.min.apply(null,all.map(p=>p.v)),hi=Math.max.apply(null,all.map(p=>p.v));
   if(o.band){lo=Math.min(lo,o.band[0]);hi=Math.max(hi,o.band[1]);}
-  const pad=(hi-lo)*.18||1;lo-=pad;hi+=pad;
-  const n=sets[0].pts.length,x=i=>L+(W-L-R)*i/Math.max(1,n-1),y=v=>Tp+(H-Tp-B)*(1-(v-lo)/(hi-lo));
+  const span=hi-lo,fy=o.fy||axisFmt(span),unit=o.unit||'';
+  const pad=span*.18||1;lo-=pad;hi+=pad;
+  /* o.invert: the smaller value on top (a faster pace), as in the pace curve */
+  const n=sets[0].pts.length,x=i=>L+(W-L-R)*i/Math.max(1,n-1),y=v=>{const f=(v-lo)/(hi-lo);return Tp+(H-Tp-B)*(o.invert?f:1-f);};
   let s='<svg class="os-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'')+'">';
-  if(o.band)s+='<rect x="'+L+'" width="'+(W-L-R)+'" y="'+y(o.band[1]).toFixed(1)+'" height="'+Math.max(1,y(o.band[0])-y(o.band[1])).toFixed(1)+'" fill="var(--os-ink)" opacity=".08" rx="3"/>';
-  if(o.axis!==false)[lo+pad,hi-pad].forEach(v=>{s+='<text x="'+(L-6)+'" y="'+(y(v)+3).toFixed(1)+'" text-anchor="end">'+Math.round(v)+'</text>';});
-  if(o.dates!==false)s+='<text x="'+L+'" y="'+(H-3)+'">'+esc(LD.fmtS(sets[0].pts[0].d))+'</text><text x="'+(W-R)+'" y="'+(H-3)+'" text-anchor="end">'+esc(LD.fmtS(sets[0].pts[n-1].d))+'</text>';
+  if(o.band)s+='<rect x="'+L+'" width="'+(W-L-R)+'" y="'+Math.min(y(o.band[0]),y(o.band[1])).toFixed(1)+'" height="'+Math.max(1,Math.abs(y(o.band[0])-y(o.band[1]))).toFixed(1)+'" fill="var(--os-ink)" opacity=".08" rx="3"/>';
+  if(o.axis!==false)[lo+pad,(lo+hi)/2,hi-pad].forEach(v=>{s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v).toFixed(1)+'" y2="'+y(v).toFixed(1)+'" class="os-grid"/><text x="'+(L-6)+'" y="'+(y(v)+4).toFixed(1)+'" text-anchor="end">'+esc(fy(v))+'</text>';});
+  if(full)s+='<text x="'+L+'" y="'+(H-4)+'">'+esc(LD.fmtS(sets[0].pts[0].d))+'</text><text x="'+(W-R)+'" y="'+(H-4)+'" text-anchor="end">'+esc(LD.fmtS(sets[0].pts[n-1].d))+'</text>';
   sets.forEach((st,k)=>{
     let path='',pen=false;
     st.pts.forEach((p,i)=>{if(p.v==null){if(!o.connect)pen=false;return;}path+=(pen?'L':'M')+x(i).toFixed(1)+' '+y(p.v).toFixed(1)+' ';pen=true;});
@@ -138,22 +145,29 @@ function lineSvg(sets,o){
     if(k===0){const vs=st.pts.map((p,i)=>({p:p,i:i})).filter(q=>q.p.v!=null),lq=vs[vs.length-1];if(!lq)return;
       s+='<circle cx="'+x(lq.i).toFixed(1)+'" cy="'+y(lq.p.v).toFixed(1)+'" r="3.5" fill="'+(st.col||'var(--os-ink)')+'" stroke="var(--os-ring)" stroke-width="2"/>';}
   });
+  /* tap, hover or arrow keys: date and value of each day with data (js/app.js chartPick) */
+  if(full){const step=(W-L-R)/Math.max(1,n-1),tf=o.ft||fy;
+    for(let i=0;i<n;i++){const vals=sets.map(st=>({st:st,v:st.pts[i]&&st.pts[i].v})).filter(q=>q.v!=null);if(!vals.length)continue;
+      const tip=LD.fmtD(sets[0].pts[i].d)+' · '+vals.map(q=>(q.st.name?q.st.name+' ':'')+tf(q.v)+unit).join(' · ');
+      s+='<g class="os-hit" data-tip="'+esc(tip)+'"><rect x="'+Math.max(0,x(i)-step/2).toFixed(1)+'" y="0" width="'+Math.max(6,step).toFixed(1)+'" height="'+H+'" fill="transparent"/><circle class="os-mk" cx="'+x(i).toFixed(1)+'" cy="'+y(vals[0].v).toFixed(1)+'" r="4.5"/></g>';}
+    return LD.chartWrap(s+'</svg>',o.label);}
   return s+'</svg>';
 }
 function barsSvg(items,o){
   o=o||{};
-  const W=o.w||260,H=o.h||96,B=o.fs?o.fs+8:18,Tp=6,n=items.length,gap=n>10?4:10,bw=(W-gap*(n-1))/n;
+  const W=cw(o.w||260),H=o.h||96,B=22,Tp=6,n=items.length,gap=n>10?4:Math.min(10,W/n/4),bw=(W-gap*(n-1))/n;
   const mx=Math.max(o.min||1,Math.max.apply(null,items.map(i=>i.v||0)));
   const y=v=>Tp+(H-Tp-B)*(1-v/mx);
+  /* o.every: only every n-th label (and the last); narrow phones show fewer labels so they do not run into each other */
+  const every=o.every||(W/n<34?Math.ceil(34/(W/n)):1);
   let s='<svg class="os-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'')+'">';
   if(o.ref!=null&&o.ref<=mx)s+='<line x1="0" x2="'+W+'" y1="'+y(o.ref).toFixed(1)+'" y2="'+y(o.ref).toFixed(1)+'" stroke="var(--os-ink)" stroke-dasharray="2 5" opacity=".45"/>';
   items.forEach((it,i)=>{
     const x0=i*(bw+gap),v=it.v||0,top=y(v);
-    s+='<rect x="'+x0.toFixed(1)+'" y="'+(v?top:H-B-4).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+(v?Math.max(4,H-B-top):4).toFixed(1)+'" rx="'+Math.min(6,bw/2).toFixed(1)+'" fill="var(--os-ink)" opacity="'+(v?(it.dim?.38:.92):.18)+'"><title>'+esc(it.tip||'')+'</title></rect>';
-    /* o.every: only every n-th label (and the last), o.fs: label size in viewBox units */
-    if(it.l&&(!o.every||i%o.every===(n-1)%o.every))s+='<text x="'+(x0+bw/2).toFixed(1)+'" y="'+(H-3)+'" text-anchor="middle"'+(o.fs?' style="font-size:'+o.fs+'px"':'')+'>'+esc(it.l)+'</text>';
+    s+='<g class="os-hit" data-tip="'+esc(it.tip||'')+'"><rect x="'+x0.toFixed(1)+'" y="0" width="'+bw.toFixed(1)+'" height="'+(H-B)+'" fill="transparent"/><rect class="os-bar" x="'+x0.toFixed(1)+'" y="'+(v?top:H-B-4).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+(v?Math.max(4,H-B-top):4).toFixed(1)+'" rx="'+Math.min(6,bw/2).toFixed(1)+'" fill="var(--os-ink)" opacity="'+(v?(it.dim?.38:.92):.18)+'"><title>'+esc(it.tip||'')+'</title></rect></g>';
+    if(it.l&&i%every===(n-1)%every)s+='<text x="'+(x0+bw/2).toFixed(1)+'" y="'+(H-4)+'" text-anchor="middle">'+esc(it.l)+'</text>';
   });
-  return s+'</svg>';
+  return LD.chartWrap(s+'</svg>',o.label);
 }
 
 /* ---------- training data ---------- */
@@ -962,24 +976,29 @@ function trend(key,lab,unit,pts,o){
   const fmt=o.fmt||(v=>Math.round(v*10)/10);
   const dl=last!=null&&first!=null&&vals.length>1?last-first:null,good=dl==null||dl===0?'':((o.lowGood?dl<0:dl>0)?' up':' down');
   let h='<button class="os-tr" '+(o.go||goD('m',key))+'><span class="os-tl"><b>'+lab+'</b><small>'+(o.sub||'')+'</small></span>'
-    +'<span class="os-ts">'+(vals.length>1?lineSvg([{pts:pts}],{label:lab,h:36,axis:false,dates:false,connect:1}):'')+'</span>'
+    +'<span class="os-ts">'+(vals.length>1?lineSvg([{pts:pts}],{label:lab,w:90,h:36,axis:false,dates:false,connect:1,band:o.band}):'')+'</span>'
     +'<span class="os-tv"><b>'+(last!=null?fmt(last):'–')+'</b>'+(unit?'<small>'+unit+'</small>':'')+(dl!=null?'<em class="'+good+'">'+(dl>0?'+':dl<0?'−':'±')+fmt(Math.abs(dl))+'</em>':'')+'</span><span class="os-chev" aria-hidden="true">›</span></button>';
   return h;
 }
 /* ================= PERFORMANCE: volume by sport ================= */
 function stackSvg(items,o){
-  o=o||{};const W=o.w||760,H=o.h||190,B=18,Tp=6,n=items.length,gap=n>14?3:8,bw=(W-gap*(n-1))/n;
+  o=o||{};const W=cw(o.w||760),H=o.h||190,B=22,Tp=8,L=30,n=items.length,gap=n>14?3:Math.min(8,(W-L)/n/4),bw=(W-L-gap*(n-1))/n;
   const mx=Math.max(1,Math.max.apply(null,items.map(i=>i.parts.reduce((a,q)=>a+q.v,0))));
-  const sc=v=>(H-Tp-B)*v/mx;
+  const sc=v=>(H-Tp-B)*v/mx,every=W/n<34?Math.ceil(34/(W/n)):1;
   let s='<svg class="os-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(o.label||'')+'">';
+  /* a scale: lines at round hours (2, 5 or 10 h apart) with their value */
+  const st=mx>20?10:mx>8?5:mx>3?2:1;
+  for(let v=st;v<=mx;v+=st){const yy=(H-B-sc(v)).toFixed(1);s+='<line x1="'+L+'" x2="'+W+'" y1="'+yy+'" y2="'+yy+'" class="os-grid"/><text x="'+(L-6)+'" y="'+(+yy+4).toFixed(1)+'" text-anchor="end">'+v+' h</text>';}
   items.forEach((it,i)=>{
-    const x0=i*(bw+gap);let y=H-B,tot=0;
+    const x0=L+i*(bw+gap);let y=H-B,tot=0,g='';
     it.parts.forEach(q=>{if(!q.v)return;const hh=sc(q.v);y-=hh;tot+=q.v;
-      s+='<rect x="'+x0.toFixed(1)+'" y="'+(y+1).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+Math.max(1,hh-2).toFixed(1)+'" rx="3" fill="'+q.col+'" opacity="'+(it.dim?.5:.95)+'"><title>'+esc(it.tip+' · '+q.l+' '+q.v.toFixed(1)+' h')+'</title></rect>';});
-    if(!tot)s+='<rect x="'+x0.toFixed(1)+'" y="'+(H-B-4)+'" width="'+bw.toFixed(1)+'" height="4" rx="2" fill="var(--os-ink)" opacity=".18"/>';
-    if(it.l)s+='<text x="'+(x0+bw/2).toFixed(1)+'" y="'+(H-3)+'" text-anchor="middle">'+esc(it.l)+'</text>';
+      g+='<rect x="'+x0.toFixed(1)+'" y="'+(y+1).toFixed(1)+'" width="'+bw.toFixed(1)+'" height="'+Math.max(1,hh-2).toFixed(1)+'" rx="3" fill="'+q.col+'" opacity="'+(it.dim?.5:.95)+'"><title>'+esc(it.tip+' · '+q.l+' '+q.v.toFixed(1)+' h')+'</title></rect>';});
+    if(!tot)g+='<rect x="'+x0.toFixed(1)+'" y="'+(H-B-4)+'" width="'+bw.toFixed(1)+'" height="4" rx="2" fill="var(--os-ink)" opacity=".18"/>';
+    const tip=it.tip+(tot?' · '+it.parts.filter(q=>q.v).map(q=>q.l+' '+q.v.toFixed(1)+' h').join(', '):'');
+    s+='<g class="os-hit" data-tip="'+esc(tip)+'"><rect x="'+x0.toFixed(1)+'" y="0" width="'+bw.toFixed(1)+'" height="'+(H-B)+'" fill="transparent"/>'+g+'</g>';
+    if(it.l&&i%every===(n-1)%every)s+='<text x="'+(x0+bw/2).toFixed(1)+'" y="'+(H-4)+'" text-anchor="middle">'+esc(it.l)+'</text>';
   });
-  return s+'</svg>';
+  return LD.chartWrap(s+'</svg>',o.label);
 }
 function perf(t){
   const R=LD.ui.osPR||84,from=LD.add(t,-R+1),list=done(from,t),r=rows();
@@ -1026,7 +1045,7 @@ function formHtml(t){
   if(C.filter(p=>p.v!=null).length<14||A.filter(p=>p.v!=null).length<14)return '';
   const lc=C.filter(p=>p.v!=null).pop().v,la=A.filter(p=>p.v!=null).pop().v,tsb=lc-la;
   const st=tsb>5?'fresh':tsb>=-10?'neutral':tsb>=-30?'building':'very tired';
-  const chart=lineSvg([{pts:C},{pts:A,dash:1,col:'var(--os-ink2)'}],{label:'Fitness and fatigue, 90 days',h:150,w:420,connect:1});
+  const chart=lineSvg([{pts:C,name:'Fitness'},{pts:A,dash:1,col:'var(--os-ink2)',name:'Fatigue'}],{label:'Fitness and fatigue, 90 days',h:150,w:420,connect:1,fy:v=>String(Math.round(v))});
   return sec('Fitness, fatigue, form · 90 days','<div class="os-panel os-pad">'+chart
     +'<div class="os-legend"><span><i class="os-li1"></i>Fitness (CTL)</span><span><i class="os-li2"></i>Fatigue (ATL)</span></div>'
     +statsGrid([stat('Fitness',Math.round(lc),'CTL'),stat('Fatigue',Math.round(la),'ATL'),stat('Form',(tsb>0?'+':tsb<0?'−':'')+Math.abs(Math.round(tsb)),'TSB',st)])
@@ -1034,7 +1053,7 @@ function formHtml(t){
 }
 /* a curve on a log x axis; o.invert puts the smaller value (faster pace) at the top */
 function curveSvg(sets,o){
-  const W=360,H=170,L=38,R=8,Tp=8,B=22,pts=[].concat.apply([],sets.map(s=>s.x.map((x,i)=>({x:x,v:s.v[i]}))));
+  const W=cw(360),H=170,L=44,R=10,Tp=10,B=22,pts=[].concat.apply([],sets.map(s=>s.x.map((x,i)=>({x:x,v:s.v[i]}))));
   if(pts.length<3)return '';
   const xl=Math.log(Math.min.apply(null,pts.map(p=>p.x))),xh=Math.log(Math.max.apply(null,pts.map(p=>p.x)));
   let lo=Math.min.apply(null,pts.map(p=>p.v)),hi=Math.max.apply(null,pts.map(p=>p.v));const pad=(hi-lo)*.1||1;lo-=pad;hi+=pad;
@@ -1044,9 +1063,10 @@ function curveSvg(sets,o){
   o.ticks.forEach(q=>{if(Math.log(q[0])<xl-1e-9||Math.log(q[0])>xh+1e-9)return;s+='<text x="'+X(q[0]).toFixed(1)+'" y="'+(H-4)+'" text-anchor="middle">'+q[1]+'</text>';});
   sets.forEach(st=>{
     s+='<path d="'+st.x.map((x,i)=>(i?'L':'M')+X(x).toFixed(1)+' '+Y(st.v[i]).toFixed(1)).join(' ')+'" fill="none" stroke="'+(st.col||'var(--os-ink)')+'" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"'+(st.dash?' stroke-dasharray="4 4"':'')+'/>';
-    st.x.forEach((x,i)=>{s+='<circle cx="'+X(x).toFixed(1)+'" cy="'+Y(st.v[i]).toFixed(1)+'" r="2.4" fill="'+(st.col||'var(--os-ink)')+'"><title>'+esc(o.tip(x,st.v[i]))+'</title></circle>';});
+    st.x.forEach((x,i)=>{const tp=(st.dash?'Last 42 days':'12 months')+' · '+o.tip(x,st.v[i]);
+      s+='<g class="os-hit" data-tip="'+esc(tp)+'"><circle cx="'+X(x).toFixed(1)+'" cy="'+Y(st.v[i]).toFixed(1)+'" r="12" fill="transparent"/><circle class="os-dotc" cx="'+X(x).toFixed(1)+'" cy="'+Y(st.v[i]).toFixed(1)+'" r="2.4" fill="'+(st.col||'var(--os-ink)')+'"><title>'+esc(tp)+'</title></circle></g>';});
   });
-  return s+'</svg>';
+  return LD.chartWrap(s+'</svg>',o.label);
 }
 function curvesHtml(){
   const cv=(GX().curves&&GX().curves())||{},out=[];
@@ -1159,7 +1179,7 @@ const METRIC={
 function metricBody(key,pts,o){
   const M=METRIC[key]||{l:key,u:'',f:v=>v},s=sumStats(pts);
   if(!s)return empty('No data in this range yet.');
-  let h=P(lineSvg([{pts:pts}],{label:M.l,band:M.band||(M.nband&&normalRange()?normalRange()[M.nband]:null),h:200,w:640,connect:1}));
+  let h=P(lineSvg([{pts:pts}],{label:M.l,band:M.band||(M.nband&&normalRange()?normalRange()[M.nband]:null),h:200,w:640,connect:1,unit:M.u?' '+M.u:'',ft:v=>String(M.f(v))}));
   h+=sec('Numbers',P(statsGrid([stat('Latest',M.f(s.last),M.u),stat('Average',M.f(s.avg),M.u),stat('Lowest',M.f(s.min),M.u,LD.fmtS(s.minD)),stat('Highest',M.f(s.max),M.u,LD.fmtS(s.maxD)),
     s.ch!=null?stat('Change',{h:'<span class="'+(((M.low?s.ch<0:s.ch>0))?'os-up':'os-down')+'">'+(s.ch>0?'+':'')+esc(M.f(s.ch))+'</span>'},M.u,'second half vs first half'):null,stat('Days with data',s.n,'')])));
   if(!o||!o.noWeeks){const w=weeklyAvg(key,8,LD.T()).filter(x=>x.v!=null);
@@ -1223,7 +1243,7 @@ function weekDetail(mon){
     stat('Strength sets',sets,'',strN.length+(strN.length===1?' session':' sessions')),...['Run','Ride','Other'].filter(k=>mix[k]).map(k=>stat(k,Math.round(mix[k]),'min'))])));
   h+=sec('Day by day',P('<div class="os-list">'+list+'</div>'));
   const C=series('ctl',42,LD.add(mon,6)),A=series('atl',42,LD.add(mon,6));
-  if(C.some(p=>p.v!=null))h+=sec('Fitness and fatigue',P(lineSvg([{pts:C},{pts:A,col:'var(--os-ink2)',dash:1}],{label:'Fitness and fatigue',h:160,w:640})+'<div class="os-legend"><span><i class="os-li1"></i>Fitness</span><span><i class="os-li2"></i>Fatigue</span></div>'));
+  if(C.some(p=>p.v!=null))h+=sec('Fitness and fatigue',P(lineSvg([{pts:C,name:'Fitness'},{pts:A,col:'var(--os-ink2)',dash:1,name:'Fatigue'}],{label:'Fitness and fatigue',h:160,w:640,fy:v=>String(Math.round(v))})+'<div class="os-legend"><span><i class="os-li1"></i>Fitness</span><span><i class="os-li2"></i>Fatigue</span></div>'));
   return h;
 }
 function actDetail(id,d){
@@ -1252,8 +1272,11 @@ function actDetail(id,d){
     const key=run?'pace':(same.some(q=>q.watts)?'watts':'hr');
     const val=q=>key==='pace'?(q.km&&q.min?q.min/q.km:null):q[key];
     const pts=same.map(q=>({d:q.d,v:val(q)}));
-    h+=sec('Compared with your last '+same.length+' '+(k==='Other'?'sessions':k.toLowerCase()+'s'),P(lineSvg([{pts:pts}],{label:'Trend',h:150,w:640,connect:1})
-      +'<p class="os-note">'+(key==='pace'?'Pace in min/km (lower is faster).':key==='watts'?'Average power in watts.':'Average heart rate.')+'</p>'
+    /* pace: m:ss per km (not whole minutes), faster on top like the pace curve */
+    const mss=v=>{const t=Math.round(v*60);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
+    const po=key==='pace'?{fy:mss,invert:1,unit:' /km'}:key==='watts'?{unit:' W',fy:v=>String(Math.round(v))}:{unit:' bpm',fy:v=>String(Math.round(v))};
+    h+=sec('Compared with your last '+same.length+' '+(k==='Other'?'sessions':k.toLowerCase()+'s'),P(lineSvg([{pts:pts}],Object.assign({label:'Trend',h:150,w:640,connect:1},po))
+      +'<p class="os-note">'+(key==='pace'?'Pace in min/km, faster is higher.':key==='watts'?'Average power in watts.':'Average heart rate.')+'</p>'
       +tbl(['Date','Time',run?'Pace':'Power','HR','EF'],same.slice().reverse().map(q=>[(q.d===d&&String(q.id)===String(a.id)?'<b>':'')+LD.fmtS(q.d)+(q.d===d&&String(q.id)===String(a.id)?'</b>':''),hm(q.min),run?(q.km&&q.min?pace(q.min,q.km):'–'):(q.watts?Math.round(q.watts)+' W':'–'),q.hr?Math.round(q.hr):'–',q.ef?(+q.ef).toFixed(2):'–']))));
   }
   return h;
@@ -1284,7 +1307,7 @@ function liftDetail(exId){
     iso?(repRec?stat('Rep record',repRec.r,'reps','at '+(ex.bw?'BW':best.kg+' kg')):null):(last?stat('Est. max (latest)',LD.r1(last.v),'kg',top&&top!==last?'best '+LD.r1(top.v)+' kg':''):null),
     vol.length?stat('Last volume',Math.round(vol[vol.length-1].v),'kg','sets × reps × kg'):null,stat('Plan',ex.s+'×'+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1]),'','rest '+ex.rest)])
     +(odd.size?'<p class="os-note">Left out as an outlier (another unit?): '+esc(Array.from(odd).map(d=>LD.fmtS(d)).join(', '))+'.</p>':'')));
-  if(!iso&&es.length>1)h+=sec('Estimated max',P(lineSvg([{pts:es.map(e=>({d:e.date,v:e.v}))}],{label:'Estimated max',h:170,w:640,connect:1})));
+  if(!iso&&es.length>1)h+=sec('Estimated max',P(lineSvg([{pts:es.map(e=>({d:e.date,v:e.v}))}],{label:'Estimated max',h:170,w:640,connect:1,unit:' kg',ft:v=>String(LD.r1(v))})));
   if(vol.length>1){const vs=vol.slice(-12);h+=sec('Volume per session',P(barsSvg(vs.map(v=>({l:LD.fmtS(v.d),v:v.v,tip:LD.fmtS(v.d)+' · '+Math.round(v.v)+' kg'})),{label:'Volume',h:130,w:420,fs:13,every:vs.length>6?2:1})));}
   if(ss.length)h+=sec('Sessions',P(tbl(['Date','Sets','Volume'],ss.slice(-10).reverse().map(z=>[LD.fmtS(z.date)+(odd.has(z.date)?' <em class="os-muted">outlier</em>':''),esc(LD.setsTxt(ex,z.sets[exId])),Math.round(z.sets[exId].reduce((a,x)=>a+((x&&x.reps!=null)?(x.kg||0)*x.reps:0),0))+' kg']))));
   return h;
@@ -1492,6 +1515,6 @@ function planPick(d,id){
   snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
   LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
 }
-window.LDOS={detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots};
+window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots};
 LD.render();
 })();

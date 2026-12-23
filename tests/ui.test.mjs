@@ -138,6 +138,40 @@ test('rest timer and values not ticked yet survive a reload of the app', async (
   await tick(); ok(wl.live === 0, 'no lock left');
 });
 
+test('pace chart: m:ss on the axis (not whole minutes), faster on top, date and value per point', () => {
+  const O = g.LDOS, d = i => LD.add(T, -30 + i * 3);
+  const pts = [5.2, 5.5, 5.9, 5.35].map((v, i) => ({ d: d(i), v }));
+  const mss = v => { const t = Math.round(v * 60); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  const s = O.lineSvg([{ pts }], { label: 'Trend', w: 640, h: 150, fy: mss, invert: 1, unit: ' /km' });
+  const labs = [...s.matchAll(/text-anchor="end">([^<]+)</g)].map(m => m[1]);
+  ok(labs.includes('5:12') && labs.includes('5:54'), 'axis in m:ss: ' + labs.join(', '));
+  const yOf = v => +s.match(new RegExp('y="([\\d.]+)" text-anchor="end">' + v + '<'))[1];
+  ok(yOf('5:12') < yOf('5:54'), 'faster pace higher up');
+  ok((s.match(/class="os-hit"/g) || []).length === 4, 'one tap target per run');
+  ok(s.includes('data-tip="' + LD.fmtD(d(0)) + ' · 5:12 /km"'), 'tip with date and pace');
+  ok(/class="os-chart" tabindex="0"/.test(s) && s.includes('os-tipout'), 'focusable, with a read-out');
+});
+test('narrow ranges get a decimal on the axis; phone charts are as wide as the panel', () => {
+  const pts = [7.2, 7.6, 7.9].map((v, i) => ({ d: LD.add(T, -i), v }));
+  const s = g.LDOS.lineSvg([{ pts }], { label: 'Sleep', w: 640, h: 150 });
+  const labs = [...s.matchAll(/text-anchor="end">([^<]+)</g)].map(m => m[1]);
+  labs.length = 3; /* the three axis numbers (the end date is the last right-aligned text) */
+  ok(new Set(labs).size === 3 && labs.some(l => l.includes('.')), 'distinct decimal labels: ' + labs.join(', '));
+  ok(/viewBox="0 0 314 150"/.test(s), 'viewBox width follows the 390 px phone: ' + s.match(/viewBox="[^"]+"/)[0]);
+});
+test('a chart point can be picked by tap and by arrow keys', () => {
+  const mkHit = tip => { const h = { tip, on: false, classList: { toggle: (c, v) => { h.on = v; } }, getAttribute: () => tip }; return h; };
+  const hits = ['a', 'b', 'c'].map(mkHit), out = { textContent: '' };
+  const box = { dataset: {}, classList: { contains: c => c === 'os-chart' }, querySelectorAll: () => hits, querySelector: () => out };
+  hits.forEach(h => { h.closest = s => (s === '.os-hit' ? h : s === '.os-chart' ? box : null); });
+  send('click', { target: hits[1] });
+  ok(out.textContent === 'b' && hits[1].on, 'tap shows that point');
+  send('keydown', { key: 'ArrowRight', target: box }); ok(out.textContent === 'c', 'right arrow: next point');
+  send('keydown', { key: 'Home', target: box }); ok(out.textContent === 'a' && hits[0].on && !hits[2].on, 'Home: first point');
+  LD.ui.tab = 'train'; LD.ui.date = T; send('keydown', { key: 'ArrowLeft', target: { closest: s => (/os-chart/.test(s) ? box : null), classList: { contains: () => false } } });
+  ok(LD.ui.date === T, 'arrows on a chart do not change the day');
+});
+
 (async () => {
   for (const [name, fn] of queue) {
     try { await fn(); pass++; console.log('ok   ' + name); } catch (e) { fail++; console.log('FAIL ' + name + '\n     ' + (e && e.stack || e)); }

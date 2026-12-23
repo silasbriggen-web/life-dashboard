@@ -520,7 +520,20 @@
 .os-title span{color:rgba(244,246,250,.62)}
 .os-miss,.os-ends{color:rgba(244,246,250,.6)}
 :root[data-theme="os"] .in::placeholder{color:rgba(244,246,250,.45)}
-:root[data-theme="os"] .chart text,:root[data-theme="os"] .os-svg text{fill:rgba(244,246,250,.62);font-size:11px}
+:root[data-theme="os"] .chart text,:root[data-theme="os"] .os-svg text{fill:var(--muted);font-size:var(--fs,12px)} /* --fs: 12 px on screen (js/app.js fitCharts) */
+/* charts: grid lines, tap / hover / arrow keys show a point's date and value below the chart */
+.os-grid{stroke:rgba(255,255,255,.10);stroke-width:1}
+.os-chart{position:relative;border-radius:12px}
+.os-chart:focus-visible{outline:2px solid var(--os-acc);outline-offset:4px}
+.os-tipout{margin:6px 0 0;min-height:1.45em;font-size:13px;line-height:1.45;color:var(--fg);font-variant-numeric:tabular-nums}
+.os-tipout:empty::before{content:"Tap the chart for values";color:var(--muted)}
+@media (hover:hover) and (pointer:fine){.os-tipout:empty::before{content:"Point at the chart for values"}}
+.os-hit{cursor:pointer}
+.os-hit .os-mk{fill:var(--os-acc);stroke:var(--os-ring);stroke-width:2;opacity:0}
+.os-hit.on .os-mk{opacity:1}
+.os-hit.on .os-bar{fill:var(--os-acc);opacity:1}
+.os-hit.on .os-dotc{fill:var(--os-acc)}
+.os-hit.on>rect:first-child{fill:rgba(255,255,255,.06)}
 .os-note{font-size:13px;line-height:1.45}
 .os-desc,.os-intro{line-height:1.5}
 /* tap targets: the visible link stays small, the hit area is 44 px */

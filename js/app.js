@@ -526,7 +526,7 @@ function wChartInner(){
   let mn=Math.min.apply(null,vals)-.4,mx=Math.max.apply(null,vals)+.4;
   if(mx-mn<2){const c=(mx+mn)/2;mn=c-1;mx=c+1;}
   const span=Math.max(14,diff(first,end));
-  const W=340,H=160,L=32,R=8,Tp=8,B=20;
+  const W=isPhone()?Math.max(240,Math.min(400,window.innerWidth-76)):400,H=170,L=40,R=8,Tp=10,B=22;
   const X=k=>L+(diff(first,k)/span)*(W-L-R),Y=v=>Tp+(1-(v-mn)/(mx-mn))*(H-Tp-B),P=(k,v)=>X(k).toFixed(1)+' '+Y(v).toFixed(1);
   let g='';
   [mn,(mn+mx)/2,mx].forEach(v=>{g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+Y(v).toFixed(1)+'" y2="'+Y(v).toFixed(1)+'" stroke="var(--line)"/><text x="'+(L-4)+'" y="'+(Y(v)+3).toFixed(1)+'" text-anchor="end">'+r1(v)+'</text>';});
@@ -534,13 +534,13 @@ function wChartInner(){
     +'<path d="M'+P(band.lo[0].d,band.lo[0].v)+' L'+P(band.lo[1].d,band.lo[1].v)+' M'+P(band.hi[0].d,band.hi[0].v)+' L'+P(band.hi[1].d,band.hi[1].v)+'" stroke="var(--accent)" stroke-opacity=".5" stroke-dasharray="3 4" fill="none"/>';
   if(wk.length>1)g+='<path d="'+wk.map((x,i)=>(i?'L':'M')+P(add(x.m,3)<first?first:add(x.m,3),x.avg)).join(' ')+'" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4"/>';
   g+='<path d="'+vis.map((x,i)=>(i?'L':'M')+P(x.d,x.avg)).join(' ')+'" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>';
-  vis.forEach(x=>{g+='<circle cx="'+X(x.d).toFixed(1)+'" cy="'+Y(x.v).toFixed(1)+'" r="2.8" fill="var(--accent)" fill-opacity=".4"/>';});
+  vis.forEach(x=>{g+='<g class="os-hit" data-tip="'+esc(fmtD(x.d)+' · '+r1(x.v)+' kg · 7-day average '+r1(x.avg)+' kg')+'"><circle cx="'+X(x.d).toFixed(1)+'" cy="'+Y(x.v).toFixed(1)+'" r="10" fill="transparent"/><circle class="os-mk" cx="'+X(x.d).toFixed(1)+'" cy="'+Y(x.v).toFixed(1)+'" r="4.5"/><circle cx="'+X(x.d).toFixed(1)+'" cy="'+Y(x.v).toFixed(1)+'" r="2.8" fill="var(--accent)" fill-opacity=".4"/></g>';});
   g+='<text x="'+L+'" y="'+(H-5)+'">'+fmtS(first)+'</text><text x="'+(W-R)+'" y="'+(H-5)+'" text-anchor="end">'+fmtS(end)+'</text>';
   const wa=RV.weekAverages(state.weights).slice(-6).reverse();let rows='';
   wa.forEach((x,i,arr)=>{const p=arr[i+1];rows+='<div class="q"><span>Week '+isoWeek(x.m)+' · '+fmtS(x.m)+'</span><b>'+r1(x.avg)+' kg'+(p&&diff(p.m,x.m)===7?' <span class="d">'+(x.avg-p.avg>=0?'+':'')+r1(x.avg-p.avg)+'</span>':'')+'</b></div>';});
   const rt=RV.ratePerMonth(all,28);
   const goal=rate?'Target '+Math.min(rate[0],rate[1])+' to '+Math.max(rate[0],rate[1])+' kg per month'+(rt!=null?' · last 4 weeks '+(rt>=0?'+':'')+r1(rt)+' kg per month':'')+'.':(rt!=null?'Last 4 weeks: '+(rt>=0?'+':'')+r1(rt)+' kg per month. Set a target rate in Settings to see a band.':'Set a target rate in Settings to see a band.');
-  return '<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Weight trend">'+g+'</svg><p class="muted sm">Dots: weigh-ins · line: 7-day average · dashed grey: week average'+(band?' · shaded: target band':'')+'. '+goal+'</p><div style="margin-top:6px">'+rows+'</div>';
+  return chartWrap('<svg class="chart" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Weight trend">'+g+'</svg>','Weight trend')+'<p class="muted sm">Dots: weigh-ins · line: 7-day average · dashed grey: week average'+(band?' · shaded: target band':'')+'. '+goal+'</p><div style="margin-top:6px">'+rows+'</div>';
 }
 function spark(vals){
   if(vals.length<2)return '';
@@ -568,7 +568,7 @@ function vProg(){
   const O=window.LDOS,sec=(t,b)=>'<section class="os-sec"><h2 class="os-h2">'+t+'</h2><div class="os-panel">'+b+'</div></section>';
   return (O?O.prog():'')+storageBanner()+'<div class="os-two">'
     +sec('Tests',benchHtml()+'<button class="os-more" data-a="osAllTests">'+(ui.bAll?'Show only tests with results':'Show all tests')+'</button>')
-    +sec('Weight',wInput()+wChartInner())+'</div>';
+    +sec('Weight',wInput()+'<div id="wchart">'+wChartInner()+'</div>')+'</div>';
 }
 /* weight: saved when you leave the field, only 30–250 kg (same check as on Today); earlier weigh-ins can be
    corrected or deleted in the list below the field */
@@ -936,8 +936,38 @@ function render(keep){
   v.innerHTML=(ui.upd?'<section class="card note upd"><b>New version ready</b><div class="btns"><button class="btn" data-a="doUpdate">Reload now</button></div></section>':'')+(ui.osD&&window.LDOS?window.LDOS.detail():VIEWS[ui.tab]());
   $('#tabs').innerHTML=tabsHtml();
   if(keep!==false)window.scrollTo(0,y);
+  fitCharts();
   updBadge();
 }
+/* ---------- charts: tap, hover or arrow keys show the date and value of a point under the chart ---------- */
+function chartWrap(svg,label){
+  return '<div class="os-chart" tabindex="0" role="group" aria-label="'+esc((label||'Chart')+'. Tap a point or use the arrow keys for date and value')+'">'+svg+'<p class="os-tipout" aria-live="polite"></p></div>';
+}
+function chartPick(box,i){
+  const hs=Array.prototype.slice.call(box.querySelectorAll('.os-hit'));if(!hs.length)return;
+  i=Math.max(0,Math.min(hs.length-1,i));
+  hs.forEach((h,k)=>h.classList.toggle('on',k===i));box.dataset.sel=String(i);
+  const o=box.querySelector('.os-tipout');if(o)o.textContent=hs[i].getAttribute('data-tip')||'';
+}
+function chartHit(e){
+  const h=e.target&&e.target.closest&&e.target.closest('.os-hit'),box=h&&h.closest('.os-chart');if(!box)return;
+  chartPick(box,Array.prototype.indexOf.call(box.querySelectorAll('.os-hit'),h));
+}
+document.addEventListener('click',chartHit);
+document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse')chartHit(e);});
+document.addEventListener('keydown',e=>{
+  const box=e.target&&e.target.classList&&e.target.classList.contains('os-chart')?e.target:null;if(!box)return;
+  const n=box.querySelectorAll('.os-hit').length,cur=box.dataset.sel!=null?+box.dataset.sel:n;
+  const to={ArrowLeft:cur-1,ArrowRight:box.dataset.sel!=null?cur+1:n-1,Home:0,End:n-1}[e.key];
+  if(to==null||!n)return;e.preventDefault();chartPick(box,to);
+});
+/* chart text in viewBox units grows with a wide panel (27 px on a desktop): scaled back to 12 px on screen */
+function fitCharts(){
+  try{document.querySelectorAll('#view svg.os-svg,#view svg.chart').forEach(s=>{
+    const vb=s.viewBox&&s.viewBox.baseVal,w=s.getBoundingClientRect().width;
+    if(vb&&vb.width&&w)s.style.setProperty('--fs',(12*vb.width/w).toFixed(2)+'px');});}catch(x){}
+}
+let fitT=null;window.addEventListener('resize',()=>{clearTimeout(fitT);fitT=setTimeout(fitCharts,150);});
 /* Reminders are off: keep the tab title fixed and clear any old badge on the app icon */
 function updBadge(){document.title='Silas OS';try{if(navigator.clearAppBadge)navigator.clearAppBadge().catch(()=>{});}catch(e){}}
 // Silas OS look on every device (chosen 19 Dec 2026)
@@ -1356,6 +1386,7 @@ window.LD={
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,
+  chartWrap:chartWrap,
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
