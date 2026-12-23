@@ -906,7 +906,8 @@ function trainTop(s){
   if(run&&LD.ui.tmode!=='hist'&&LD.ui.tmode!=='cardio')return '<header class="os-hero os-hero-run"><div class="os-hl"><div class="os-kick">Training · today · workout running</div><h1 class="os-title">'+esc(LD.planName(p))+'.</h1></div><div class="os-act">'+nav+'</div></header>'+sheet();
   /* «How did it go?» only once there is something to rate: done, logged, or a day that is over */
   const has=main&&p.k!=='r'&&s<=t&&(isDone(s,main)||s<t||LD.state.sessions.some(z=>z.date===s&&LD.sessHasData(z)));
-  let h=hero('Training · '+(s===t?'today':esc(longDate(s))),esc(LD.planName(p))+'.','',[p.k!=='r'?'<span class="os-chip '+ty.c+'">'+ty.t+'</span>':null,p.d&&p.k!=='r'?esc(String(p.d).split(/[.]/)[0].slice(0,90)):null,w?'Watch: <b>'+esc(w.min)+' min</b>'+(w.hr?' · '+esc(w.hr)+' bpm':''):null],nav);
+  const skipped=x.skip&&!main&&p.k!=='r';
+  let h=hero('Training · '+(s===t?'today':esc(longDate(s))),(skipped?'Skipped: ':'')+esc(LD.planName(p))+'.','',[p.k!=='r'?'<span class="os-chip '+ty.c+'">'+ty.t+'</span>':null,p.d&&p.k!=='r'?esc(String(p.d).split(/[.]/)[0].slice(0,90)):null,w?'Watch: <b>'+esc(w.min)+' min</b>'+(w.hr?' · '+esc(w.hr)+' bpm':''):null],nav);
   if(x.mode)h+='<p class="os-intro"><span class="os-chip mode">'+esc(MODE[x.mode])+'</span> '+esc(modeText(p,x.mode))+'</p>';
   if(x.why||x.whyPm)h+='<p class="os-intro">'+whyHtml(x)+whyPmHtml(x)+' '+undoBtn(LD.monday(s))+'</p>';
   const others=sls.filter(q=>q.key!=='main');

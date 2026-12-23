@@ -546,7 +546,9 @@ function vTrain(){
     const TS=O&&O.trainSlots?O.trainSlots(s):null,cur=TS&&TS.cur,two=!!(TS&&TS.list.length>1),q=cur?cur.p:p,own=cur&&(two||cur.key!=='main')?cur:null;
     if(two)h+='<div class="seg os-slot">'+TS.list.map(x=>'<button class="'+(x===cur?'on':'')+'" data-a="slotSel" data-k="'+x.key+'">'+(x.key==='pm'?'Evening':'Morning')+' · '+esc(planName(x.p))+'</button>').join('')+'</div>';
     if(p.tests)h+='<section class="card"><div class="lab">Test results</div>'+testsHtml(p,s)+'</section>';
-    if(q.k==='s'&&q.tm&&EX[q.tm])h+=strengthHtml(q.tm,s);else if(q.k==='c')h+=(O?O.cardioDay(s,own):cardioHtml(s));
+    /* the morning session was skipped or moved and nothing else is planned: no full log, only «Log anyway» (50 agents #04/#07) */
+    if((state.days[s]||{}).skip&&!cur&&p.k!=='r')h+='<p class="os-intro">'+esc(planName(p))+' is skipped'+((state.days[s]||{}).movedTo?' (moved to '+DAY[dow(state.days[s].movedTo)]+')':'')+'. <button class="btn ghost" data-a="tmode" data-m="'+(p.k==='s'&&p.tm&&EX[p.tm]?esc(p.tm):'cardio')+'">Log anyway</button></p>';
+    else if(q.k==='s'&&q.tm&&EX[q.tm])h+=strengthHtml(q.tm,s);else if(q.k==='c')h+=(O?O.cardioDay(s,own):cardioHtml(s));
     else h+='<p class="os-intro">Rest day. Sleep, walk, stretch.</p>';
   }
   else if(m==='cardio')h+=cardioHtml(s);else if(m==='hist')h+=histHtml();else h+=strengthHtml(m,s);

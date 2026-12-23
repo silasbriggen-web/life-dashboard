@@ -343,6 +343,14 @@ try{
    window.LDGarmin={rows:()=>mk(20)};const full=LDOS.readiness({d:t,x:{hrv:80,rhr:45}},t);
    ok(full.v>60&&full.base>=14,'20 days of data: they count ('+full.v+')');
    window.LDGarmin=realG;if(ci0)st.checkins[t]=ci0;}
+  // 50 agents #04/#07: a skipped morning session without an evening one shows no full log in Training, only «Log anyway»
+  {let d=null;for(let i=1;i<14&&!d;i++){const q=LD.add(t,i);if(LD.planFor(q).k==='s'&&!LDOS.slots(q).some(x=>x.key==='pm'))d=q;}
+   if(d){const keep=JSON.stringify(st.days[d]||null);st.days[d]=Object.assign({},st.days[d]||{},{skip:true});
+    const tab=LD.ui.tab,dt=LD.ui.date,tm=LD.ui.tmode;LD.ui.tab='train';LD.ui.date=d;LD.ui.tmode='day';LD.render();const v=strip(view());
+    ok(/is skipped/.test(v)&&/Log anyway/.test(v)&&/Skipped:/.test(v),'skipped day: Training says so and offers «Log anyway»');
+    ok(!/data-a="setOk"/.test(view()),'skipped day: no set rows');
+    if(keep==='null')delete st.days[d];else st.days[d]=JSON.parse(keep);LD.ui.tab=tab;LD.ui.date=dt;LD.ui.tmode=tm;LD.render();}
+   else ok(true,'no strength day in the next 2 weeks (skip test not run)');}
   // weight target band: import, chart, Today quick input
   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"rate","goals":{"weightRate":[1.2,0.8]}}\n```';
   go('clCheck');ok(/Weight target: 0\.8 to 1\.2 kg per month/.test(strip(view())),'import preview names the weight target');
