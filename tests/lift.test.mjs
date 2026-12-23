@@ -123,6 +123,109 @@ test('stepVal: 2.5 kg / 1 rep, never below 0, no float noise', () => {
   eq(L.stepOf({}, 'kg'), 2.5); eq(L.stepOf({}, 'reps'), 1); eq(L.stepOf({ sec: 1 }, 'reps'), 5);
 });
 
+test('stepOf: the own step for kg and seconds, reps stay 1; nonsense falls back', () => {
+  eq(L.stepOf({}, 'kg', 2), 2); eq(L.stepOf({}, 'kg', 1.25), 1.25); eq(L.stepOf({}, 'reps', 2), 1);
+  eq(L.stepOf({ sec: 1 }, 'reps', 10), 10); eq(L.stepOf({}, 'kg', 0), 2.5); eq(L.stepOf({}, 'kg', -1), 2.5);
+  eq(L.stepOf({}, 'kg', '5'), 2.5); eq(L.stepOf({}, 'kg', NaN), 2.5);
+});
+
+/* advise: the next weight from the last session */
+const BX = { id: 'bp', n: 'Bench', s: 3, r: [8, 10] };
+const at = (sets, date) => ({ date: date || '2027-02-01', sets: sets.map(a => { const o = { kg: a[0], reps: a[1] }; if (a[2] != null) o.rir = a[2]; return o; }) });
+const D = '2027-02-05';
+test('advise: no data → no suggestion', () => {
+  eq(L.advise(BX, null, { date: D }), null);
+  eq(L.advise(BX, { date: '2027-02-01', sets: [] }, { date: D }), null);
+  eq(L.advise(BX, at([[null, 10], [null, 10]]), { date: D }), null, 'weights never logged');
+  eq(L.advise(null, at([[40, 10]]), { date: D }), null);
+});
+test('advise: top of the range in every set → up one step, reps from the bottom', () => {
+  eq(L.advise(BX, at([[40, 10, 2], [40, 10, 2], [40, 10, 2]]), { date: D }),
+    { dir: 'up', field: 'kg', v: 42.5, reps: 8, why: '3×10 at RIR 2 last time', step: 2.5 });
+  const r = L.advise(BX, at([[40, 10], [40, 11], [40, 10]]), { date: D });
+  eq([r.dir, r.v, r.why], ['up', 42.5, '10, 11, 10 reps last time'], 'without RIR');
+});
+test('advise: leg lifts 5 kg by default, the own step wins, always on the step grid', () => {
+  const LX = Object.assign({}, BX, { low: 1 });
+  eq(L.advise(LX, at([[100, 10], [100, 10], [100, 10]]), { date: D }).v, 105);
+  eq(L.advise(BX, at([[40, 10], [40, 10], [40, 10]]), { date: D, step: 2 }).v, 42);
+  eq(L.advise(BX, at([[41, 10], [41, 10], [41, 10]]), { date: D }).v, 42.5, '41 kg is off the grid: next loadable weight');
+  eq(L.advise(BX, at([[11.25, 10], [11.25, 10], [11.25, 10]]), { date: D, step: 1.25 }).v, 12.5);
+});
+test('advise: in the range → same weight, aim for the top', () => {
+  const r = L.advise(BX, at([[40, 9], [40, 8], [40, 8]]), { date: D });
+  eq([r.dir, r.v, r.reps, r.why], ['same', 40, null, '9, 8, 8 reps last time, aim for 10']);
+});
+test('advise: RIR: big reserve in the range → up; RIR 0 at the top → hold', () => {
+  const r = L.advise(BX, at([[40, 8, 3], [40, 8, 4], [40, 8, 3]]), { date: D });
+  eq([r.dir, r.v, r.why], ['up', 42.5, '3×8 at RIR 3+ last time']);
+  const h = L.advise(BX, at([[40, 10, 1], [40, 10, 0], [40, 10, 1]]), { date: D });
+  eq([h.dir, h.v, h.why], ['same', 40, '3×10 at RIR 0 last time: hold it once more']);
+  const p = L.advise(BX, at([[40, 8, 3], [40, 8], [40, 8, 3]]), { date: D });
+  eq(p.dir, 'same', 'RIR not logged for every set: no reserve rule');
+});
+test('advise: most sets under the range → down one step; one bad set → same', () => {
+  const r = L.advise(BX, at([[40, 7], [40, 6], [40, 8]]), { date: D });
+  eq([r.dir, r.v, r.why], ['down', 37.5, '7, 6, 8 reps last time, under 8']);
+  eq(L.advise(BX, at([[40, 9], [40, 8], [40, 6]]), { date: D }).dir, 'same');
+});
+test('advise: missed sets → same, even at the top', () => {
+  const r = L.advise(BX, at([[40, 10], [40, 10]]), { date: D });
+  eq([r.dir, r.v, r.why], ['same', 40, '2 of 3 sets last time']);
+});
+test('advise: break of more than 2 weeks → down one step; exactly 2 weeks still counts as normal', () => {
+  const top = [[40, 10], [40, 10], [40, 10]];
+  const r = L.advise(BX, at(top, '2027-01-01'), { date: '2027-01-22' });
+  eq([r.dir, r.v, r.why], ['down', 37.5, 'Last time 3 weeks ago']);
+  eq(L.advise(BX, at(top, '2027-01-01'), { date: '2027-01-15' }).dir, 'up');
+});
+test('advise: deload week → about −10 %, on the grid, at least one step', () => {
+  const top = [[100, 10], [100, 10], [100, 10]];
+  eq(L.advise(BX, at(top), { date: D, deload: true }), { dir: 'down', field: 'kg', v: 90, reps: null, why: 'Deload week', step: 2.5 });
+  eq(L.advise(BX, at([[20, 9], [20, 9], [20, 9]]), { date: D, deload: true }).v, 17.5);
+  eq(L.advise(BX, at([[40, 9], [40, 9], [40, 9]]), { date: D, deload: true }).v, 35, '36 → nearest loadable 35');
+});
+test('advise: Easy day → lighter; Short day → no increase but no cut', () => {
+  const top = [[40, 10], [40, 10], [40, 10]];
+  const e = L.advise(BX, at(top), { date: D, mode: 'easy' });
+  eq([e.dir, e.v, e.why], ['down', 37.5, 'Easy day']);
+  const s = L.advise(BX, at(top), { date: D, mode: 'short' });
+  eq([s.dir, s.v, s.why], ['same', 40, 'Short day: no increase']);
+  eq(L.advise(BX, at([[40, 7], [40, 6], [40, 6]]), { date: D, mode: 'short' }).dir, 'down', 'Short does not hide a needed cut');
+});
+test('advise: pain or red light never gives an increase', () => {
+  const top = [[40, 10], [40, 10], [40, 10]];
+  const p = L.advise(BX, at(top), { date: D, pain: true });
+  eq([p.dir, p.v, p.why], ['same', 40, 'Pain noted: no increase']);
+  const r = L.advise(BX, at(top), { date: D, red: true });
+  eq([r.dir, r.v, r.why], ['down', 37.5, 'Red light today']);
+  /* every combination: never up */
+  const ctxs = [{ pain: true }, { red: true }, { pain: true, mode: 'short' }, { red: true, deload: true }, { pain: true, step: 1 }];
+  const hist = [at(top), at([[40, 8, 4], [40, 8, 3], [40, 8, 3]]), at([[0, 12], [0, 12], [0, 12]])];
+  ctxs.forEach(c => hist.forEach(h => { const a = L.advise(BX, h, Object.assign({ date: D }, c)); ok(a.dir !== 'up' && a.v <= 40, JSON.stringify([c, a])); }));
+});
+test('advise: timed sets suggest seconds, not weight', () => {
+  const PX = { id: 'pl', n: 'Plank', s: 3, r: [30, 45], sec: 1 };
+  eq(L.advise(PX, at([[null, 45], [null, 45], [null, 50]]), { date: D }), { dir: 'up', field: 'reps', v: 55, reps: null, why: '45, 45, 50 s last time', step: 5 });
+  eq(L.advise(PX, at([[null, 45], [null, 45], [null, 45]]), { date: D, step: 10 }).v, 50, 'on the 10 s grid');
+  const d = L.advise(PX, at([[null, 20], [null, 25], [null, 30]]), { date: D });
+  eq([d.dir, d.field, d.v], ['down', 'reps', 25]);
+  eq(L.advise(PX, at([[null, 5], [null, 5], [null, 5]]), { date: D, red: true }).dir, 'same', 'never below one step');
+});
+test('advise: body weight lifts add kg, never below body weight', () => {
+  const PU = { id: 'pu', n: 'Pull-up', s: 3, r: [6, 8], bw: 1 };
+  const u = L.advise(PU, at([[null, 8], [null, 8], [null, 8]]), { date: D });
+  eq([u.dir, u.v, u.reps], ['up', 2.5, 6]);
+  const d = L.advise(PU, at([[0, 8], [0, 8], [0, 8]]), { date: D, red: true });
+  eq([d.dir, d.v], ['same', 0]);
+});
+test('lastOf: date and sets of the last session (same template first)', () => {
+  const S = [{ date: '2027-01-03', type: 'B', sets: { x: [{ kg: 50, reps: 5 }] } }, { date: '2027-01-01', type: 'A', sets: { x: [{ kg: 40, reps: 5 }, { kg: 40, reps: null }] } }, { date: '2027-01-02', type: 'cardio', sets: {} }];
+  eq(L.lastOf(S, 'x', 'A', '2027-01-10'), { date: '2027-01-01', sets: [{ kg: 40, reps: 5 }] });
+  eq(L.lastOf(S, 'x', 'C', '2027-01-10').date, '2027-01-03');
+  eq(L.lastOf(S, 'x', 'A', '2027-01-01'), null);
+});
+
 test('superset: the timer starts only after the last exercise of the group', () => {
   const list = [{ id: 'a', g: 'x' }, { id: 'b', g: 'x' }, { id: 'c' }, { id: 'd', g: 'y' }];
   eq([0, 1, 2, 3].map(i => L.isGroupLast(list, i)), [false, true, true, true]);

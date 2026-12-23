@@ -191,13 +191,16 @@ function bwSeries(sessions,exId){
     if(!o.top||kg>o.top.kg||(kg===o.top.kg&&x.reps>o.top.reps))o.top={kg:kg,reps:x.reps};});});
   return Object.keys(by).sort().map(k=>by[k]);
 }
-/* last logged sets of an exercise before a date: of the same template first, else of any template */
-function lastSetsOf(sessions,exId,tm,before){
+/* the last session with logged sets of an exercise before a date, of the same template first, else of any template:
+   {date, sets} or null */
+function lastOf(sessions,exId,tm,before){
   const has=z=>z&&z.type!=='cardio'&&z.date<before&&((z.sets||{})[exId]||[]).some(x=>x&&x.reps!=null);
   const pick=a=>a.sort((a1,b1)=>a1.date<b1.date?1:-1)[0];
   const L=(sessions||[]).filter(has),z=pick(L.filter(q=>q.type===tm))||pick(L.slice());
-  return z?z.sets[exId].filter(x=>x&&x.reps!=null):[];
+  return z?{date:z.date,sets:z.sets[exId].filter(x=>x&&x.reps!=null)}:null;
 }
+/* last logged sets of an exercise before a date (see lastOf) */
+function lastSetsOf(sessions,exId,tm,before){const z=lastOf(sessions,exId,tm,before);return z?z.sets:[];}
 /* what a set is filled with before you log it: last time's set (same number, else the last one); the template weight when it is higher */
 function suggest(ex,last,i){
   const l=last&&last.length?last[Math.min(i,last.length-1)]:null;
@@ -205,9 +208,62 @@ function suggest(ex,last,i){
   if(ex.kg!=null&&(kg==null||ex.kg>kg))kg=ex.kg;
   return {kg:kg,reps:l&&l.reps!=null?l.reps:(ex.r?ex.r[0]:8)};
 }
-/* + / − buttons: 2.5 kg or 1 rep (5 s for timed sets); never below 0 */
+/* + / − buttons: 2.5 kg or 1 rep (5 s for timed sets); never below 0. st = the exercise's own step (Settings of the
+   exercise in the log, state.liftStep): kg for weights, seconds for timed sets */
 function stepVal(v,d){return Math.max(0,r2((v==null?0:v)+d));}
-const stepOf=(ex,field)=>field==='kg'?2.5:(ex&&ex.sec?5:1);
+const okStep=st=>typeof st==='number'&&isFinite(st)&&st>0&&st<=50;
+const stepOf=(ex,field,st)=>field==='kg'?(okStep(st)&&!(ex&&ex.sec)?st:2.5):(ex&&ex.sec?(okStep(st)?st:5):1);
+/* the step a suggestion moves by: the own one, else as before (5 kg for leg lifts, 2.5 kg, 5 s for timed sets) */
+const advStep=(ex,st)=>okStep(st)?st:ex&&ex.sec?5:ex&&ex.low?5:2.5;
+/* Next weight (or seconds for timed sets) for an exercise, from its last session. Never applied by itself: the log
+   shows it with its reason and one tap puts it into the open sets.
+   last = {date, sets:[{kg,reps,rir}]} (lastOf); ctx = {date, step, mode:'easy'|'short'|'travel'|null, deload, pain, red}
+     pain: a pain or «ill» entry today or after the last session; red: today's traffic light is red.
+   Returns null without enough data, else {dir:'up'|'same'|'down', field:'kg'|'reps', v, reps (up: start at the bottom
+   of the range, else null), why:'3×10 at RIR 2 last time', step}.
+   Order: the last session decides (reps against the range, RIR, missed sets); then the day can only make it lighter:
+   red light, deload week (about −10 %), Easy and a break of more than 2 weeks go down one step, pain and «Short»
+   allow no increase. Up and down land on multiples of the step (loadable); «same» keeps last time's weight. */
+function advise(ex,last,ctx){
+  ctx=ctx||{};
+  const sets=last&&Array.isArray(last.sets)?last.sets.filter(x=>x&&typeof x.reps==='number'&&isFinite(x.reps)):[];
+  if(!ex||!ex.r||!sets.length)return null;
+  const sec=!!ex.sec,field=sec?'reps':'kg',step=advStep(ex,ctx.step),lo=ex.r[0],hi=ex.r[1],n=sets.length,want=ex.s||n;
+  const kgs=sets.map(x=>typeof x.kg==='number'&&isFinite(x.kg)?x.kg:null);
+  if(!sec&&!ex.bw&&kgs.every(v=>v==null))return null; /* weights never logged: nothing to build on */
+  const base=sec?Math.max.apply(null,sets.map(x=>x.reps)):Math.max.apply(null,kgs.map(v=>v||0));
+  const reps=sets.map(x=>x.reps),rirs=sets.map(x=>x.rir).filter(v=>typeof v==='number'),minRir=rirs.length===n?Math.min.apply(null,rirs):null;
+  const u=sec?' s':'',same=reps.every(v=>v===reps[0]);
+  const txt=(same?n+'×'+reps[0]+u:reps.join(', ')+(sec?' s':' reps'))+(minRir!=null?' at RIR '+(minRir>=3?'3+':minRir):'')+' last time';
+  /* 1. the last session */
+  let dir,why=txt;
+  const below=reps.filter(v=>v<lo).length;
+  if(below*2>n){dir='down';why=txt+', under '+lo+u;}
+  else if(n<want){dir='same';why=n+' of '+want+' sets last time';}
+  else if(reps.every(v=>v>=hi)){if(minRir===0){dir='same';why=txt+': hold it once more';}else dir='up';}
+  else if(minRir!=null&&minRir>=3&&!below)dir='up';
+  else{dir='same';why=txt+', aim for '+hi+u;}
+  /* 2. the day: only ever lighter */
+  const gap=isDate(ctx.date)&&isDate(last.date)?Math.round((Date.parse(ctx.date)-Date.parse(last.date))/864e5):0;
+  let cut=0; /* 1 = one step down, 2 = about −10 % */
+  if(ctx.red){dir='down';why='Red light today';cut=1;}
+  else if(ctx.deload){dir='down';why='Deload week';cut=2;}
+  else if(ctx.mode==='easy'||ctx.mode==='travel'){dir='down';why='Easy day';cut=1;}
+  else if(gap>14){dir='down';why='Last time '+Math.round(gap/7)+' weeks ago';cut=1;}
+  else if(ctx.pain&&dir==='up'){dir='same';why='Pain noted: no increase';}
+  else if(ctx.mode==='short'&&dir==='up'){dir='same';why='Short day: no increase';}
+  /* 3. the value */
+  const eps=1e-9;let v=base;
+  if(dir==='up')v=r2((Math.floor(base/step+eps)+1)*step);
+  else if(dir==='down'){
+    const t=cut===2?base-Math.max(step,base*0.1):base-step;
+    v=r2(Math.min(Math.round(t/step)*step,Math.ceil(base/step-eps)*step-step));
+    if(v<0)v=0;
+    if(sec&&v<step)v=Math.min(base,step);
+    if(v>=base){dir='same';v=base;}
+  }
+  return {dir:dir,field:field,v:v,reps:dir==='up'&&!sec?lo:null,why:why,step:step};
+}
 /* the template's exercises with today's swaps applied: swap = {originalId: otherId} */
 function effectiveList(list,swap,all){
   return (list||[]).map(ex=>{
@@ -281,7 +337,7 @@ function lastNote(sessions,id,before){
 /* a short name for tight places (rest bar): without the part in brackets */
 const shortName=n=>String(n||'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+/g,' ').trim()||String(n||'');
 
-const api={bwSeries:bwSeries,modeList:modeList,lastNote:lastNote,restSec:restSec,lastSetsOf:lastSetsOf,suggest:suggest,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
+const api={bwSeries:bwSeries,modeList:modeList,lastNote:lastNote,restSec:restSec,lastOf:lastOf,lastSetsOf:lastSetsOf,suggest:suggest,advise:advise,advStep:advStep,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.LDLift=Object.assign(root.LDLift||{},api);
 })(typeof window!=='undefined'?window:globalThis);
