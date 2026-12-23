@@ -481,7 +481,7 @@ function rebalanceWeek(week,change,rules){
      it can be moved to today or later, or skipped (Audit 1 H1) */
   const pastOpen=days[i].d<today&&!days[i].lock&&days[i].missed&&S[days[i].missed]&&(ch.type==='move'||ch.type==='skip');
   if(pastOpen)ids[i]=days[i].missed;
-  if(locked[i]&&!pastOpen)return fail('This day is past, done or a test day.');
+  if(locked[i]&&!pastOpen)return fail(days[i].d>=today&&days[i].lockWhy||'This day is past, done or a test day.');
   const base=ids.slice(),fixed=locked.slice(),direct=[];
   let disp=null,dfrom=i,pulled=-1;
   if(ch.type==='swap'){
@@ -498,7 +498,7 @@ function rebalanceWeek(week,change,rules){
   }else if(ch.type==='move'){
     const j=idx(ch.to);
     if(j<0||j===i)return fail('Pick another day of this week.');
-    if(locked[j]||days[j].d<today)return fail('That day is past, done or a test day.');
+    if(locked[j]||days[j].d<today)return fail(days[j].d>=today&&days[j].lockWhy||'That day is past, done or a test day.');
     if(isRest(ids[i]))return fail('Nothing to move on this day.');
     base[j]=ids[i];base[i]=R;fixed[j]=true;fixed[i]=days[i].d<=today;
     if(!isRest(ids[j])){disp=ids[j];dfrom=j;}

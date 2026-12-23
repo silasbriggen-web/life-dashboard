@@ -625,6 +625,12 @@ test('50 agents #09: a new base week ends the open «Base» phases of the migrat
   ok(!p2.phases.some(x => x.from === '2027-01-02'), 'a coming open Base phase is dropped');
   ok(P.mergePlan(cur, { week: nw }).phases.length === 3, 'without a date nothing changes');
 });
+test('50 agents #09: a day locked by another phase says so', () => {
+  const w = week(['A', 'REST', 'B', 'REST', 'C', 'RUN_E', 'REST']);
+  w.days[5].lock = true; w.days[5].lockWhy = 'Another plan phase (Deload) starts on this day.';
+  const r = P.rebalanceWeek(w, { type: 'move', d: D(4), to: D(5) });
+  ok(!r.ok && /Deload/.test(r.err), JSON.stringify(r));
+});
 test('M15 a long session on a work-day morning is a heads-up, never on the weekend', () => {
   const S2 = P.sessionsOf({ sessions: { LONG: { t: 'Long ride', k: 'c', min: 120, tags: ['easy', 'endurance'] } } });
   const w = { days: days(['A', 'REST', 'B', 'REST', 'C', 'REST', 'REST']), sessions: S2, today: MON };

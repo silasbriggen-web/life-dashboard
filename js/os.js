@@ -528,6 +528,7 @@ function weekInput(d){
     const id=y.skip?R:p.id,o={d:x,id:past&&!mDone?R:id,pm:past&&!pDone?'':pmId,lock:ph(x)!==own||mDone,pmLock:pDone};
     if(past&&!mDone&&!y.skip&&p.k!=='r'&&p.id!=='NOPLAN')o.missed=p.id;
     if(past&&!pDone&&pmId)o.pmMissed=pmId;
+    if(!mDone&&ph(x)!==own){const q=P.phaseAt(LD.state.plan,x);o.lockWhy='Another plan phase'+(q&&q.name?' ('+q.name+')':'')+' starts on this day.';} /* said as it is (50 agents #09) */
     /* added sessions («Add a second session») count for the rules too (50 agents #05/#06) */
     const ex=(y.extra||[]).map(e=>e&&e.id).filter(q=>q&&S[q]);if(ex.length)o.ex=ex;
     return o;
