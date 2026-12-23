@@ -377,6 +377,11 @@ try{
     if(keep==='null')delete st.days[d];else st.days[d]=JSON.parse(keep);}
    const B=window.LDBrief,wi=B&&B.weatherInfo;if(B){B.weatherInfo=()=>({fail:1});const tab=LD.ui.tab;LD.ui.tab='today';LD.render();
     ok(/Weather unavailable/.test(strip(view())),'failed weather load is said on Today');B.weatherInfo=wi;LD.ui.tab=tab;LD.render();}}
+  // 50 agents #13: a kg/lb slip is no new record in the summary or PR list
+  {const id=Object.keys(LD.EXALL).find(k=>!LD.EXALL[k].bw&&!LD.EXALL[k].sec),n0=st.sessions.length;
+   [[-9,40],[-6,42],[-3,44],[0,100]].forEach(([o,kg],i)=>st.sessions.push({id:'e1t'+i,date:LD.add(t,o),type:'A',sets:{[id]:[{kg:kg,reps:5}]}}));
+   const g=LD.e1Good(id).map(e=>e.date);ok(g.indexOf(t)<0&&g.indexOf(LD.add(t,-3))>=0,'e1RM slip of today is left out of records');
+   st.sessions.splice(n0);}
   // weight target band: import, chart, Today quick input
   el('#cl-imp').value='```lifedash\n{"lifedash":1,"summary":"rate","goals":{"weightRate":[1.2,0.8]}}\n```';
   go('clCheck');ok(/Weight target: 0\.8 to 1\.2 kg per month/.test(strip(view())),'import preview names the weight target');

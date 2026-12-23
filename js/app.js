@@ -438,7 +438,7 @@ function setRow(tm,ex,i,v,sg){
 }
 function sumHtml(tm,s,z){
   const vol=LL.volume(z),ids=Object.keys(z.sets||{}).filter(id=>(z.sets[id]||[]).some(x=>x&&x.reps!=null));
-  const prs=ids.map(id=>{const ex=EXALL[id];if(!ex)return null;const es=e1Entries(id),cur=es.find(e=>e.date===s),prev=es.filter(e=>e.date<s).reduce((a,e)=>Math.max(a,e.v),0);return cur&&prev>0&&cur.v>prev?ex.n+' · e1RM '+r1(cur.v)+' kg':null;}).filter(Boolean);
+  const prs=ids.map(id=>{const ex=EXALL[id];if(!ex)return null;const es=e1Good(id),cur=es.find(e=>e.date===s),prev=es.filter(e=>e.date<s).reduce((a,e)=>Math.max(a,e.v),0);return cur&&prev>0&&cur.v>prev?ex.n+' · e1RM '+r1(cur.v)+' kg':null;}).filter(Boolean);
   const mins=z.min||(z.start?Math.max(1,Math.round(((z.end||Date.now())-z.start)/60000)):null);
   let h='<section class="card sumc"><div class="lab">Workout done · '+esc(TNAME[tm]||tm)+'</div><div class="sumg">'
     +'<div><b>'+(mins!=null?mins+' min':'–')+'</b><small>Duration</small></div><div><b>'+vol.volume.toLocaleString('en-US')+' kg</b><small>Volume</small></div>'
@@ -667,6 +667,8 @@ const planName=p=>{const own=(((state&&state.plan)||{}).sessions||{})[p.id],def=
   return PNAME[p.id]||LP.shortTitle(p.t);};
 
 /* strength: e1RM, PR, warm-ups, curves */
+/* records only from plausible entries: a kg/lb slip is no new best (same filter as the lift chart, 50 agents #13) */
+function e1Good(exId){const O=window.LDOS,a=e1Entries(exId);return O&&O.e1Clean?O.e1Clean(a).es:a;}
 function e1Entries(exId){
   const ex=EXALL[exId],mp={};
   if(!ex||ex.sec||ex.bw)return [];
@@ -680,7 +682,7 @@ function e1Entries(exId){
 }
 function prHtml(ex,s){
   if(ex.sec||ex.bw)return '';
-  const es=e1Entries(ex.id),cur=es.find(e=>e.date===s),prev=es.filter(e=>e.date<s).reduce((a,e)=>Math.max(a,e.v),0);
+  const es=e1Good(ex.id),cur=es.find(e=>e.date===s),prev=es.filter(e=>e.date<s).reduce((a,e)=>Math.max(a,e.v),0);
   if(!cur)return '';
   return (prev>0&&cur.v>prev?'<span class="prb">New best</span>':'')+'<span class="e1">e1RM '+r1(cur.v)+' kg</span>';
 }
@@ -1509,7 +1511,7 @@ window.LD={
   get state(){return state;},
   setState(o){state=o;migrate();saveLocal();applyTheme();ui.armed=null;safeRender();},
   save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,catchUp:catchUp,byHand:byHand,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
-  render:render,safeRender:safeRender,toast:toast,arm:arm,safeRender:safeRender,
+  render:render,safeRender:safeRender,toast:toast,arm:arm,safeRender:safeRender,e1Good:e1Good,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,
