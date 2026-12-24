@@ -331,13 +331,13 @@ function today(){
     +'<button class="os-link" data-a="osSheet" data-t="adjust" data-d="'+y+'" data-k="'+sl.key+'">Move or skip</button></span>').join('')+'</div>';}
   h+='</section>';
   if(window.LDSync&&window.LDSync.signedOutHint)h+=window.LDSync.signedOutHint(); /* e.g. the session expired */
-  h+=ciCard(t,A);
+  h+=ciCard(t,A)+lightsCard(t,new Date());
   if(new Date().getHours()<12&&!window.LDReview.hasWeightThisWeek(LD.state.weights,t)&&LD.state.settings.wDismiss!==mon)h+='<div class="os-wq"><label for="os-wq-i"><b>Weight</b><small>None logged this week. Fasted, if you can.</small></label><input class="in" id="os-wq-i" inputmode="decimal" placeholder="kg" aria-label="Weight in kg"><button class="btn" data-a="osWSave">Save</button><button class="os-link" data-a="osWSkip">Not now</button></div>';
   // three dials
   h+='<div class="os-dials">'
     /* HRV over 7 nights (no score, no filled ring): the value the trend uses, last night and resting HR under it */
     +dial(0,hrv7(LD.add(t,-1))!=null?Math.round(hrv7(LD.add(t,-1))):'–','ms','HRV · 7 days',m?'last '+(hrv!=null?hrv:'–')+' · RHR '+(rhr!=null?rhr:'–'):'no data','var(--os-ink)',goD('rd'))
-    +dial(sl!=null?sl/8:null,sl!=null?fmtH(sl).replace(' ',''):'–','','Sleep',ss!=null?'score '+Math.round(ss)+(sl!=null&&sl<7?' · short':''):'goal 8 h','#a9c1ff',goD('sleep'))
+    +dial(sl!=null?sl/(sleepPrefs().need/60):null,sl!=null?fmtH(sl).replace(' ',''):'–','','Sleep',(ss!=null?'score '+Math.round(ss)+' · ':'')+'need '+fmtH(sleepPrefs().need/60),'#a9c1ff',goD('sleep'))
     +dial(planned?tot/planned:null,(tot/60).toFixed(1),'h','This week','of '+(planned/60).toFixed(1)+' h planned'+(WS.optMins?' + '+(WS.optMins/60).toFixed(1)+' optional':''),'var(--os-acc)',goD('week',null,mon))
     +'</div>';
   // today's sessions + weather
@@ -477,6 +477,31 @@ function slots(d){
   const k=s=>s.at||(s.key==='main'?'00':'99');return out.sort((a,b)=>k(a)<k(b)?-1:1);
 }
 const dayPlanOf=d=>window.LDPlan.dayPlan(LD.state.plan,d,dayOf(d),LD.PT||{});
+/* Lights out (report 09): settings.sleep = {lead: minutes up before the first session, need: minutes of sleep,
+   def: the usual start on weekdays for a morning session without a time, null = none}; defaults are start values */
+function sleepPrefs(){
+  const s=((LD.state.settings||{}).sleep)||{},S=window.LDAmpel.START,n=(v,lo,hi)=>typeof v==='number'&&v>=lo&&v<=hi;
+  return {lead:n(s.lead,0,180)?s.lead:S.LEAD0,need:n(s.need,300,660)?s.need:S.NEED0,def:s.def===null?null:/^\d\d:\d\d$/.test(s.def||'')?s.def:'06:00'};
+}
+LD.sleepPrefs=sleepPrefs;
+/* tonight's lights out for the session(s) of day d (tomorrow): js/ampel.js wakeAt + lightsOut, the same as the push */
+function lightsFor(d){
+  const P=sleepPrefs(),st=dayStart(d),on=slots(d).filter(sl=>sl.p&&sl.p.k!=='r'&&sl.p.id!=='NOPLAN');
+  const at=window.LDAmpel.wakeAt({d:d,at:st.at,am:st.am,k:on.length?'x':'r'},P.def);if(!at)return null;
+  const lo=window.LDAmpel.lightsOut(at,P.lead,P.need);if(!lo)return null;
+  const first=on.find(sl=>sl.at===at)||on.find(sl=>sl.key==='main')||on[0];
+  return Object.assign(lo,{name:first?LD.planName(first.p):'',usual:!st.at||st.at!==at});
+}
+/* the evening card on Today (from 18:00): the time, how it is counted, and after it how much sleep is left */
+function lightsCard(t,now){
+  const h=now.getHours();if(h<18)return '';
+  const lo=lightsFor(LD.add(t,1));
+  if(!lo)return '<p class="os-note os-off">No early start tomorrow.</p>';
+  const nm=h*60+now.getMinutes(),outAbs=lo.outMin+1440,upAbs=window.LDAmpel.hmMin(lo.up)+1440,need=fmtH(lo.need/60);
+  const how='Up '+lo.up+' · '+esc(lo.name)+' at '+lo.at+(lo.usual?' (your usual start)':'')+' · '+need+' sleep + '+lo.fall+' min to fall asleep';
+  if(nm<outAbs)return '<section class="os-lo" aria-label="Lights out"><b>Lights out '+lo.out+'</b><small>'+how+'</small></section>';
+  return '<section class="os-lo" aria-label="Lights out"><b>Lights out was '+lo.out+'</b><small>If you switch off now: '+fmtH(Math.max(0,upAbs-nm-lo.fall)/60)+' of sleep. '+how+'.</small></section>';
+}
 /* the start of a day for the push and Lights out: at = the first session with a time (not rest, not skipped),
    am = a morning session without a time (Lights out then uses the usual start, settings.sleep.def, on weekdays) */
 function dayStart(d){
@@ -1307,13 +1332,22 @@ function recoveryDetail(){
 function sleepDetail(){
   const t=LD.T(),m=morning(t),x=m?m.x:{},R=LD.ui.osR||28;
   const S=series('sleep_h',R,t),s=sumStats(S),s7=series('sleep_h',7,t).filter(p=>p.v!=null);
-  const debt=s7.reduce((a,p)=>a+Math.max(0,8-p.v),0);
+  const SP=sleepPrefs(),needH=SP.need/60,debt=s7.reduce((a,p)=>a+Math.max(0,needH-p.v),0),lo=lightsFor(LD.add(t,1));
   /* before the watch has synced, the newest night is an older one: say which (50 agents #18) */
   const old=m&&m.d!==t?' ('+LD.fmtS(m.d)+')':'';
   let h=back+hero('Today · Sleep',num(x.sleep_h)!=null?fmtH(num(x.sleep_h))+' asleep'+esc(old)+'.':'No sleep data yet.',num(x.sleep_score)!=null?'Score '+Math.round(x.sleep_score)+'.':'',[s?'Average <b>'+fmtH(s.avg)+'</b> over '+R+' days':null],rangeSeg());
   h+=sec(old?'Newest night'+old:'Last night',P(statsGrid([stat('Asleep',fmtH(num(x.sleep_h)),''),num(x.sleep_score)!=null?stat('Score',Math.round(x.sleep_score),''):null,num(x.sleep_q)!=null?stat('Quality',SLEEPQ[Math.round(num(x.sleep_q))]||x.sleep_q,''):null,
     num(x.sleep_hr)!=null?stat('Sleeping HR',Math.round(x.sleep_hr),'bpm'):null,num(x.hrv)!=null?stat('HRV',x.hrv,'ms'):null,num(x.spo2)!=null?stat('SpO₂',x.spo2,'%'):null,num(x.resp)!=null?stat('Respiration',x.resp,'br/min'):null])));
-  h+=sec('Sleep debt · 7 nights',P('<div class="os-num2">'+fmtH(debt)+'</div><p class="os-note">Hours missing to 8 h, added up over the last '+s7.length+' nights. Two early nights pay most of it back.</p>'));
+  h+=sec('Sleep debt · 7 nights',P('<div class="os-num2">'+fmtH(debt)+'</div><p class="os-note">Hours missing to the '+fmtH(needH)+' you need, added up over the last '+s7.length+' nights.</p>'));
+  /* Lights out: tonight's time and the three values it is counted from, changeable here (settings.sleep) */
+  const opt=(vals,cur,lab)=>vals.concat(vals.indexOf(cur)<0&&cur!=null?[cur]:[]).sort((a,b)=>a-b).map(v=>'<option value="'+v+'"'+(v===cur?' selected':'')+'>'+lab(v)+'</option>').join('');
+  const leads=[15,20,30,40,45,50,60,75,90,120],needs=[420,435,450,465,480,495,510,525,540,555,570];
+  h+=sec('Lights out',P((lo?'<div class="os-num2">'+lo.out+'</div><p class="os-note">Tonight, for '+esc(lo.name)+' at '+lo.at+(lo.usual?' (your usual start)':'')+': up '+lo.up+', '+fmtH(needH)+' sleep + '+lo.fall+' min to fall asleep. The push comes an hour before.</p>'
+      :'<p class="os-note">No early start tomorrow: no lights-out time and no push.</p>')
+    +'<label class="os-fl" for="os-sl-lead">Up before the first session</label><select class="sel" id="os-sl-lead" data-chg="sleepSet" data-k="lead">'+opt(leads,SP.lead,v=>v+' min')+'</select>'
+    +'<label class="os-fl" for="os-sl-need">Sleep you need</label><select class="sel" id="os-sl-need" data-chg="sleepSet" data-k="need">'+opt(needs,SP.need,v=>fmtH(v/60))+'</select>'
+    +'<label class="os-fl" for="os-sl-def">Usual start on weekdays (a morning session without a time)</label><input class="in" id="os-sl-def" type="time" data-chg="sleepSet" data-k="def" value="'+esc(SP.def||'')+'">'
+    +'<p class="os-note">An empty time: only sessions with their own time count. Start values: '+window.LDAmpel.START.FALL_ASLEEP+' min to fall asleep, the push '+window.LDAmpel.START.PUSH_BEFORE+' min before, a start up to '+window.LDAmpel.minHm(window.LDAmpel.START.EARLY_MAX)+' counts as early.</p>'));
   h+=sec('Sleep · '+R+' days',metricBody('sleep_h',S,{noWeeks:0}));
   if(series('sleep_hr',R,t).some(p=>p.v!=null))h+=sec('Sleeping heart rate',P(lineSvg([{pts:series('sleep_hr',R,t)}],{label:'Sleeping HR',h:140,w:640,connect:1})));
   return h;
@@ -1613,6 +1647,14 @@ Object.assign(LD.ACT,{
   osBack:()=>{const u=LD.ui,y=u.osY||0;u.osD=null;LD.render(false);window.scrollTo(0,y);},
   osRange:el=>{LD.ui.osR=+el.dataset.v;LD.render();}
 });
+/* Lights out settings on the sleep page: a bad value is not saved (the field shows the stored one again) */
+if(LD.CHG)LD.CHG.sleepSet=el=>{
+  const k=el.dataset.k,s=Object.assign({},sleepPrefs()),v=el.value;
+  if(k==='def'){if(v&&!/^\d\d:\d\d$/.test(v)){LD.toast('Not saved: use a time like 06:00');LD.render();return;}s.def=v||null;}
+  else if(k==='lead'||k==='need'){const n=+v,ok=k==='lead'?n>=0&&n<=180:n>=300&&n<=660;if(!ok){LD.render();return;}s[k]=n;}
+  else return;
+  LD.state.settings.sleep=s;LD.save();LD.render();
+};
 /* day rows are divs (they hold a Change button): Enter / Space open them like a button */
 document.addEventListener('keydown',e=>{
   const el=e.target;

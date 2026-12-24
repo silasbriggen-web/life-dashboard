@@ -84,7 +84,15 @@ function lightsOut(at,lead,need){
   /* out and push are minutes of the evening before (negative = before midnight): 20:55 → -185 */
   return {at:minHm(a),up:minHm(up),out:minHm(out),push:minHm(out-PUSH_BEFORE),outMin:out,pushMin:out-PUSH_BEFORE,lead:lead,need:need,fall:FALL_ASLEEP};
 }
-const API={num:num,add:add,mean:mean,sd:sd,baseline:baseline,ampelCalc:ampelCalc,ampelFor:ampelFor,hrvTrend:hrvTrend,nightWhy:nightWhy,verdict:verdict,
+/* when the day starts for Lights out: day = {d, at, am} (js/push.js planDays). The first session's time if it is early
+   (up to EARLY_MAX); else, for a morning session without a time on a weekday, the usual start def ('HH:MM' or null) */
+function wakeAt(day,def){
+  if(!day||day.k==='r')return null;
+  const a=hmMin(day.at);if(a!=null&&a<=EARLY_MAX)return minHm(a);
+  const wd=day.d?new Date(day.d+'T12:00:00Z').getUTCDay():0;
+  return day.am&&wd>=1&&wd<=5&&hmMin(def)!=null&&hmMin(def)<=EARLY_MAX?minHm(hmMin(def)):null;
+}
+const API={wakeAt:wakeAt,num:num,add:add,mean:mean,sd:sd,baseline:baseline,ampelCalc:ampelCalc,ampelFor:ampelFor,hrvTrend:hrvTrend,nightWhy:nightWhy,verdict:verdict,
   lightsOut:lightsOut,hmMin:hmMin,minHm:minHm,START:{TREND_DAYS:TREND_DAYS,TREND_MIN:TREND_MIN,TREND_SD:TREND_SD,FALL_ASLEEP:FALL_ASLEEP,PUSH_BEFORE:PUSH_BEFORE,EARLY_MAX:EARLY_MAX,LEAD0:LEAD0,NEED0:NEED0}};
 root.LDAmpel=API;
 if(typeof module!=='undefined'&&module.exports)module.exports=API;

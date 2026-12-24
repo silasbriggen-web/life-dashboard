@@ -152,6 +152,15 @@ try{
        ok(LD.painOn(t),'pain in the check-in counts for the gym log (no weight up)');
        delete st.checkins[t];}
      A.verdict=rv;window.LDGarmin=rg;}
+    /* report 09 Lights out: from 18:00 the card counts back from tomorrow's first session; after the time, the sleep left */
+    if(LD.planFor(nx).k!=='r'){const keep=JSON.stringify(st.days[nx]||null),ks=JSON.stringify(st.settings.sleep||null);st.days[nx]=Object.assign({},st.days[nx]||{},{at:'06:00'});
+      at(17,0);ciOn();ok(!/Lights out/.test(view()),'no lights-out card before 18:00');
+      at(19,0);ciOn();ok(/Lights out 20:55/.test(strip(view()))&&/Up 05:15/.test(strip(view())),'19:00: Lights out 20:55, up 05:15 ('+(strip(view()).match(/Lights out.{0,60}/)||[''])[0]+')');
+      at(23,0);ciOn();ok(/If you switch off now: 5h 55 of sleep/.test(strip(view())),'23:00: the sleep that is left');
+      LD.CHG.sleepSet({dataset:{k:'need'},value:'540'});LD.CHG.sleepSet({dataset:{k:'lead'},value:'30'});at(19,0);ciOn();ok(/Lights out 20:10/.test(strip(view())),'need 9 h, up 30 min before: 20:10');
+      LD.CHG.sleepSet({dataset:{k:'lead'},value:'999'});ok(st.settings.sleep.lead===30,'a bad value is not saved');
+      ok(LDPush.prefs().evening.need===540&&!('need' in ((st.settings.push||{}).evening||{})),'the push gets need from settings.sleep');
+      if(keep==='null')delete st.days[nx];else st.days[nx]=JSON.parse(keep);if(ks==='null')delete st.settings.sleep;else st.settings.sleep=JSON.parse(ks);}
     at(21,30);ok(!ciOn(),'no check-in card at 21:30');ok(/data-a="osCiOpen">Something off\?/.test(view()),'the check-in stays reachable at 21:30 (small link)');
     if(LD.monday(nx)===LD.monday(t)&&LD.planFor(nx).k!=='r'){
       at(8,0);go('osSheet',{t:'adjust',d:nx});ok(view().includes('data-to="'+t+'"'),'morning: today is a move target');

@@ -32,11 +32,15 @@ async function getReg(){
 function prefs(){
   const s=LD.state.settings,o=s.push||{};
   const m=Object.assign({},DEFAULTS.morning,o.morning),e=Object.assign({},DEFAULTS.evening,o.evening),w=Object.assign({},DEFAULTS.week,o.week);
+  /* Lights out (report 09): the evening message uses lead / need / def from settings.sleep (Today → Sleep);
+     at stays for the push function running today (its fixed evening preview) */
+  const sp=LD.sleepPrefs?LD.sleepPrefs():null;
+  if(sp){e.lead=sp.lead;e.need=sp.need;e.def=sp.def;}
   return {morning:m,evening:e,week:w,tz:'Europe/Zurich'};
 }
 function setPref(k,v){
   const p=prefs(),a=k.split('.'),g=p[a[0]];
-  if(!g||!(a[1] in g))return;
+  if(!g||!(a[1] in g)||/^(lead|need|def)$/.test(a[1]))return;
   if(a[1]==='on')g.on=!!v;
   else{
     /* not saved: draw again, so the field shows the stored time and not the refused one (50 agents #42) */
@@ -44,7 +48,7 @@ function setPref(k,v){
     g[a[1]]=v;
     if(a[0]==='morning'&&p.morning.from>=p.morning.to){LD.toast('Not saved: the latest time must be after the earliest');LD.render();return;}
   }
-  LD.state.settings.push={morning:p.morning,evening:p.evening,week:p.week};
+  LD.state.settings.push={morning:p.morning,evening:{on:p.evening.on,at:p.evening.at},week:p.week}; /* sleep values live in settings.sleep */
   LD.save();LD.render();
   upload(true).catch(()=>{});
 }
@@ -147,7 +151,7 @@ function html(){
     h+=stat(true,'On for this device ('+LD.esc(device())+'). Times are Europe/Zurich and apply to all your devices.');
     /* silence means go (report 18): the server sends this only once the new push function is published (README) */
     h+=row('Morning: only when today should change','Silent on a normal day. A message when your week is low or night and week both are, e.g. “Shorten Upper A today”, and when last night’s watch data is still missing in the last hour.','morning',tin('morning','from','not before')+tin('morning','to','not after'));
-    h+=row('Evening preview','“Tomorrow: session · duration”. Nothing on rest days.','evening',tin('evening','at','at'));
+    h+=row('Lights out','The evening before an early session, an hour before lights out: “Lights out 20:55 · Upper A at 06:00”. Nothing without an early start. Counted from your first session, the time you get up before it and the sleep you need.','evening','<button class="os-link" data-a="osD" data-t="sleep">Change it under Today → Sleep</button>');
     h+=row('Sunday: plan your week','A nudge to look at the coming week.','week',tin('week','at','at'));
     if(lastErr)h+='<p class="sm" style="color:var(--bad)">'+LD.esc(lastErr)+'</p>';
     return h+'<div class="btns"><button class="btn ghost" data-a="pushTest">Send test notification</button><button class="btn ghost" data-a="pushOff">Turn off here</button></div></section>';

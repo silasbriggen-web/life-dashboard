@@ -6,7 +6,7 @@ const A = globalThis.LDAmpel;
 export const TZ = "Europe/Zurich";
 export const DEFAULT_PREFS = {
   morning: { on: true, from: "05:00", to: "11:00" },
-  evening: { on: true, at: "20:00" },
+  evening: { on: true, at: "20:00", lead: 45, need: 480, def: "06:00" },
   week: { on: false, at: "18:00" },
 };
 const CATCH_UP_MIN = 90; // evening / Sunday message is still sent up to 90 min late if a run was missed
@@ -31,9 +31,13 @@ export function mergePrefs(p) {
   const pick = (k, f, ok) => (o[k] && ok(o[k][f]) ? o[k][f] : DEFAULT_PREFS[k][f]);
   const hm = (v) => typeof v === "string" && HM.test(v);
   const on = (v) => typeof v === "boolean";
+  const numIn = (lo, hi) => (v) => typeof v === "number" && v >= lo && v <= hi;
   const out = {
     morning: { on: pick("morning", "on", on), from: pick("morning", "from", hm), to: pick("morning", "to", hm) },
-    evening: { on: pick("evening", "on", on), at: pick("evening", "at", hm) },
+    // Lights out: lead = minutes up before the first session, need = minutes of sleep, def = usual start on weekdays
+    // for a morning session without a time (null: none). at is only read by the older function (fixed evening preview).
+    evening: { on: pick("evening", "on", on), at: pick("evening", "at", hm), lead: pick("evening", "lead", numIn(0, 180)),
+      need: pick("evening", "need", numIn(300, 660)), def: o.evening && o.evening.def === null ? null : pick("evening", "def", hm) },
     week: { on: pick("week", "on", on), at: pick("week", "at", hm) },
   };
   if (toMin(out.morning.from) >= toMin(out.morning.to)) { out.morning.from = "05:00"; out.morning.to = "11:00"; }
@@ -81,8 +85,9 @@ export function morningOpen(prefs, z, sent) {
 
 /**
  * What to send now.
- *  prefs: merged prefs · days: [{d,t,desc,k,sick?}] from the app (sick: the morning check-in of that day says ill or pain) · rows: {date: garmin data} · sent: Set of keys done
- *  returns [{key, title, body, tag}]
+ *  prefs: merged prefs · days: [{d,t,desc,k,sick?,at?,am?}] from the app (sick: the check-in of that day says ill;
+ *  at: first session with a time; am: a morning session without a time) · rows: {date: garmin data} · sent: Set of keys done
+ *  returns [{key, title, body, tag}] or {key, silent: true} (decided, nothing to send: only marked)
  */
 export function decide({ now, prefs, days, rows, sent }) {
   const z = zurich(now), out = [];
@@ -113,11 +118,16 @@ export function decide({ now, prefs, days, rows, sent }) {
   }
 
   const due = (at) => z.min >= toMin(at) && z.min < toMin(at) + CATCH_UP_MIN;
-  if (prefs.evening.on && due(prefs.evening.at) && !sent.has(`evening|${z.date}`)) {
-    const tmr = byDate(A.add(z.date, 1));
-    if (tmr && !isRest(tmr)) {
-      const dur = durationOf(tmr.desc);
-      out.push({ key: `evening|${z.date}`, title: `Tomorrow: ${shortTitle(tmr.t)}` + (dur ? ` · ${dur}` : ""), body: "", tag: "ld-evening" });
+  /* Lights out (report 09) instead of the fixed evening preview: the evening before an early session, an hour before
+     lights out (js/ampel.js lightsOut: first session − up before it − sleep you need − time to fall asleep).
+     No early start tomorrow: no message. */
+  if (prefs.evening.on && !sent.has(`evening|${z.date}`)) {
+    const tmr = byDate(A.add(z.date, 1)), at = tmr && !isRest(tmr) ? A.wakeAt(tmr, prefs.evening.def) : null;
+    const lo = at ? A.lightsOut(at, prefs.evening.lead, prefs.evening.need) : null;
+    if (lo && lo.pushMin < 0 && due(A.minHm(lo.pushMin))) {
+      const h = Math.floor(lo.need / 60), mm = String(lo.need % 60).padStart(2, "0");
+      out.push({ key: `evening|${z.date}`, title: `Lights out ${lo.out} · ${shortTitle(tmr.t)} at ${lo.at}`,
+        body: `Up ${lo.up}: ${h}h ${mm} sleep + ${lo.fall} min to fall asleep.`, tag: "ld-evening" });
     }
   }
   if (prefs.week.on && z.dow === 6 && due(prefs.week.at) && !sent.has(`week|${z.date}`)) {

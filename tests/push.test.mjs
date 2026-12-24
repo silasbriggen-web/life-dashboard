@@ -157,19 +157,39 @@ test('morning: DST – Zurich time in summer (UTC+2)', () => {
   eq([z.date, z.min], ['2026-07-01', 7 * 60 + 10]);
 });
 
-/* ---- evening / Sunday ---- */
-test('evening 20:00: Tomorrow: session · duration', () => {
-  eq(run('20:00', {})[0].title, 'Tomorrow: Easy run · 40–60 min');
-  eq(run('19:55', {}), []);
+/* ---- Lights out (report 09) instead of the fixed evening preview ---- */
+test('lightsOut: up = start − lead, lights out = up − need − 20 min, push an hour before; start values in one place', () => {
+  const lo = A.lightsOut('06:00', 45, 480);
+  eq([lo.up, lo.out, lo.push, lo.outMin], ['05:15', '20:55', '19:55', -185]);
+  eq(A.lightsOut('06:00', 30, 540).out, '20:10');
+  eq(A.lightsOut('06:00', 'x', 99).out, '20:55', 'bad values fall back to 45 min and 8 h');
+  eq(A.lightsOut('17:00', 45, 480), null, 'a late start is no early start');
+  eq([A.START.FALL_ASLEEP, A.START.PUSH_BEFORE, A.START.EARLY_MAX], [20, 60, 600]);
 });
-test('evening: nothing on a rest day or when tomorrow is unknown', () => {
-  const r = L.decide({ now: ms('2026-12-23', '20:00'), prefs: P, days, rows: {}, sent: new Set() });
-  eq(r, []);
-  eq(L.decide({ now: ms('2026-12-24', '20:00'), prefs: P, days, rows: {}, sent: new Set() }), []);
+test('wakeAt: the first early session, else the usual start for a morning session without a time on weekdays', () => {
+  eq(A.wakeAt({ d: '2026-12-23', at: '06:30', k: 'c' }, '06:00'), '06:30');
+  eq(A.wakeAt({ d: '2026-12-23', at: '18:00', am: true, k: 's' }, '06:00'), '06:00', 'Wednesday, untimed morning + evening run');
+  eq(A.wakeAt({ d: '2026-12-26', am: true, k: 's' }, '06:00'), null, 'Saturday: no usual start');
+  eq(A.wakeAt({ d: '2026-12-23', am: true, k: 's' }, null), null, 'no usual start set');
+  eq(A.wakeAt({ d: '2026-12-23', at: '06:00', k: 'r' }, '06:00'), null, 'rest day');
 });
-test('evening: catch-up within 90 min, once only', () => {
-  eq(run('21:20', {}).length, 1); eq(run('21:35', {}), []);
-  eq(run('20:10', {}, { sent: new Set(['evening|' + T]) }), []);
+const ldays = [{ d: T, t: 'Rest', desc: '', k: 'r' }, { d: '2026-12-23', t: 'Upper body A · bench', desc: '50 min', k: 's', at: '06:00' }];
+const eve = (hm, extra = {}) => L.decide({ now: ms(T, hm), prefs: P, days: ldays, rows: {}, sent: new Set(), ...extra });
+test('evening: «Lights out 20:55 · Upper body A at 06:00» an hour before, with how it is counted', () => {
+  eq(eve('19:50'), []);
+  const r = eve('19:55');
+  eq(r.length, 1); eq(r[0].title, 'Lights out 20:55 · Upper body A at 06:00'); eq(r[0].body, 'Up 05:15: 8h 00 sleep + 20 min to fall asleep.');
+  eq(eve('21:20').length, 1, 'catch-up within 90 min'); eq(eve('21:30'), []);
+  eq(eve('20:00', { sent: new Set(['evening|' + T]) }), [], 'once only');
+});
+test('evening: lead and need from the app move the time; no early start tomorrow → no message (no fixed 20:00 preview)', () => {
+  const p = L.mergePrefs({ evening: { on: true, lead: 30, need: 540, def: '06:00' } });
+  eq(L.decide({ now: ms(T, '19:10'), prefs: p, days: ldays, rows: {}, sent: new Set() })[0].title, 'Lights out 20:10 · Upper body A at 06:00');
+  eq(run('20:00', {}), [], 'tomorrow is an untimed Easy run on Wednesday... without am: nothing');
+  const am = [days[0], { ...days[1], am: true }];
+  eq(L.decide({ now: ms(T, '19:55'), prefs: P, days: am, rows: {}, sent: new Set() })[0].title, 'Lights out 20:55 · Easy run at 06:00', 'the usual start on a weekday');
+  eq(L.decide({ now: ms(T, '19:55'), prefs: L.mergePrefs({ evening: { def: null } }), days: am, rows: {}, sent: new Set() }), [], 'no usual start: nothing');
+  eq(L.decide({ now: ms(T, '19:55'), prefs: L.mergePrefs({ evening: { on: false } }), days: ldays, rows: {}, sent: new Set() }), [], 'switched off');
 });
 test('Sunday 18:00: off by default, on when switched on', () => {
   const sun = '2026-12-27';
@@ -181,6 +201,7 @@ test('Sunday 18:00: off by default, on when switched on', () => {
 test('mergePrefs: bad values fall back to defaults', () => {
   const p = L.mergePrefs({ morning: { from: '25:00', to: '06:00' }, evening: { at: 'x' } });
   eq(p.morning.to, '06:00'); eq(p.morning.from, '05:00'); eq(p.evening.at, '20:00');
+  const e = L.mergePrefs({ evening: { lead: 999, need: 'x', def: '6' } }).evening; eq([e.lead, e.need, e.def], [45, 480, '06:00']);
   const q = L.mergePrefs({ morning: { from: '09:00', to: '08:00' } });
   eq([q.morning.from, q.morning.to], ['05:00', '11:00']);
 });
