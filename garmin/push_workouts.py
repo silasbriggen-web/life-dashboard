@@ -40,6 +40,8 @@ import requests
 
 API = "https://intervals.icu/api/v1"
 TYPES = ("VirtualRide", "Run")
+NO_ANSWER = -3
+INTERRUPTED = "sending was interrupted: check intervals.icu, then Send again"
 KEEP_DAYS = 14  # sent entries of past days are forgotten after this (the events themselves stay in intervals.icu)
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -64,8 +66,9 @@ def request(method: str, url: str, **kw):
     status 0 = network error. Never prints the URL, headers or the answer."""
     try:
         res = requests.request(method, url, timeout=30, **kw)
-    except requests.RequestException:
-        return 0, None
+    except requests.RequestException as e:
+        # no answer in time: the call may have arrived all the same, so it is not a plain network error
+        return (NO_ANSWER if type(e).__name__ == "ReadTimeout" else 0), None
     try:
         body = res.json() if res.content else None
     except ValueError:
@@ -125,6 +128,8 @@ class Intervals:
                               json=[ev])
         if st == -1:
             return None, self.blocked
+        if st == NO_ANSWER:
+            return None, INTERRUPTED
         if 200 <= st < 300 and isinstance(body, list) and len(body) == 1 and isinstance(body[0], dict) and body[0].get("id") is not None:
             return body[0]["id"], None
         if 200 <= st < 300:
@@ -141,7 +146,7 @@ class Intervals:
 
 
 def err_text(st: int) -> str:
-    if st == 0:
+    if st in (0, NO_ANSWER):
         return "network error, will retry"
     if st >= 500:
         return f"intervals.icu error (HTTP {st}), will retry"
@@ -238,10 +243,33 @@ def apply(todo: dict, sent: dict, api: Intervals) -> dict:
             rec.update({"id": eid, "hash": hsh})
         else:
             rec.update({"err": err, "tried": hsh})
-            if err.startswith("intervals.icu refused it") or err.startswith("intervals.icu answered"):
+            if err == INTERRUPTED or err.startswith("intervals.icu refused it") or err.startswith("intervals.icu answered"):
                 rec["final"] = True
         sent[key] = rec
     return sent
+
+
+def send(todo: dict, sent: dict) -> dict:
+    """Deletes, then creates, with the state saved before every step that cannot be repeated safely. Each workout is
+    noted as «interrupted» before it is created and gets its id afterwards. If the run dies or the last save fails,
+    the note stays and the next run does not create the workout a second time (plan: tried + final)."""
+    api = Intervals()
+    if todo["delete"]:
+        sent = apply({"delete": todo["delete"], "create": []}, sent, api)
+        if not write_sent(sent):
+            raise Stop("Workouts: could not save the result, nothing new sent.")  # deleting again is harmless (404)
+        if any(k in sent for k, _ in todo["delete"]):
+            return sent  # a delete failed: nothing new in this run
+    if not todo["create"]:
+        return sent
+    noted = {k: dict(v) for k, v in sent.items() if isinstance(v, dict)}
+    for key, ev, hsh, h, at in todo["create"]:
+        noted[key] = {"d": ev["start_date_local"][:10], "h": h, "tried": hsh, "final": True, "err": INTERRUPTED}
+        if at:
+            noted[key]["at"] = at
+    if not write_sent(noted):
+        raise Stop("Workouts: could not save before sending, nothing sent.")
+    return apply({"delete": [], "create": todo["create"]}, noted, api)
 
 
 def prune(sent: dict, today: date) -> dict:
@@ -264,7 +292,7 @@ def run(now: datetime | None = None) -> int:
         if not live:
             log(f"Dry run (PUSH_WORKOUTS is not 1): would {counts}. Nothing sent, nothing written.")
             return 0
-        new = prune(sent, now.date()) if not (todo["create"] or todo["delete"]) else prune(apply(todo, sent, Intervals()), now.date())
+        new = prune(send(todo, sent), now.date()) if todo["create"] or todo["delete"] else prune(sent, now.date())
         if new == sent:
             log(f"Workouts: {counts}. No change.")
             return 0

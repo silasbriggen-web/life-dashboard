@@ -672,7 +672,9 @@ body.rt-on .toast{bottom:calc(160px + env(safe-area-inset-bottom,0px))}
 :root[data-theme="os"] :is(button,a,summary,[tabindex="0"],.in,.sel,input,select,textarea):focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 :root[data-theme="os"] .in:focus,:root[data-theme="os"] .sel:focus{border-color:rgba(233,196,106,.6)}
 /* long words and links wrap instead of widening the page */
-:root[data-theme="os"] #view,.os-sheet{overflow-wrap:anywhere}
+/* break-word, not anywhere: anywhere lets headings and labels shrink to one letter per line */
+:root[data-theme="os"] #view,.os-sheet{overflow-wrap:break-word}
+@media (max-width:600px){.os-sh:has(>.os-range){flex-wrap:wrap;gap:8px}.os-sub .os-chip+i{display:none}}
 /* Coming up: the name takes the rest of the row and wraps, the chip stays free */
 .os-cu .os-rl{flex:none}
 .os-cu .os-rr{flex:1 1 auto;min-width:0;max-width:none}
