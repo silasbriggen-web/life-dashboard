@@ -223,6 +223,7 @@ test('advise: different weights per set (heavy first set, pyramid) → no single
   eq(L.advise(BX, at([[50, 10], [45, 10], [45, 10]]), { date: D }), null, 'heavy first set');
   eq(L.advise(BX, at([[70, 10], [75, 10], [80, 10]]), { date: D }), null, 'pyramid');
   eq(L.advise(BX, at([[40, 10], [40, 10], [null, 10]]), { date: D }).v, 42.5, 'a set without weight does not count as different');
+  eq(L.advise({ id: 'pu', s: 3, r: [5, 8], bw: 1 }, at([[null, 8], [10, 8], [10, 8]]), { date: D }), null, 'pull-ups: only some sets with added weight');
   eq(L.advise({ id: 'pl', s: 3, r: [30, 45], sec: 1 }, at([[null, 45], [5, 45], [null, 45]]), { date: D }).dir, 'up', 'timed sets: kg plays no part');
 });
 
