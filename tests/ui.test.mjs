@@ -138,6 +138,71 @@ test('rest timer and values not ticked yet survive a reload of the app', async (
   await tick(); ok(wl.live === 0, 'no lock left');
 });
 
+/* Smart Sets, Say It Once, Back to the Bar (Dec 2026 gym log) */
+const past = () => LD.state.sessions.push({ id: 'ss-past', date: LD.add(T, -7), type: 'A', sets: { bp: [60, 60, 60, 60].map(kg => ({ kg, reps: 8 })) } });
+const clean = () => { LD.ACT.restStop(); LD.ui.draft = {}; LD.state.sessions = LD.state.sessions.filter(q => q.date !== T && q.id !== 'ss-past'); LD.render(); };
+const bpNow = () => LD.setsNow('A', LD.EXALL.bp, T);
+const bpSet = i => LD.state.sessions.find(q => q.date === T && q.type === 'A').sets.bp[i];
+test('«3+ left» logs the set with its RIR, starts the rest and steps the next set up once, with reason and Keep', () => {
+  past(); gym();
+  ok(/data-a="rir"[^>]*>3\+ left</.test(view()), 'effort keys on open sets');
+  LD.ACT.rir(btn({ ex: 'bp', i: '0', v: '3' }));
+  ok(JSON.stringify(bpSet(0)) === JSON.stringify({ kg: 60, reps: 8, rir: 3 }), 'logged with RIR: ' + JSON.stringify(bpSet(0)));
+  ok(LD.restLeft() > 0, 'rest runs');
+  ok(/62\.5 kg × 8/.test(JSON.parse(store[LD.KEY + '.live']).rest.next), 'rest bar names the next value');
+  const n = bpNow();
+  ok(n[1].kg === 62.5 && n[1].src === 'live' && n[2].kg === 60, 'only the next set one step up: ' + n.map(o => o.kg));
+  ok(view().includes('↑ 62.5 kg · set 1 had room') && view().includes('>Keep 60 kg<'), 'reason and Keep shown');
+  LD.ACT.liveKeep(btn({ ex: 'bp', i: '1', v: '60' }));
+  ok(bpNow()[1].kg === 60 && bpNow()[1].src === 'own', 'Keep: own value, no step');
+  LD.ACT.setOk(btn({ ex: 'bp', i: '1' }));
+  ok(bpSet(1).kg === 60 && bpSet(1).rir === undefined, '✓ still logs without RIR');
+  LD.ACT.rir(btn({ ex: 'bp', i: '1', v: '2' }));
+  ok(bpSet(1).rir === 2 && LD.state.sessions.find(q => q.date === T).sets.bp.filter(x => x && x.reps != null).length === 2, 'on a logged set the key only corrects the RIR');
+  clean();
+});
+test('pain today or a red light: no step up inside the session; a cut still comes', () => {
+  past(); gym();
+  const fb0 = LD.state.fb; LD.state.fb = Object.assign({}, fb0, { [T + '|main']: { pain: 'knee' } });
+  LD.ACT.rir(btn({ ex: 'bp', i: '0', v: '3' }));
+  ok(bpNow().every(o => o.kg <= 60), 'pain: never up ' + bpNow().map(o => o.kg));
+  LD.ACT.setOk(btn({ ex: 'bp', i: '0' })); /* take back, log 4 reps at RIR 0 */
+  LD.ACT.stp(btn({ ex: 'bp', i: '0', f: 'reps', d: '-4' })); LD.ACT.rir(btn({ ex: 'bp', i: '0', v: '0' }));
+  ok(bpNow()[1].kg === 57.5 && bpNow()[1].dir === 'down', 'fell short: one step down even with pain');
+  LD.state.fb = fb0; clean();
+});
+test('Say It Once: + on set 1 goes to every open set after it; a logged set stays', () => {
+  past(); gym();
+  LD.ACT.stp(btn({ ex: 'bp', i: '1', f: 'kg', d: '2.5' }));
+  ok(JSON.stringify(bpNow().map(o => o.kg)) === '[60,62.5,62.5,62.5]', 'from set 2 on: ' + bpNow().map(o => o.kg));
+  ok(view().includes('62.5 kg carried from set 2'), 'said under the set');
+  LD.ACT.setOk(btn({ ex: 'bp', i: '0' }));
+  ok(bpSet(0).kg === 60, 'set 1 logged at its own 60');
+  LD.ACT.stp(btn({ ex: 'bp', i: '3', f: 'kg', d: '-5' }));
+  ok(JSON.stringify(bpNow().map(o => o.kg)) === '[60,62.5,62.5,57.5]', 'own value wins: ' + bpNow().map(o => o.kg));
+  clean();
+});
+test('Say It Once while typing: the open sets after it change in place, the page is not redrawn (the next ✓ tap stays)', () => {
+  past(); gym();
+  const field = (i, v) => ({ value: v, dataset: { ex: 'bp', i: String(i), f: 'kg' }, classList: { contains: c => c === 'sin', remove() {} } });
+  const rows = [1, 2, 3].map(i => field(i, '60')), qa = document.querySelectorAll;
+  document.querySelectorAll = s => (/input\.sin/.test(s) ? rows : []);
+  const before = view(); el('#view').innerHTML = 'MARK';
+  send('input', { target: field(0, '65') });
+  document.querySelectorAll = qa;
+  ok(el('#view').innerHTML === 'MARK', 'no redraw while typing');
+  ok(rows.every(r => r.value === '65'), 'sets 2–4 show 65: ' + rows.map(r => r.value));
+  ok(bpNow().every(o => o.kg === 65), 'and log 65');
+  el('#view').innerHTML = before; clean();
+});
+test('Back to the Bar: a reload goes back to the log only within 90 min of the last set', () => {
+  const now = Date.now();
+  ok(LD.resumeWanted({ last: now - 30 * 60e3 }, now), '30 min: back to the log');
+  ok(!LD.resumeWanted({ last: now - 91 * 60e3 }, now), '91 min: Today as usual');
+  ok(LD.resumeWanted({ start: now - 10 * 60e3 }, now) && LD.resumeWanted({}, now), 'start only or no time: back');
+  ok(!LD.resumeWanted(null, now), 'no workout');
+});
+
 test('pace chart: m:ss on the axis (not whole minutes), faster on top, date and value per point', () => {
   const O = g.LDOS, d = i => LD.add(T, -30 + i * 3);
   const pts = [5.2, 5.5, 5.9, 5.35].map((v, i) => ({ d: d(i), v }));

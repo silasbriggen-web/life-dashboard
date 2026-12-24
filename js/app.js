@@ -390,6 +390,15 @@ const dkey=(tm,id,i)=>ui.date+'|'+tm+'|'+id+'|'+i;
 const draftOf=(tm,id,i)=>(ui.draft=ui.draft||{})[dkey(tm,id,i)]||null;
 function draftSet(tm,id,i,f,v){const d=ui.draft=ui.draft||{},k=dkey(tm,id,i);d[k]=d[k]||{};d[k][f]=v;liveSave();}
 const lastSetsFor=(id,tm,s)=>LL.lastSetsOf(state.sessions,id,tm,s);
+/* every set of an exercise as the log shows it today (js/lift.js liveSets, the same rules as advise): logged, your own
+   value, a change carried from an earlier set («Say it once»), one step after a logged set («x left»), else last time.
+   Rows, + / −, ✓, «x left» and «Use» all read it, so what you see is what gets logged. */
+function setsNow(tm,ex,s,dc){
+  const sess=state.sessions.find(z=>z.date===s&&z.type===tm),cur=(sess&&sess.sets[ex.id])||[],n=Math.max(ex.s||0,cur.length),dr=[];
+  for(let i=0;i<n;i++)dr.push(draftOf(tm,ex.id,i));
+  const last=LL.lastOf(state.sessions,ex.id,tm,s);dc=dc||dayCtx(tm,s);
+  return LL.liveSets(Object.assign({},ex,{s:n}),cur,dr,last?last.sets:[],Object.assign({},dc,{step:ownStep(ex.id),pain:!!(dc.pain||(last&&painOn(last.date)))}));
+}
 /* the template with today's swaps, and exercises the day has data for that the template does not list */
 function liveList(tm,sess){
   /* swapped mid-exercise: the replacement only needs the sets still open, and the sets already logged on the
@@ -419,9 +428,11 @@ function budgetHtml(tm,s){
   return '<b class="'+(b.bad?'bad':'')+'">'+b.head+'</b>'+b.rest;
 }
 function updBudget(){const el=$('#tb');if(el&&ui.stm)el.innerHTML=budgetHtml(ui.stm,ui.date);}
-function setRow(tm,ex,i,v,sg){
-  const id=esc(ex.id),done=v.reps!=null,dr=done?null:draftOf(tm,ex.id,i)||{};
-  const kg=done?v.kg:(dr.kg!=null?dr.kg:(v.kg!=null?v.kg:sg.kg)),reps=done?v.reps:(dr.reps!=null?dr.reps:sg.reps),rir=done?v.rir:dr.rir;
+/* one set: kg and reps with + / −; open: «0 left … 3+ left» log it with its RIR and start the rest (✓ logs without
+   RIR); logged: the same keys correct the RIR and ✓ takes it back. o = the set from setsNow */
+function setRow(tm,ex,i,v,o){
+  const id=esc(ex.id),done=v.reps!=null;o=o||{};
+  const kg=done?v.kg:o.kg,reps=done?v.reps:o.reps,rir=done?v.rir:o.rir,kgT=x=>(ex.bw?'+':'')+x+' kg';
   const who='set '+(i+1)+', '+ex.n; /* «kg, set 2, Bench press»: every field has its own name for VoiceOver and voice control */
   const stp=(f,val,ph,inm)=>{
     const d=LL.stepOf(ex,f,ownStep(ex.id)),a=' data-ex="'+id+'" data-i="'+i+'" data-f="'+f+'"',u=f==='kg'?(ex.bw?'+kg':'kg'):ex.sec?'s':'reps';
@@ -431,8 +442,12 @@ function setRow(tm,ex,i,v,sg){
   };
   let h='<div class="setb'+(done?' done':'')+'" id="set-'+id+'-'+i+'"><div class="r1">';
   h+=ex.sec?stp('reps',reps,'seconds','numeric')+'<span></span>':stp('kg',kg,ex.bw?'+kg':'kg','decimal')+stp('reps',reps,ex.r[0]+'–'+ex.r[1],'numeric');
-  h+='</div><div class="r2"><span class="sn" aria-hidden="true">'+(i+1)+'</span><span class="rirl" aria-hidden="true">RIR</span><div class="rir" role="group" aria-label="'+esc('Reps in reserve, '+who)+'">';
-  [0,1,2,3].forEach(n=>{h+='<button class="'+(rir===n?'on':'')+'" aria-pressed="'+(rir===n)+'" data-a="rir" data-ex="'+id+'" data-i="'+i+'" data-v="'+n+'" aria-label="'+n+(n===3?' or more':'')+' reps in reserve">'+(n===3?'3+':n)+'</button>';});
+  h+='</div>';
+  if(!done&&o.src==='live'){const t=(o.dir==='up'?'↑ ':'↓ ')+kgT(o.kg)+' · '+o.why;
+    h+='<div class="exm adv"><span class="sm hint'+(o.dir==='up'?'':' down')+'">'+esc(t)+'</span><button class="ib t" data-a="liveKeep" data-ex="'+id+'" data-i="'+i+'" data-v="'+o.keep+'" aria-label="'+esc('Keep '+kgT(o.keep)+' for '+who)+'">Keep '+esc(kgT(o.keep))+'</button></div>';}
+  else if(!done&&o.src==='carry')h+='<div class="sm muted" style="margin-top:4px">'+esc(kgT(o.kg)+' carried from set '+(o.from+1))+'</div>';
+  h+='<div class="r2"><span class="sn" aria-hidden="true">'+(i+1)+'</span>'+(done?'<span class="rirl" aria-hidden="true">RIR</span>':'')+'<div class="rir" role="group" aria-label="'+esc((done?'Reps in reserve, ':'Log with reps left, ')+who)+'">';
+  [0,1,2,3].forEach(n=>{const w=n+(n===3?' or more':'')+' reps ';h+='<button class="'+(rir===n?'on':'')+'" aria-pressed="'+(rir===n)+'" data-a="rir" data-ex="'+id+'" data-i="'+i+'" data-v="'+n+'" aria-label="'+esc(done?w+'in reserve':'Log '+who+', '+w+'left')+'">'+(n===3?'3+':n)+(done?'':' left')+'</button>';});
   h+='</div><button class="ib ok'+(done?' on':'')+'" data-a="setOk" data-ex="'+id+'" data-i="'+i+'" aria-pressed="'+done+'" aria-label="'+esc((done?'Logged, tap to take it back: ':'Log ')+who)+'">✓</button></div></div>';
   return h;
 }
@@ -467,7 +482,7 @@ function strengthHtml(tm,s){
   if(md==='short')h+='<p class="sm"><b>Short version</b> · the first 3 exercises, 2 working sets each.</p>';
   const dc=dayCtx(tm,s);
   const exHtml=(ex,k,list)=>{
-    const cur=(sess&&sess.sets[ex.id])||[],lastS=lastSetsFor(ex.id,tm,s),lastTxt=setsTxt(ex,lastS),adv=adviceFor(ex,tm,s,dc);
+    const cur=(sess&&sess.sets[ex.id])||[],lastS=lastSetsFor(ex.id,tm,s),lastTxt=setsTxt(ex,lastS),adv=adviceFor(ex,tm,s,dc),now=setsNow(tm,ex,s,dc);
     const grp=ex.g?list.filter(e=>e.g===ex.g):[],gi=grp.indexOf(ex),ssTag=ex.g?String.fromCharCode(65+list.filter((e,j)=>j<k&&e.g&&e.g!==ex.g&&list.findIndex(f=>f.g===e.g)===j).length)+(gi+1):'';
     h+='<div class="ex'+(ex.opt?' opt':'')+(ex.g?' ss'+(gi===0?' ss-first':'')+(gi===grp.length-1?' ss-last':''):'')+'"><div class="exh"><div><h2 class="exn">'+esc(ex.n)+'</h2>'+(ex.opt?'<span class="optb">Optional</span>':'')+'<span id="pr-'+esc(ex.id)+'">'+prHtml(ex,s)+'</span></div>'
       +'<span class="muted sm">'+esc(ex.s+' × '+(ex.r[0]===ex.r[1]?ex.r[0]:ex.r[0]+'–'+ex.r[1])+(ex.sec?' s':'')+' · '+(grp.length>1&&gi<grp.length-1?'no rest → '+ssTag.slice(0,1)+(gi+2):'rest '+ex.rest))+'</span></div>';
@@ -476,10 +491,9 @@ function strengthHtml(tm,s){
     h+='<div class="exm"><span>'+(lastTxt?'Last: '+esc(lastTxt):'No previous session')+'</span>'+(ex.sec?'':'<label>Target <input class="in" inputmode="decimal" placeholder="kg" data-bind="targets|'+esc(ex.id)+'" data-t="n" value="'+esc(state.targets[ex.id]!=null?state.targets[ex.id]:'')+'"></label>')+stepSel(ex)+'</div>';
     if(adv){
       /* «Use» only when an open set shows something else than the advice; logged sets are never touched */
-      const sgOf=i=>LL.suggest(ex,lastS,i),diff=[];
-      for(let i=0;i<ex.s;i++){const v=cur[i]||{};if(v.reps!=null)continue;const dr=draftOf(tm,ex.id,i)||{},sg=sgOf(i),f=adv.field;
-        const shown=dr[f]!=null?dr[f]:(v[f]!=null?v[f]:sg[f]),rs=dr.reps!=null?dr.reps:sg.reps;
-        if(shown!==adv.v||(adv.reps!=null&&rs!==adv.reps))diff.push(i);}
+      const diff=[];
+      for(let i=0;i<ex.s;i++){const o=now[i]||{};if(o.src==='logged')continue;
+        if(o[adv.field]!==adv.v||(adv.reps!=null&&o.reps!==adv.reps))diff.push(i);}
       const t=advText(ex,adv);
       h+='<div class="exm adv" style="margin-top:4px"><span class="sm hint'+(adv.dir==='up'?'':adv.dir==='down'?' down':' hold')+'">'+esc(t)+'</span>'
         +(diff.length?'<button class="ib t" data-a="advUse" data-ex="'+esc(ex.id)+'" aria-label="'+esc('Use '+t.split(' · ')[0].replace(/^[↑↓] /,'')+' for the open sets of '+ex.n)+'">Use</button>':'')+'</div>';
@@ -487,7 +501,7 @@ function strengthHtml(tm,s){
     const ln=LL.lastNote(state.sessions,ex.id,s);
     if(ln)h+='<div class="sm muted" style="margin-top:4px">Last note: '+esc(ln.text)+' <em>('+esc(fmtS(ln.date))+')</em></div>';
     h+=warmHtml(ex);
-    for(let i=0;i<ex.s;i++)h+=setRow(tm,ex,i,cur[i]||{},LL.suggest(ex,lastS,i));
+    for(let i=0;i<ex.s;i++)h+=setRow(tm,ex,i,cur[i]||{},now[i]);
     h+='<input class="in xnote" data-xn="'+esc(ex.id)+'" placeholder="Note for this exercise" aria-label="'+esc('Note for '+ex.n)+'" value="'+esc(((sess&&sess.xn)||{})[ex.id]||'')+'">';
     const orig=ex.swapOf||ex.id,cands=LL.candidates(EXALL[orig]||ex,EX[tm].concat(list),EXALL).filter(c=>c.id!==ex.id); /* T1: one already chosen for another exercise is not offered twice */ /* from the original: switch straight from one alternative to the other */
     if(ex.swapOf)h+='<div class="sm muted" style="margin-top:6px">Swapped for today · <button class="os-link" data-a="swapPick" data-orig="'+esc(orig)+'" data-to="">Back to '+esc((EX[tm].find(e=>e.id===orig)||{n:orig}).n)+'</button></div>';
@@ -1175,6 +1189,14 @@ function liveSave(){
     if(!d&&!r){localStorage.removeItem(LIVE);return;}
     localStorage.setItem(LIVE,JSON.stringify({day:T(),draft:d,rest:r}));}catch(x){}
 }
+/* after a reload: back to the gym log only for a workout whose last set (or start) is at most 90 min old */
+function resumeWanted(run,now){const t=run&&(run.last||run.start);return run&&(!t||now-t<=90*60e3)?run:null;}
+/* … and to the set that comes next (js/lift.js resumeAt) */
+function resumeScroll(run){
+  if(!run||ui.tab!=='train')return;
+  const r=LL.resumeAt(shownList(run.type,run,T()).list,run),ex=r&&(shownList(run.type,run,T()).list.find(e=>e.id===r.id));
+  if(ex)setTimeout(()=>scrollToSet(ex,run,'auto'),0);
+}
 function liveLoad(){
   let o=null;try{o=JSON.parse(localStorage.getItem(LIVE)||'null');}catch(x){}
   if(!o||o.day!==T())return;
@@ -1198,6 +1220,42 @@ function beep(){
   const ac=rest.ac;if(!ac)return;
   try{[0,.32].forEach(o=>{const os=ac.createOscillator(),g=ac.createGain(),t0=ac.currentTime+o;os.frequency.value=880;g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(.35,t0+.02);g.gain.exponentialRampToValueAtTime(.0001,t0+.22);os.connect(g);g.connect(ac.destination);os.start(t0);os.stop(t0+.25);});}catch(x){}
 }
+/* log an open set with what it shows (setsNow) and rir (0–3, or null for ✓ without RIR); then the rest timer with the
+   next set's value, or the superset note */
+function logSet(id,i,rir){
+  const tm=ui.stm,ex=EXALL[id];if(!ex||!tm)return;
+  /* a day ahead (e.g. after paging with › ): ask once, so sets do not land on tomorrow by mistake */
+  if(ui.date>T()&&ui.armed!=='fut|'+id+'|'+i){arm('fut|'+id+'|'+i);toast(fmtD(ui.date)+' is still ahead. Tap again to log the set on that day.');return;}
+  if(/^fut\|/.test(ui.armed||'')){ui.armed=null;clearTimeout(ui.at);}
+  const sh=setsNow(tm,ex,ui.date)[i]||{},dr=draftOf(tm,id,i)||{};
+  const z=ensureSession(ui.date,tm);z.sets[id]=z.sets[id]||[];
+  const o={kg:ex.sec?null:(sh.kg!=null?sh.kg:null),reps:sh.reps!=null?sh.reps:(ex.r?ex.r[0]:8)};
+  if(rir!=null)o.rir=rir;else if(dr.rir!=null)o.rir=dr.rir;
+  z.sets[id][i]=o;if(ui.draft){delete ui.draft[dkey(tm,id,i)];liveSave();}
+  /* the clock only counts on the day itself: a set added later to an old day gives it no duration */
+  if(ui.date===T()){if(!z.start)z.start=Date.now();z.last=Date.now();}
+  save();
+  const list=shownList(tm,z,ui.date).list,k=list.findIndex(e=>e.id===id);
+  /* what comes next: the next set of this exercise (or of the superset), else the next exercise */
+  const left=e=>(z.sets[e.id]||[]).filter(x=>x&&x.reps!=null).length<e.s;
+  const grp=k>=0&&list[k].g?list.filter(e=>e.g===list[k].g):[];
+  /* «Next: Bench · 62.5 kg × 8»: what the next open set shows, the step after this set included */
+  const val=e=>{const q=setsNow(tm,e,ui.date).find((x,j)=>j<e.s&&x.src!=='logged');if(!q||q.reps==null)return '';
+    return ' · '+(e.sec?q.reps+' s':q.kg!=null?(e.bw?'+':'')+q.kg+' kg × '+q.reps:q.reps+' reps');};
+  let nx;
+  if(k<0||LL.restAfter(list,k,left)){
+    nx=grp.length?(grp.find(left)||list.slice(k+1).find(e=>!e.g||e.g!==list[k].g)):left(ex)?ex:list.slice(k+1).find(left);
+    restStart(restSec(ex),nx?'Next: '+LL.shortName(nx.n)+val(nx):'Last set done');
+  }else{nx=list.slice(k+1).find(e=>e.g===list[k].g);restNote('Superset · now '+(nx?LL.shortName(nx.n):'the next exercise')+', no rest');}
+  wakeSync();render();
+  /* one hand: the next open set comes to the middle of the screen, above the rest bar */
+  if(nx)scrollToSet(nx,z,calm()?'auto':'smooth');
+}
+/* the first open set of an exercise to the middle of the screen */
+function scrollToSet(ex,z,how){
+  const j=((z&&z.sets[ex.id])||[]).findIndex((x,q)=>q<ex.s&&!(x&&x.reps!=null)),n=j<0?((z&&z.sets[ex.id])||[]).length:j,row=document.getElementById('set-'+ex.id+'-'+n);
+  if(row&&row.scrollIntoView&&n<ex.s)try{row.scrollIntoView({block:'center',behavior:how||'auto'});}catch(x){}
+}
 const ACT={
  restAdd:t=>{if(!rest.iv||rest.over)return;audioWake();rest.end=Math.max(Date.now()+1000,rest.end+(+t.dataset.d)*1000);restTick();liveSave();},
  restStop:()=>{clearInterval(rest.iv);clearTimeout(rest.hide);rest.iv=null;rest.end=0;rest.over=false;restEl().className='rtimer';restShown(false);liveSave();wakeSync();},
@@ -1205,53 +1263,31 @@ const ACT={
  stp:t=>{
    const id=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f,tm=ui.stm,ex=EXALL[id];if(!ex||!tm)return;
    const sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm),v=(sess&&sess.sets[id]&&sess.sets[id][i])||{};
-   const sg=LL.suggest(ex,lastSetsFor(id,tm,ui.date),i),dr=draftOf(tm,id,i)||{};
-   const logged=v.reps!=null,base=logged?v[f]:(dr[f]!=null?dr[f]:(v[f]!=null?v[f]:sg[f])),nv=LL.stepVal(base,+t.dataset.d);
+   const logged=v.reps!=null,base=logged?v[f]:(setsNow(tm,ex,ui.date)[i]||{})[f],nv=LL.stepVal(base,+t.dataset.d);
    if(logged){ensureSession(ui.date,tm).sets[id][i][f]=nv;queueSave();updPR(id);}else draftSet(tm,id,i,f,nv);
    render();
  },
  rir:t=>{
    const id=t.dataset.ex,i=+t.dataset.i,n=+t.dataset.v,tm=ui.stm;if(!tm)return;
    const sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm),v=sess&&sess.sets[id]&&sess.sets[id][i];
-   if(v&&v.reps!=null){if(v.rir===n)delete v.rir;else v.rir=n;queueSave();}
-   else{const d=draftOf(tm,id,i)||{};draftSet(tm,id,i,'rir',d.rir===n?null:n);}
-   render();
+   if(v&&v.reps!=null){if(v.rir===n)delete v.rir;else v.rir=n;queueSave();render();return;}
+   logSet(id,i,n); /* an open set: «n left» logs it with its RIR and starts the rest, like ✓ */
  },
- /* ✓ logs the set (what is shown: your edits, else the suggestion) and starts the rest timer; in a superset only after the group's last exercise */
+ /* ✓ logs the set (what is shown: your edits, else the suggestion) and starts the rest timer; in a superset only after
+    the group's last exercise. A second tap takes it back. */
  setOk:t=>{
-   const id=t.dataset.ex,i=+t.dataset.i,tm=ui.stm,ex=EXALL[id];if(!ex||!tm)return;
-   /* a day ahead (e.g. after paging with › ): ask once, so sets do not land on tomorrow by mistake */
-   if(ui.date>T()&&ui.armed!=='fut|'+id+'|'+i){arm('fut|'+id+'|'+i);toast(fmtD(ui.date)+' is still ahead. Tap ✓ again to log the set on that day.');return;}
-   if(/^fut\|/.test(ui.armed||'')){ui.armed=null;clearTimeout(ui.at);}
-   const z=ensureSession(ui.date,tm);z.sets[id]=z.sets[id]||[];
-   const v=z.sets[id][i]||{kg:null,reps:null};
+   const id=t.dataset.ex,i=+t.dataset.i,tm=ui.stm;if(!EXALL[id]||!tm)return;
+   const z=state.sessions.find(q=>q.date===ui.date&&q.type===tm),v=z&&z.sets[id]&&z.sets[id][i];
    /* a second tap takes the set back: its values stay as a draft (one ✓ logs them again), Undo in the toast */
-   if(v.reps!=null){
+   if(v&&v.reps!=null){
      ui.unset={d:ui.date,tm:tm,id:id,i:i,v:JSON.parse(JSON.stringify(v))};
      draftSet(tm,id,i,'kg',v.kg);draftSet(tm,id,i,'reps',v.reps);if(v.rir!=null)draftSet(tm,id,i,'rir',v.rir);
      v.reps=null;delete v.rir;save();wakeSync();render();
      toast('Set '+(i+1)+' taken back',{a:'setRedo',l:'Undo'});return;}
-   const sg=LL.suggest(ex,lastSetsFor(id,tm,ui.date),i),dr=draftOf(tm,id,i)||{};
-   const o={kg:ex.sec?null:(dr.kg!=null?dr.kg:(v.kg!=null?v.kg:sg.kg)),reps:dr.reps!=null?dr.reps:sg.reps};
-   if(dr.rir!=null)o.rir=dr.rir;
-   z.sets[id][i]=o;if(ui.draft){delete ui.draft[dkey(tm,id,i)];liveSave();}
-   /* the clock only counts on the day itself: a set added later to an old day gives it no duration */
-   if(ui.date===T()){if(!z.start)z.start=Date.now();z.last=Date.now();}
-   save();
-   const list=shownList(tm,z,ui.date).list,k=list.findIndex(e=>e.id===id);
-   /* what comes next: the next set of this exercise (or of the superset), else the next exercise */
-   const left=e=>(z.sets[e.id]||[]).filter(x=>x&&x.reps!=null).length<e.s;
-   const grp=k>=0&&list[k].g?list.filter(e=>e.g===list[k].g):[];
-   let nx;
-   if(k<0||LL.restAfter(list,k,left)){
-     nx=grp.length?(grp.find(left)||list.slice(k+1).find(e=>!e.g||e.g!==list[k].g)):left(ex)?ex:list.slice(k+1).find(left);
-     restStart(restSec(ex),nx?'Next: '+LL.shortName(nx.n):'Last set done');
-   }else{nx=list.slice(k+1).find(e=>e.g===list[k].g);restNote('Superset · now '+(nx?LL.shortName(nx.n):'the next exercise')+', no rest');}
-   wakeSync();render();
-   /* one hand: the next open set comes to the middle of the screen, above the rest bar */
-   if(nx){const j=(z.sets[nx.id]||[]).findIndex((x,q)=>q<nx.s&&!(x&&x.reps!=null)),n=j<0?(z.sets[nx.id]||[]).length:j,row=document.getElementById('set-'+nx.id+'-'+n);
-     if(row&&row.scrollIntoView&&n<nx.s)try{row.scrollIntoView({block:'center',behavior:calm()?'auto':'smooth'});}catch(x){}}
+   logSet(id,i,null);
  },
+ /* «Keep 60 kg» next to a step after the last set: the value without the step, as your own (nothing changes it) */
+ liveKeep:t=>{const tm=ui.stm,v=pnum(t.dataset.v);if(!tm||v==null||!EXALL[t.dataset.ex])return;draftSet(tm,t.dataset.ex,+t.dataset.i,'kg',v);render();},
  /* «Use» next to the advice: its weight (seconds) into the sets still open, as drafts like + / −; logged sets stay */
  advUse:t=>{
    const id=t.dataset.ex,tm=ui.stm;if(!tm||!EXALL[id])return;
@@ -1387,6 +1423,16 @@ const CHG={
 };
 /* leaving a value field of a logged set: empty reps = the set is not logged any more (the ✓ goes off, said in a toast);
    empty kg = no weight; anything else was saved while typing */
+/* «Say it once» while typing: the open sets after set i get their new weight in place. No redraw, so the tap on ✓
+   right after typing is never lost; the «carried from» line follows with the next redraw. */
+function carryShow(tm,id,i){
+  const ex=EXALL[id];if(!ex||!document.querySelectorAll)return;
+  const now=setsNow(tm,ex,ui.date);
+  Array.prototype.forEach.call(document.querySelectorAll('input.sin[data-f="kg"]'),el=>{
+    const j=+el.dataset.i,o=now[j];
+    if(el.dataset.ex!==id||j<=i||!o||o.src==='logged'||o.src==='own'||document.activeElement===el)return;
+    el.value=o.kg!=null?String(o.kg):'';});
+}
 function setLeave(t){
   const ex=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f,tm=ui.stm,sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm);
   const v=sess&&sess.sets[ex]&&sess.sets[ex][i];
@@ -1419,13 +1465,13 @@ document.addEventListener('input',e=>{
   }else if(t.classList&&t.classList.contains('sin')){
     const ex=t.dataset.ex,i=+t.dataset.i,f=t.dataset.f,tm=ui.stm,sess=state.sessions.find(q=>q.date===ui.date&&q.type===tm);
     const logged=sess&&sess.sets[ex]&&sess.sets[ex][i]&&sess.sets[ex][i].reps!=null;
-    if(!logged){draftSet(tm,ex,i,f,pnum(t.value));t.classList.remove('sug');return;} // not logged yet: a draft until ✓
+    if(!logged){draftSet(tm,ex,i,f,pnum(t.value));t.classList.remove('sug');if(f==='kg')carryShow(tm,ex,i);return;} // not logged yet: a draft until ✓
     // a logged set: a new number overwrites it; an empty field changes nothing while you type (it clears the value
     // only when you leave the field, see 'change'), so a correction never unlogs the set by accident
     const v=pnum(t.value);if(v==null)return;
     const z=ensureSession(ui.date,tm);
     z.sets[ex][i][f]=v;
-    queueSave();updPR(ex);
+    queueSave();updPR(ex);if(f==='kg')carryShow(tm,ex,i);
   }else if(t.dataset&&t.dataset.sn){
     ensureSession(ui.date,ui.stm).note=t.value;queueSave();
   }else if(t.dataset&&t.dataset.xn){
@@ -1514,14 +1560,17 @@ window.LD={
   render:render,safeRender:safeRender,toast:toast,arm:arm,safeRender:safeRender,e1Good:e1Good,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
-  unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,
+  unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,setsNow:setsNow,resumeWanted:resumeWanted,
   chartWrap:chartWrap,cardioCheck:cardioCheck,focusKey:focusKey,
   updateReady(fn){ui.upd=fn;safeRender();}
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});}catch(e){}
 applyTheme();
 /* a workout still running (the app was ended in the background): straight back to the gym log, timer and values as they were */
-{const run=activeWorkout();if(run){ui.tab='train';const p=planFor(T());ui.tmode=p.k==='s'&&p.tm===run.type?'day':run.type;}}
+/* only while it is fresh: the last set at most 90 min ago, else the app opens on Today as usual */
+const resumeRun=resumeWanted(activeWorkout(),Date.now());
+if(resumeRun){ui.tab='train';const p=planFor(T());ui.tmode=p.k==='s'&&p.tm===resumeRun.type?'day':resumeRun.type;}
 liveLoad();wakeSync();
 render(false);
+resumeScroll(resumeRun);
 })();
