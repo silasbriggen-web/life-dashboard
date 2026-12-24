@@ -480,6 +480,27 @@ await test('Spec 3 merge: settings.wko per key, plan wk the newer plan entry, Se
   const old = clone(base); delete old.settings.wko;
   eq(S.merge(old, clone(base), old, {}).state.settings.wko, base.settings.wko);
 });
+await test('Aptitude test (state.exam): results per id from both devices, a deletion stays, on / reg the newer edit', async () => {
+  const S = device('X', {}).S;
+  const base = { exam: { on: true, reg: null, res: { a: { k: 'run2000', d: '2027-01-05', v: 470 }, b: { k: 'wkp', d: '2027-01-06', v: 40.1 } } }, days: {}, tomb: {} };
+  const r = clone(base), l = clone(base);
+  r.exam.res.c = { k: 'swim100', d: '2027-01-08', v: 75 };   /* other device: a swim */
+  l.exam.res.d = { k: 'bbp', d: '2027-01-09', v: 52.3 };     /* this device: a ball course */
+  delete l.exam.res.b;                                        /* this device deleted a result */
+  r.exam.reg = '2027-01-10';                                  /* other device ticked «registered» */
+  const m = S.merge(base, r, l, {}).state;
+  eq(Object.keys(m.exam.res).sort(), ['a', 'c', 'd']);
+  eq(m.exam.reg, '2027-01-10'); eq(m.exam.on, true);
+  /* both changed the switch: the newer edit wins, the other is kept as a spare copy */
+  const r2 = clone(base), l2 = clone(base);
+  r2.exam.on = false; r2.mt = { 'exam|on': '2026-12-22T10:00:00Z' };
+  l2.exam.reg = '2027-01-11'; l2.exam.on = 'x'; l2.mt = { 'exam|on': '2026-12-22T09:00:00Z' };
+  const m2 = S.merge(base, r2, l2, {});
+  eq([m2.state.exam.on, m2.state.exam.reg], [false, '2027-01-11']);
+  /* a device without the field (older version) never removes it */
+  const old = clone(base); delete old.exam;
+  eq(S.merge(old, clone(base), old, {}).state.exam, base.exam);
+});
 await test('Edit times: a save stamps only the entries that changed', async () => {
   const [A] = await pair();
   A.edit(s => { s.days['2026-12-20'].note = 'x'; });

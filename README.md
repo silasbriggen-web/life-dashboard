@@ -205,6 +205,15 @@ Alles aus vorhandenen Daten, keine Einrichtung. Die Startwerte stehen an einer S
 - **Laufband-Modus:** «Start on treadmill» nur bei Intervall-Läufen, deren Text klar lesbar ist. Tempi einmal eingeben, die App merkt sich jeden Lauf (`state.belt`) und schlägt das nächste Tempo vor. Wake Lock in installierten PWAs ab iOS 18.4. Ob der Ton bei Stummschalter oder Musik hörbar ist, auf dem Gerät prüfen.
 - **Wetter:** Am Vorabend (ab 18:00) und am Tag höchstens eine Karte, wenn es zur Startzeit kalt (≤ 0 °C), gewittrig oder nass (≥ 70 %) ist oder eine Ausfahrt im Dunkeln liegt. Ein Tipp nimmt dieselbe Einheit aufs Laufband bzw. auf Zwift, mit Undo. Kraft- und Testtage nie, nichts wird verschoben. Bei einer Prognose älter als 6 h keine Aussage. Der Wetterort ist fest in `js/brief.js`, unterwegs stimmt die Karte nicht.
 
+## 11. Eignungstest Sportwissenschaft Bern, standardmässig AUS
+
+Einschalten unter Settings → Aptitude test. Dann zeigt Today eine Karte mit dem Countdown bis zur Anmeldefrist bzw. bis zum Test. Die Testseite enthält die Daten, den Haken «I am registered» und eigene Zeiten pro Disziplin (2000 m, 100 m Schwimmen, Wiener Koordinationsparcours, Berner Ballparcours), jeweils mit Datum und Verlauf.
+
+- **Im Code (`js/exam.js`)** stehen nur öffentliche Fakten: Frist 15.2.2027, Haupttermin 7./8.5.2027, Nachtest 12.6.2027 und die Testbeschreibungen. Quelle sind die ISPW-Seite und die Ausführungsbestimmungen (Stand 1.4.2026), gelesen am 24.12.2026. Vor dem Test dort nochmals prüfen.
+- **Privat (`state.exam`)** liegen Schalter, Haken und Resultate. Der Sync führt die Resultate pro Eintrag zusammen. Bei `on`/`reg` gewinnt die neuere Änderung.
+- **2000 m:** Ohne eigenes Resultat zeigt die App die schnellsten 2000 m aus der Pace-Kurve der Uhr, gekennzeichnet mit «from watch». Ein eingetragener Bahntest geht immer vor.
+- **Keine Punkte:** Die Bestimmungen geben 0–10 Punkte linear vor. Die 0- und 10-Punkte-Zeiten werden aber nach jedem Test neu gesetzt und sind nicht veröffentlicht. Die Rangliste ist z-transformiert pro Jahrgang. Deshalb gibt es keine Punkte und keine Schätzung, nur den Link zur Quelle.
+
 ## Updates einspielen
 
 1. Dateien ändern.

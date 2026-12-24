@@ -31,7 +31,7 @@ store['silas.life.v1']=JSON.stringify(old);
 const root=path.join(__dirname,'..','js');
 let pass=0,fail=0;
 const ok=(v,msg)=>{if(v){pass++;}else{fail++;console.log('FAIL '+msg);}};
-['config','workout','plan','ampel','watch','endure','review','lift','app','sync','garmin','brief','os','belt','push','wko'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
+['config','workout','plan','ampel','watch','endure','review','lift','app','sync','garmin','brief','os','belt','push','wko','exam'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
 const LD=window.LD,view=()=>el('#view').innerHTML,strip=h=>h.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
 const go=(a,ds)=>LD.ACT[a]({dataset:ds||{}});
 const sheet=()=>{const h=view(),i=h.indexOf('class="os-sheet"');return i<0?'':strip(h.slice(i));};
@@ -517,6 +517,22 @@ try{
    st.plan.sessions.ZW_T.wk=[{min:10,lo:80,u:'lthr'}];LD.render();ok(/Not sent: step 1 has a heart-rate target/.test(strip(view())),'the reason at the session');
    LD.ui.tab='more';LD.render();ok(/data-chg="wko" data-k="ride" checked/.test(view()),'Settings shows the switch on');
    LD.CHG.wko({dataset:{k:'ride'},checked:false});delete st.plan.sessions.ZW_T;if(dd)st.days[t]=dd;else delete st.days[t];LD.render();}
+  // aptitude test Bern (js/exam.js): off by default, switch in Settings, card on Today, page with results, no points
+  {LD.ui.tab='more';LD.render();ok(/Aptitude test/.test(strip(view()))&&!/data-chg="examOn" checked/.test(view()),'aptitude test: off by default in Settings');
+   LD.ui.tab='today';LD.render();ok(!/data-t="exam"/.test(view()),'off: no card on Today');
+   LD.CHG.examOn({checked:true});ok(st.exam&&st.exam.on===true,'switched on in the private state');
+   LD.ui.tab='today';LD.render();ok(/Register by 15 Feb · 55 days/.test(strip(view())),'Today: countdown to the deadline: '+(strip(view()).match(/Aptitude test.{0,80}/)||[''])[0]);
+   go('osD',{t:'exam'});const pg=strip(view());ok(/136 days to the test/.test(pg)&&/Wiener Koordinationsparcours/.test(pg)&&/Berner Ballparcours/.test(pg)&&/Reasoning test/.test(pg),'test page with countdown and all parts');
+   ok(!/undefined|NaN/.test(pg),'test page has no undefined/NaN');{const yr=pg.slice(pg.indexOf('Your results'),pg.lastIndexOf('Points'));ok(/No points here/.test(pg)&&yr.length>100&&!/point|grade/i.test(yr),'no points or grades at the results');}
+   const G=window.LDGarmin,rw=G.rawRows();G.useRows(Object.assign({},rw,{'2026-12-21':{curves:{pace:{all:{x:[1000,2000],v:[200,431.4],d:['2026-12-01','2026-12-02']}}}}}));LD.render();
+   ok(/2000 m run 7:11 from watch/.test(strip(view()))&&/Fastest 2000 m inside any run \(2 Dec\)/.test(strip(view())),'no own 2000 m: the watch best, marked from watch: '+(strip(view()).match(/2000 m run.{0,60}/)||[''])[0]);
+   el('#ex-d-run2000').value=t;el('#ex-v-run2000').value='7.45';go('examAdd',{k:'run2000'});ok(!Object.keys(st.exam.res||{}).length,'a time without a colon below the range is refused');
+   el('#ex-v-run2000').value='7:45';go('examAdd',{k:'run2000'});const ids=Object.keys(st.exam.res);ok(ids.length===1&&st.exam.res[ids[0]].v===465&&st.exam.res[ids[0]].d===t,'2000 m saved: '+JSON.stringify(st.exam.res));
+   ok(/2000 m run 7:45/.test(strip(view()))&&!/from watch/.test(strip(view())),'own result comes before the faster watch best, not marked from watch');G.useRows(rw);
+   el('#ex-d-wkp').value=LD.add(t,1);el('#ex-v-wkp').value='38.4';go('examAdd',{k:'wkp'});ok(Object.keys(st.exam.res).length===1,'a future date is refused');
+   go('examDel',{id:ids[0]});ok(!st.exam.res[ids[0]],'result deleted');go('examUndo');ok(st.exam.res[ids[0]]&&st.exam.res[ids[0]].v===465,'Undo brings it back');
+   LD.CHG.examReg({checked:true});ok(st.exam.reg===t,'registered tick with the day');LD.ui.osD=null;LD.ui.tab='today';LD.render();ok(/Registered ✓ · test in 136 days/.test(strip(view())),'Today after registering');
+   LD.CHG.examOn({checked:false});LD.render();ok(!/data-t="exam"/.test(view())&&st.exam.res[ids[0]],'switched off: card gone, results kept');delete st.exam;LD.ui.tab='more';LD.render();}
   // Reset all data: the fresh state has a plan at once (no reload needed), Training renders, Undo brings the data back
   ok(/Last backup file: /.test(strip(view())),'Settings says when the last backup file was made (50 agents #29)');
   {const n=LD.state.sessions.length;LD.ui.tab='more';LD.render();go('reset');go('reset');

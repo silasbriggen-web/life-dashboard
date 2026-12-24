@@ -368,8 +368,8 @@ function today(){
       return '<a class="os-r os-news"'+(ok?' href="'+esc(x.l)+'" target="_blank" rel="noopener"':'')+'><span class="os-src">'+q[0]+'</span><span class="os-rl">'+esc(x.t)+'</span></a>';}).join('')+'</div>',
       it.at?'<span class="os-muted">'+esc(briefAt(it.at))+'</span>':'');
   }
-  const gc=goalCard(t);
-  h+='<div class="os-main"><div>'+sec('Today','<div class="os-panel os-hero-panel">'+tp+'</div>')+(dw(t)===6?sec('Week review',reviewHtml(mon)):'')+br+'</div><div>'+(gc?sec('Season goal',gc):'')+sec('Coming up','<div class="os-panel">'+cu+'</div>')
+  const gc=goalCard(t),xc=window.LDExam&&window.LDExam.card?window.LDExam.card(t):''; /* aptitude test card: only when switched on in Settings */
+  h+='<div class="os-main"><div>'+sec('Today','<div class="os-panel os-hero-panel">'+tp+'</div>')+(dw(t)===6?sec('Week review',reviewHtml(mon)):'')+br+'</div><div>'+(gc?sec('Season goal',gc):'')+(xc?sec('Aptitude test',xc):'')+sec('Coming up','<div class="os-panel">'+cu+'</div>')
     +(!gc?'<button class="os-link os-addgoal" data-a="osSheet" data-t="goal">+ Set a season goal</button>':'')+'</div></div>';
   return h+sheet();
 }
@@ -1608,6 +1608,7 @@ function detail(){
     case 'week':return weekDetail(D.d||LD.monday(LD.T()));
     case 'lift':return liftDetail(D.id);
     case 'm':return metricDetail(D.id);
+    case 'exam':if(window.LDExam&&window.LDExam.page)return window.LDExam.page();break; /* aptitude test Bern (js/exam.js, off by default) */
   }
   return back;
 }
