@@ -61,6 +61,39 @@ test('ampel (Audit 1 M14): a sleep score under 50 alone is red, also when HRV or
   eq(A.ampelFor(history(), { sleep_score: 35, sleep_h: 4 }, T), 'red');
   eq(A.ampelFor(history(), { sleep_score: 80 }, T), null, 'only a good score: no verdict');
 });
+/* ---- report 06: one night vs. the 7-day trend ---- */
+const lowWeek = (rows, v = 50) => { for (let i = 1; i <= 7; i++) rows[A.add(T, -i)].hrv = v; return rows; };
+test('verdict: night fine + week fine = go (green)', () => {
+  const r = A.verdict(history(), { hrv: 66, rhr: 51, sleep_score: 85 }, T);
+  eq([r.v, r.a, r.trend.n, r.trend.low, r.why], ['go', 'green', 7, false, null]);
+});
+test('verdict: one bad night with a normal week = night (yellow), with the value that made it bad', () => {
+  const r = A.verdict(history(), { hrv: 30, rhr: 52, sleep_score: 85 }, T);
+  eq([r.v, r.a, r.night, r.why, r.trend.low], ['night', 'yellow', 'red', 'hrv', false], 'a halved HRV does not drag its own week down');
+  eq(A.verdict(history(), { hrv: 66, rhr: 51, sleep_score: 40 }, T).why, 'sleep');
+  eq(A.verdict(history(), { hrv: 66, rhr: 70, sleep_score: 85 }, T).why, 'rhr');
+});
+test('verdict: night fine, week below range = slide (yellow); both low = back (red)', () => {
+  const s = A.verdict(lowWeek(history()), { hrv: 64, rhr: 52, sleep_score: 85 }, T);
+  eq([s.v, s.a, s.why], ['slide', 'yellow', 'trend']);
+  const b = A.verdict(lowWeek(history()), { hrv: 30, rhr: 52, sleep_score: 85 }, T);
+  eq([b.v, b.a], ['back', 'red']);
+});
+test('verdict: a night that was only "yellow" before (a bit off, not red) is Go now: only red counts for the night', () => {
+  const rows = history();
+  eq(A.ampelFor(rows, { hrv: 62, rhr: 53, sleep_score: 85 }, T), 'yellow');
+  eq(A.verdict(rows, { hrv: 62, rhr: 53, sleep_score: 85 }, T).v, 'go');
+});
+test('verdict: fewer than 4 nights with HRV in the week → no trend, the night alone (ok / poor)', () => {
+  const rows = history(); for (let i = 1; i <= 4; i++) delete rows[A.add(T, -i)].hrv;
+  const ok1 = A.verdict(rows, { hrv: 66, rhr: 51 }, T), bad = A.verdict(rows, { hrv: 30, rhr: 51 }, T);
+  eq([ok1.v, ok1.a, ok1.trend.n, ok1.trend.low], ['ok', 'green', 3, null]);
+  eq([bad.v, bad.a], ['poor', 'red']);
+});
+test('verdict: no baseline → null; the start values are named in one place', () => {
+  eq(A.verdict({}, { hrv: 70, rhr: 50 }, T), null);
+  eq([A.START.TREND_DAYS, A.START.TREND_MIN, A.START.TREND_SD], [7, 4, 0.5]);
+});
 test('the server uses the same function as the app (same input → same result)', () => {
   eq(L.morningText('green', days[0]), '🟢 Recovered – train as planned: Strength A');
 });

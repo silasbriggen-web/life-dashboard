@@ -314,40 +314,45 @@ try{
    go('osAmpel',{v:'short'});ok(st.days[t].mode==='short','Short sets the short mode');go('osUndo');
    go('osAmpel',{v:'rest'});ok(LD.ui.osSheet&&LD.ui.osSheet.t==='rebal','Rest opens the usual preview, nothing moves yet');LD.ui.osSheet=null;
    if(kept==='null')delete st.days[t];else st.days[t]=JSON.parse(kept);}
-  {const A=LDAmpel,realF=A.ampelFor,realG=window.LDGarmin;window.LDGarmin={rows:()=>({[t]:{hrv:50,rhr:50,sleep_h:7}})};
+  {const A=LDAmpel,realF=A.verdict,realG=window.LDGarmin;window.LDGarmin={rows:()=>({[t]:{hrv:50,rhr:50,sleep_h:7}})};
+   /* the verdict of the day (js/ampel.js): red = back off (night and week low), yellow = sliding, green = go */
+   const VV={red:'back',yellow:'slide',green:'go'},VA={back:'red',slide:'yellow',go:'green',night:'yellow'};
+   const setV=c=>{A.verdict=c==null?realF:()=>{const v=VV[c]||c;return {v:v,a:VA[v],night:v==='back'||v==='night'?'red':'green',trend:{n:7,of:7,low:v==='back'||v==='slide'},why:v==='back'?'hrv':v==='slide'?'trend':null};};};
    const dd=Object.assign({},st.days[t]);delete st.days[t];
-   ['red','yellow'].forEach(c=>{A.ampelFor=()=>c;LD.ui.tab='today';LD.render();const v=strip(view());
+   ['red','yellow'].forEach(c=>{setV(c);LD.ui.tab='today';LD.render();const v=strip(view());
      ok(c==='red'?/Easy/.test(v)&&/Rest/.test(v)&&/data-a="osAmpel"/.test(view()):/Short/.test(v)&&/data-a="osAmpel" data-v="short"/.test(view())&&!/data-v="rest"/.test(view()),c+' light offers the right buttons');
      /* Audit 2 #11: the offer sits in the Now card, Start is no longer the gold button there; offered once */
      const nb=(view().match(/<section class="os-nowb"[\s\S]*?<\/section>/)||[''])[0];
      if(/data-a="nav" data-id="train"/.test(nb)){ok(/data-a="osAmpel"/.test(nb),c+': offer in the Now card');ok(!/class="btn os-go" data-a="nav"/.test(nb),c+': Start steps back');
        ok((view().match(/data-a="osAmpel" data-v="(easy|short)"/g)||[]).length===1,c+': offered once');}});
-   A.ampelFor=()=>'green';LD.render();ok(!/data-a="osAmpel"/.test(view()),'green offers nothing');
+   setV('green');LD.render();ok(!/data-a="osAmpel"/.test(view()),'green offers nothing');
    // 50 agents #04: a chosen mode can be turned off in one tap
-   A.ampelFor=()=>'red';LD.render();{const kk=(view().match(/data-a="osAmpel" data-v="easy" data-k="(\w+)"/)||[])[1];
+   setV('red');LD.render();{const kk=(view().match(/data-a="osAmpel" data-v="easy" data-k="(\w+)"/)||[])[1];
     if(kk){go('osAmpel',{v:'easy',k:kk});const off=(view().match(/data-a="osModeOff" data-k="(\w+)"/)||[])[1];ok(off===kk,'mode on: «Turn off» offered');
      go('osModeOff',{k:kk});ok(!(kk==='pm'?st.days[t].modePm:st.days[t].mode),'«Turn off» takes the mode back');}}
-   A.ampelFor=()=>'green';LD.render();
+   setV('green');LD.render();
    // Audit 1 H4: only yesterday's values (watch not synced yet): no verdict, no offer
-   A.ampelFor=()=>'red';window.LDGarmin={rows:()=>({[LD.add(t,-1)]:{hrv:50,rhr:50,sleep_h:7}})};LD.render();
-   ok(/Waiting for last night’s data/.test(strip(view()))&&!/data-a="osAmpel"/.test(view())&&!/Recovery first today/.test(strip(view())),'yesterday only: waiting, no traffic light, no offer');
+   setV('red');window.LDGarmin={rows:()=>({[LD.add(t,-1)]:{hrv:50,rhr:50,sleep_h:7}})};LD.render();
+   ok(/Waiting for last night’s data/.test(strip(view()))&&!/data-a="osAmpel"/.test(view())&&!/Back off/.test(strip(view())),'yesterday only: waiting, no traffic light, no offer');
    // M14: today only sleep → says what is missing, not «after 14 days»
-   A.ampelFor=realF;window.LDGarmin={rows:()=>({[t]:{sleep_h:7.2,sleep_score:75}})};LD.render();
+   setV(null);window.LDGarmin={rows:()=>({[t]:{sleep_h:7.2,sleep_score:75}})};LD.render();
    ok(/HRV and resting HR missing today/.test(strip(view()))&&!/after 14 days/.test(strip(view())),'missing values are named: '+(strip(view()).match(/.{0,30}missing.{0,30}/)||[''])[0]);
    // T7: green, but feeling 2/10 → yellow with the offer; the check-in can be opened again to correct it
-   A.ampelFor=()=>'green';window.LDGarmin={rows:()=>({[t]:{hrv:50,rhr:50,sleep_h:7}})};st.checkins=st.checkins||{};const ci0=st.checkins[t];st.checkins[t]={feel:2,note:'',sick:false};LD.render();
+   setV('green');window.LDGarmin={rows:()=>({[t]:{hrv:50,rhr:50,sleep_h:7}})};st.checkins=st.checkins||{};const ci0=st.checkins[t];st.checkins[t]={feel:2,note:'',sick:false};LD.render();
    ok(/data-a="osAmpel" data-v="short"/.test(view()),'feeling 2/10 is not green');
-   ok(/data-t="checkin"[^>]*>Feeling <b>2\/10/.test(view()),'the saved check-in can be opened again');
+   ok(/data-a="osCiOpen">Feeling 2\/10/.test(view()),'the saved check-in can be opened again');
    if(ci0)st.checkins[t]=ci0;else delete st.checkins[t];
-   A.ampelFor=realF;window.LDGarmin=realG;if(Object.keys(dd).length)st.days[t]=dd;LD.ui.tab='more';LD.render();}
-  // 50 agents #18: the readiness number ignores HRV / resting HR until the baseline has 14 days
+   setV(null);window.LDGarmin=realG;if(Object.keys(dd).length)st.days[t]=dd;LD.ui.tab='more';LD.render();}
+  // report 06: no readiness number any more; the verdict needs the 14-day baseline, the HRV dial and the detail page show no score
   {const realG=window.LDGarmin,ci0=(st.checkins||{})[t];if(st.checkins)delete st.checkins[t];
    const mk=n=>{const r={};for(let i=1;i<=n;i++)r[LD.add(t,-i)]={hrv:40+(i%3),rhr:60-(i%2)};r[t]={hrv:80,rhr:45};return r;};
-   window.LDGarmin={rows:()=>mk(3)};const few=LDOS.readiness({d:t,x:{hrv:80,rhr:45}},t);
-   ok(few.v===50&&few.base<14,'3 days of data: HRV and resting HR do not move the readiness ('+few.v+')');
-   window.LDGarmin={rows:()=>mk(20)};const full=LDOS.readiness({d:t,x:{hrv:80,rhr:45}},t);
-   ok(full.v>60&&full.base>=14,'20 days of data: they count ('+full.v+')');
-   window.LDGarmin=realG;if(ci0)st.checkins[t]=ci0;}
+   window.LDGarmin={rows:()=>mk(3)};ok(LDOS.verdictFor({hrv:80,rhr:45},t)===null,'3 days of data: no verdict');
+   window.LDGarmin={rows:()=>mk(20)};const full=LDOS.verdictFor({hrv:80,rhr:45},t);
+   ok(full&&full.v==='go'&&full.trend.n===7,'20 days of data: a verdict with its nights ('+JSON.stringify(full&&full.v)+')');
+   LD.ui.tab='today';LD.render();const v=strip(view());
+   ok(!/Readiness/.test(v)&&/HRV · 7 days/.test(v)&&/Based on 7 of 7 nights/.test(v),'Today: no readiness, the HRV dial and the nights behind the verdict');
+   go('osD',{t:'rd'});const dv=strip(view());ok(/Today · Recovery/.test(dv)&&!/of 100/.test(dv)&&/start values/.test(dv),'detail page: verdict, no score, start values named');go('osBack');
+   LD.ui.tab='more';window.LDGarmin=realG;if(ci0)st.checkins[t]=ci0;}
   // 50 agents #04/#07: a skipped morning session without an evening one shows no full log in Training, only «Log anyway»
   {let d=null;for(let i=1;i<14&&!d;i++){const q=LD.add(t,i);if(LD.planFor(q).k==='s'&&!LDOS.slots(q).some(x=>x.key==='pm'))d=q;}
    if(d){const keep=JSON.stringify(st.days[d]||null);st.days[d]=Object.assign({},st.days[d]||{},{skip:true});

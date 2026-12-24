@@ -75,42 +75,48 @@ function missingToday(x){
   const m=[num(x.hrv)==null?'HRV':null,num(x.rhr)==null?'resting HR':null].filter(Boolean);
   return m.length?m.join(' and ')+' missing today':'';
 }
-/* same base as the readiness: the 60-day baseline and its spread (SD); no verdict under 14 days of data */
+/* the 60-day baseline and its spread (SD); no verdict under 14 days of data */
 function ampelFor(x,t){return window.LDAmpel.ampelFor(rows(),x,t||LD.T());}
-function readiness(m,t){
-  if(!m)return null;
-  const x=m.x,hb=baseline('hrv',t),rb=baseline('rhr',t);
-  let s=50;
-  const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
-  /* HRV and resting HR count only with a baseline of 14 days, as in the traffic light */
-  if(hrv!=null&&hb.m!=null&&hb.s&&hb.n>=14)s+=Math.max(-2.5,Math.min(2.5,(hrv-hb.m)/hb.s))*10;
-  if(rhr!=null&&rb.m!=null&&rb.s&&rb.n>=14)s-=Math.max(-2.5,Math.min(2.5,(rhr-rb.m)/rb.s))*7;
-  if(sl!=null)s+=Math.max(-12,Math.min(8,(sl-7.5)*6));
-  if(ss!=null)s+=Math.max(-10,Math.min(8,(ss-75)/2.5));
-  const ci=(LD.state.checkins||{})[t];
-  if(ci&&ci.feel)s+=Math.max(-12,Math.min(8,(ci.feel-6)*2.5));
-  return {v:Math.round(Math.max(3,Math.min(99,s))),hb:hb,rb:rb,base:Math.min(hb.n||0,rb.n||0)};
+/* the verdict of the day (js/ampel.js verdict, shared with the push function): last night against the 7-day trend.
+   The old readiness number 0–100 (ring and curve) is gone (decision Silas 23.12.): its weights were set by hand and it
+   could say 24 on a green day. */
+function verdictFor(x,t){return window.LDAmpel.verdict(rows(),x,t||LD.T());}
+/* HRV over the 7 nights up to day t as the trend counts it (mean of ln HRV, back in ms); null under TREND_MIN nights */
+function hrv7(t,r){
+  r=r||rows();const v=[],S=window.LDAmpel.START;
+  for(let i=0;i<S.TREND_DAYS;i++){const q=num((r[LD.add(t,-i)]||{}).hrv);if(q>0)v.push(Math.log(q));}
+  return v.length>=S.TREND_MIN?Math.exp(mean(v)):null;
 }
 const ADVICE={
-  sick:['Rest today.','You feel ill or have pain: no hard training. A walk is fine; below the neck (fever, chest, body aches) means full rest.'],
-  green:['Recovery is on track.','Train as planned.'],
-  yellow:['Take it a bit easier.','Keep the plan, drop one set per exercise or do 4 instead of 5 intervals.'],
-  red:['Recovery first today.','Easy 30 min or a rest day. No intervals, no heavy sets.']
+  sick:['Rest today.','You feel ill: no hard training. A walk is fine; below the neck (fever, chest, body aches) means full rest.'],
+  go:['Go.','Night and week are both in your range. Train as planned.'],
+  ok:['Go.','Last night is in your range. Train as planned.'],
+  night:['One bad night.','Your 7-day HRV is still normal. Train as planned, let your first set decide.'],
+  slide:['Sliding for days.','Last night looks fine, but your 7-day HRV is below your range. Cut one set per exercise today.'],
+  back:['Back off.','Last night and your week are both low. Easy 30 min or rest.'],
+  poor:['Poor night.','Easy 30 min or a rest day. No intervals, no heavy sets.'],
+  tired:['You feel tired.','Keep the plan, drop one set per exercise or do 4 instead of 5 intervals.']
 };
-/* on a rest day the second line must not talk about sets and intervals */
+/* what made the night or the week low, said with the value that did it */
+const WHY={sleep:'Sleep score under 50 last night.',hrv:'HRV well below your normal last night.',rhr:'Resting HR well above your normal last night.',trend:'7-day HRV below your range.'};
+const trendLine=V=>!V?'':V.trend.low==null?'Not enough nights for a trend ('+V.trend.n+' of '+V.trend.of+').':'Based on '+V.trend.n+' of '+V.trend.of+' nights.';
+/* on a rest day the second line must not talk about sets and intervals (by colour) */
 const ADVICE_REST={sick:ADVICE.sick[1],green:'Rest day. Walk, stretch, sleep well.',yellow:'Rest day. Good timing: walk, eat well, sleep early.',red:'Rest day. Exactly right today: sleep, walk, no extra training.'};
-/* one verdict for every page (Today, Progress, the dial): the traffic light plus where HRV and resting HR are against the normal range */
-/* the traffic light only from today's values: before the watch has synced, there is no verdict and no offer (stale) */
+/* one verdict for every page (Today, Progress, the HRV dial): a = colour (green / yellow / red / sick) for the rest of
+   the app, v = the verdict (ADVICE), V = night, trend and why; plus where HRV and resting HR are against the normal range.
+   Only from today's values: before the watch has synced, there is no verdict and no offer (stale) */
 function assess(t){
   const m=morning(t),stale=!!m&&m.d!==t,x=m&&!stale?m.x:{},ci=checkin(t);
-  let a=m&&!stale?ampelFor(x,t):null;
-  if(a==='green'&&ci&&ci.feel!=null&&ci.feel<=3)a='yellow'; /* feeling very low (1–3 of 10) is never green */
-  if(ci&&ci.sick)a='sick';
+  const V=m&&!stale?verdictFor(x,t):null;
+  let a=V?V.a:null,v=V?V.v:null;
+  /* «Tired» in the check-in (or an old feeling of 1–3 of 10) is never green */
+  if(a==='green'&&ci&&(ci.tag==='tired'||(ci.feel!=null&&ci.feel<=3))){a='yellow';v='tired';}
+  if(ci&&ci.sick){a='sick';v='sick';}
   const miss=m&&!stale&&!a?missingToday(x):'';
   const N=normalRange(),hrv=num(x.hrv),rhr=num(x.rhr),parts=[];let out=0;
   const cmp=(v,r,lab,unit)=>{if(v==null||!r)return;if(v<r[0]){parts.push(lab+' '+v+' below normal');out++;}else if(v>r[1]){parts.push(lab+' '+v+' above normal');out++;}else parts.push(lab+' '+v+' '+unit+' in range');};
   if(N){cmp(hrv,N.hrv,'HRV','ms');cmp(rhr,N.rhr,'Resting HR','bpm');}
-  return {a:a,m:m,x:x,ci:ci,N:N,range:parts.join(' · '),out:out,stale:stale,miss:miss};
+  return {a:a,v:v,V:V,m:m,x:x,ci:ci,N:N,range:parts.join(' · '),out:out,stale:stale,miss:miss};
 }
 function fmtH(h){if(h==null)return '–';const m=Math.round(h*60);return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0');}
 
@@ -262,27 +268,31 @@ function hardestOpen(t,sls){
   const W=sl=>{const tg=sl.p.tags||[];return (tg.indexOf('hard')>=0?3:0)+(sl.p.k==='s'&&tg.indexOf('legs')>=0?2:sl.p.k==='s'?1:0)+planMins(sl.p)/1000;};
   return sls.filter(q=>(q.key==='main'||q.key==='pm')&&q.p.k!=='r'&&!isDone(t,q)).sort((x,y)=>W(y)-W(x))[0]||null;
 }
-function ampelOffer(t,a,sls){
-  if(a!=='red'&&a!=='yellow')return '';
+/* v: the verdict. Back off / poor night: Easy or Rest; sliding or tired: Short; one bad night: train as planned, no offer */
+function ampelOffer(t,v,sls){
+  const a=v==='back'||v==='poor'?'red':v==='slide'||v==='tired'?'yellow':null;
+  if(!a)return '';
   const sl=hardestOpen(t,sls);
   if(!sl)return '';
   const md=slotMode(t,sl),ev=sl.key==='pm'?' tonight':' today';
   if(md)return '<div class="os-ao"><span class="os-muted">'+(a==='yellow'&&md==='short'?'Shorter session'+ev+', as you are a bit tired.':esc(MODE[md])+' is on'+ev+'.')+'</span><span class="os-aob"><button class="btn ghost" data-a="osModeOff" data-k="'+sl.key+'">Turn off</button></span></div>'; /* back to the full session in one tap (50 agents #04) */
   const b=(v,l)=>'<button class="btn ghost" data-a="osAmpel" data-v="'+v+'" data-k="'+sl.key+'">'+l+'</button>';
-  return '<div class="os-ao"><span class="os-muted">'+(a==='red'?'Recovery is low. Make '+esc(LD.planName(sl.p))+' easier?':'A bit tired. Shorten '+esc(LD.planName(sl.p))+'?')+'</span><span class="os-aob">'+(a==='red'?b('easy','Easy')+b('rest','Rest'):b('short','Short'))+'</span></div>';
+  return '<div class="os-ao"><span class="os-muted">'+(a==='red'?'Recovery is low. Make '+esc(LD.planName(sl.p))+' easier?':(v==='slide'?'Your week is low. Shorten ':'A bit tired. Shorten ')+esc(LD.planName(sl.p))+'?')+'</span><span class="os-aob">'+(a==='red'?b('easy','Easy')+b('rest','Rest'):b('short','Short'))+'</span></div>';
 }
 function today(){
-  const t=LD.T(),A=assess(t),m=A.m,x=A.x,ci=A.ci,rd=A.stale?null:readiness(m,t),a=A.a;
+  const t=LD.T(),A=assess(t),m=A.m,x=A.x,ci=A.ci,a=A.a,V=A.V;
   const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
   const B=window.LDBrief,p=LD.planFor(t),ty=typeOf(p),tests=nextTests(t,1);
   const mon=LD.monday(t),wk=weekMinutes(mon),tot=wk.reduce((s,i)=>s+i.v,0);
   const WS=weekStats(mon),planned=WS.mins;
   const sl0=slots(t),restDay=!sl0.some(sl=>sl.p.k!=='r'),P=window.LDPlan,hmNow=String(new Date().toTimeString()).slice(0,5);
+  /* one verdict, no number: last night against the week (js/ampel.js verdict), with the data it stands on */
+  const adv=A.v?ADVICE[A.v]:null;
   let h=hero(longDate(t)+' · Week '+isoWeek(t),
-    a?ADVICE[a][0]:A.stale?'Waiting for last night’s data.':rd?'Readiness is '+rd.v+'.':P.greeting(hmNow),
-    a?'':A.stale?'No traffic light until the watch has synced.':A.miss?esc(A.miss)+', so no traffic light.':rd?'Your normal ranges show up after 14 days of data.':'No recovery data yet.',
-    [a?(restDay?ADVICE_REST[a]:ADVICE[a][1]):A.stale?'Newest watch data: '+esc(LD.fmtD(m.d))+'. Open the Garmin app to sync.':A.miss?'Readiness uses what is there.':'Wear the watch tonight, then readiness shows up here.',A.out?esc(A.range):null,
-     ci?'<button class="os-link" data-a="osSheet" data-t="checkin">Feeling <b>'+ci.feel+'/10</b>'+(ci.sick?' · ill or pain':'')+' · change</button>':null],null);
+    adv?adv[0]:A.stale?'Waiting for last night’s data.':P.greeting(hmNow),
+    a?'':A.stale?'No verdict until the watch has synced.':A.miss?esc(A.miss)+', so no verdict.':m?'Your normal ranges show up after 14 days of data.':'No recovery data yet.',
+    [adv?(restDay?ADVICE_REST[a]:adv[1]):A.stale?'Newest watch data: '+esc(LD.fmtD(m.d))+'. Open the Garmin app to sync.':A.miss?'HRV, resting HR and sleep are below.':'Wear the watch tonight, then the verdict shows up here.',
+     V&&V.why&&V.why!=='trend'&&A.v!=='sick'?WHY[V.why]:null,V&&A.v!=='sick'?trendLine(V):null,A.out?esc(A.range):null,ciLine(ci)],null);
   // Now: a running workout first, else the next open session with its one main action, and how fresh the watch data is
   /* by the clock: a morning session that is over (not logged) gives way to the evening one and shows as "not logged" */
   const NS=P.nowSlot(sl0.map(sl=>({key:sl.key,at:sl.at,mins:planMins(sl.p),done:isDone(t,sl),rest:sl.p.k==='r',sl:sl})),hmNow);
@@ -303,7 +313,7 @@ function today(){
   else if(nxt){const q=typeOf(nxt.p),mn=slotMins(t,nxt),md=slotMode(t,nxt),sa=nxt.key==='main'||nxt.key==='pm'?' data-slot="'+nxt.key+'"':'';
     /* red or yellow: the offer (Easy / Rest / Short) sits in the Now card, Start steps back to a plain button (Audit 2 #11) */
     /* Easy / Short: the shortened minutes and the mode; ill: Start is no gold button (50 agents #01) */
-    aoNow=ampelOffer(t,a,sl0);const ask=aoNow.indexOf('data-a="osAmpel"')>=0||a==='sick',cls=ask?'btn ghost':'btn os-go';
+    aoNow=ampelOffer(t,A.v,sl0);const ask=aoNow.indexOf('data-a="osAmpel"')>=0||a==='sick',cls=ask?'btn ghost':'btn os-go';
     const go='<button class="'+cls+'" data-a="nav" data-id="train"'+sa+'>'+(nxt.p.k==='s'?'Start':'Open')+' <span aria-hidden="true">→</span></button>';
     h+='<div class="os-nowr"><div><b>'+(nxt.key==='pm'?'Tonight · ':'')+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+(md&&MODE[md]?' · '+esc(MODE[md]):'')+'</small></div>'+go+'</div>'+aoNow;}
   else h+='<div class="os-nowr"><div><b>'+(miss.length?'Not logged yet':dnList.length?'Done for today':restDay&&sl0.length?'Nothing planned today':sl0.length?'Done for today':'Skipped today')+'</b><small>'
@@ -320,7 +330,8 @@ function today(){
   if(new Date().getHours()<12&&!window.LDReview.hasWeightThisWeek(LD.state.weights,t)&&LD.state.settings.wDismiss!==mon)h+='<div class="os-wq"><label for="os-wq-i"><b>Weight</b><small>None logged this week. Fasted, if you can.</small></label><input class="in" id="os-wq-i" inputmode="decimal" placeholder="kg" aria-label="Weight in kg"><button class="btn" data-a="osWSave">Save</button><button class="os-link" data-a="osWSkip">Not now</button></div>';
   // three dials
   h+='<div class="os-dials">'
-    +dial(rd?rd.v/100:null,rd?rd.v:'–','','Readiness',m?'HRV '+hrv+' · RHR '+rhr:'no data',a?(COLS[a]||COLS.red):'var(--os-ink)',goD('rd'))
+    /* HRV over 7 nights (no score, no filled ring): the value the trend uses, last night and resting HR under it */
+    +dial(0,hrv7(LD.add(t,-1))!=null?Math.round(hrv7(LD.add(t,-1))):'–','ms','HRV · 7 days',m?'last '+(hrv!=null?hrv:'–')+' · RHR '+(rhr!=null?rhr:'–'):'no data','var(--os-ink)',goD('rd'))
     +dial(sl!=null?sl/8:null,sl!=null?fmtH(sl).replace(' ',''):'–','','Sleep',ss!=null?'score '+Math.round(ss)+(sl!=null&&sl<7?' · short':''):'goal 8 h','#a9c1ff',goD('sleep'))
     +dial(planned?tot/planned:null,(tot/60).toFixed(1),'h','This week','of '+(planned/60).toFixed(1)+' h planned'+(WS.optMins?' + '+(WS.optMins/60).toFixed(1)+' optional':''),'var(--os-acc)',goD('week',null,mon))
     +'</div>';
@@ -333,7 +344,7 @@ function today(){
   tp+='<div class="os-cta">'+(dn?'<span class="os-done">'+esc(dn)+'</span><button class="os-link" '+goD('act',acts(t)[0].id,t)+'>All stats →</button>':'')
     +'<button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+t+'">Adjust day</button>'
     +(open&&a==='sick'&&!dayOf(t).skip?'<button class="btn ghost" data-a="osSick">Skip today (ill)</button>':'')+'</div>'
-    +(aoNow?'':ampelOffer(t,a,sls));
+    +(aoNow?'':ampelOffer(t,A.v,sls));
   // coming up
   let cu='<div class="os-list">';
   /* the whole day (Spec 1): both sessions, «Skipped» where skipped, «optional» where it is */
@@ -498,6 +509,20 @@ function missedSlots(d){
 const autoDone=(d,sl)=>autoMap(d).has(sl.key);
 const isDone=(d,sl)=>autoDone(d,sl)||!!((dayOf(d).done||{})[sl.key]);
 const checkin=d=>((LD.state.checkins||{})[d])||null;
+/* the check-in of a day in words. Ill and pain are separate (checkins[d].sick / .pain = body area); an old entry with a
+   feeling 1–10 and the one tick «Pain or feeling ill» still reads as it was meant */
+const PAIN_AREAS={knee:'Knee',shin:'Shin',back:'Back',shoulder:'Shoulder',other:'Something'};
+function ciText(ci){
+  if(!ci)return '';
+  const p=[];
+  if(ci.sick)p.push(ci.feel!=null?'ill or pain':'ill');
+  if(ci.pain)p.push((PAIN_AREAS[ci.pain]||'Something')+' hurts');
+  if(ci.tag==='tired')p.push('tired');
+  if(ci.feel!=null)p.push('feeling '+ci.feel+'/10');
+  if(!p.length)p.push('feeling fine');
+  const s=p.join(' · ');return s.charAt(0).toUpperCase()+s.slice(1);
+}
+const ciLine=ci=>ci?'<button class="os-link" data-a="osCiOpen">'+esc(ciText(ci))+' · change</button>':null;
 const fbOf=(d,k)=>((LD.state.fb||{})[d+'|'+k])||null;
 const MODE={short:'Short on time',travel:'On the road',easy:'Easy instead'};
 /* the mode of a slot (main: days[d].mode, evening: modePm) and its minutes (Spec 4): strength «Short» 25, endurance
@@ -840,7 +865,7 @@ function reviewInput(m){
   const mins={Strength:0,Run:0,Ride:0,Other:0};
   done(m,LD.add(m,6)).forEach(z=>{mins[kindOf(z)]+=sessMin(z);});
   const amp={};
-  days.forEach(d=>{if(d>t)return;const x=r[d];let a=x?ampelFor(x,d):null;if((ci[d]||{}).sick)a='sick';if(a)amp[d]=a;});
+  days.forEach(d=>{if(d>t)return;const x=r[d],V=x?verdictFor(x,d):null;let a=V?V.a:null;if((ci[d]||{}).sick)a='sick';if(a)amp[d]=a;}); /* the colour of the day's verdict */
   const hb=baseline('hrv',m);
   return {mon:m,days:rdays,mins:mins,rows:r,hrvBase:hb.m!=null?{mean:hb.m}:null,ampel:amp,weights:LD.state.weights,checkins:ci};
 }
@@ -1133,9 +1158,9 @@ function prog(){
     else if(hNow<hOld-3&&rNow>rOld+1){title='Recovery is lagging.';trendTxt='14 days: HRV down, resting HR up.';}
     else trendTxt='14 days: HRV and resting HR about level.';
   }else if(!A.m){title='Waiting for watch data.';dim='No watch data yet. It arrives automatically via intervals.icu.';}
-  if(A.a){title=ADVICE[A.a][0];dim=A.range||'';}
+  if(A.v){title=ADVICE[A.v][0];dim=A.range||'';}
   else if(A.out)dim=A.range;
-  const RD=[];for(let i=27;i>=0;i--){const d=LD.add(t,-i),rx=r[d];const q=rx&&num(rx.hrv)!=null?readiness({d:d,x:rx},d):null;RD.push({d:d,v:q?q.v:null});}
+  const H7=[];for(let i=27;i>=0;i--){const d=LD.add(t,-i);H7.push({d:d,v:hrv7(d,r)});}
   const vo2=(LD.state.bench.vo2||[]).slice(-12).map(e=>({d:e.date,v:e.v}));
   let h=hero('Progress',title,dim,trendTxt?[esc(trendTxt)]:[],null);
   /* the page is long: jump marks to its four parts */
@@ -1143,8 +1168,8 @@ function prog(){
   h+='<div id="pj-train" class="os-anchor"></div>'+sec('Training',perf(t),prRange());
   h+=recordsHtml()+formHtml(t)+curvesHtml();
   let tr='';
-  tr+=trend('rd','Readiness','',RD,{sub:'your 60-day baseline = 50',fmt:v=>Math.round(v),go:goD('rd')});
   const N=normalRange();
+  tr+=trend('rd','HRV · 7 days','ms',H7,{sub:'the trend behind the verdict',band:N&&N.hrv,fmt:v=>Math.round(v),go:goD('rd')});
   tr+=trend('hrv','HRV','ms',H28,{sub:N?'normal '+N.hrv.join('–'):'',band:N&&N.hrv,fmt:v=>Math.round(v)});
   tr+=trend('rhr','Resting HR','bpm',R28,{sub:N?'normal '+N.rhr.join('–'):'',band:N&&N.rhr,lowGood:1,fmt:v=>Math.round(v)});
   tr+=trend('sl','Sleep','h',series('sleep_h',28,t),{sub:'goal 8 h',band:[8,9],fmt:v=>Math.round(v*10)/10,go:goD('sleep')});
@@ -1236,22 +1261,27 @@ function contrib(lab,val,state,frac,sub){
   const c=state==='Optimal'?'#8fe3b0':state==='Good'?'#c9e7d4':state==='Fair'?'#f4cf7a':'#ff9a8f';
   return '<div class="os-con"><div class="os-conh"><span>'+lab+'<small>'+sub+'</small></span><b>'+val+' <em style="color:'+c+'">'+state+'</em></b></div><div class="os-conb"><i style="width:'+Math.round(Math.max(.04,Math.min(1,frac))*100)+'%;background:'+c+'"></i></div></div>';
 }
-function readinessDetail(){
-  const t=LD.T(),m=morning(t),x=m?m.x:{},A0=assess(t),a=A0.a,rd=readiness(m,t),r=rows(),R=LD.ui.osR||28;
+function recoveryDetail(){
+  const t=LD.T(),m=morning(t),x=m?m.x:{},A0=assess(t),V=A0.V,r=rows(),R=LD.ui.osR||28;
   const hb=baseline('hrv',t),rb=baseline('rhr',t),hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score),ctl=num(x.ctl),atl=num(x.atl);
-  const RD=[];for(let i=R-1;i>=0;i--){const d=LD.add(t,-i),rx=r[d];const q=rx&&num(rx.hrv)!=null?readiness({d:d,x:rx},d):null;RD.push({d:d,v:q?q.v:null});}
+  const H=series('hrv',R,t),H7=H.map(p=>({d:p.d,v:hrv7(p.d,r)})),tr=V?V.trend:window.LDAmpel.hrvTrend(r,t),S0=window.LDAmpel.START;
   const st=(z,lowGood)=>{z=lowGood?-z:z;return z>=.5?'Optimal':z>=-.5?'Good':z>=-1.5?'Fair':'Pay attention';};
   let c='';
   if(hrv!=null&&hb.m!=null)c+=contrib('HRV',hrv+' ms',st(hb.s?(hrv-hb.m)/hb.s:0),.5+(hb.s?(hrv-hb.m)/hb.s/4:0),'baseline '+Math.round(hb.m)+' ms');
   if(rhr!=null&&rb.m!=null)c+=contrib('Resting HR',rhr+' bpm',st(rb.s?(rhr-rb.m)/rb.s:0,1),.5-(rb.s?(rhr-rb.m)/rb.s/4:0),'baseline '+Math.round(rb.m)+' bpm');
   if(sl!=null)c+=contrib('Sleep',fmtH(sl),sl>=7.75?'Optimal':sl>=7?'Good':sl>=6?'Fair':'Pay attention',sl/8.5,'goal 8 h');
   if(ss!=null)c+=contrib('Sleep score',Math.round(ss),ss>=80?'Optimal':ss>=70?'Good':ss>=55?'Fair':'Pay attention',ss/100,'from Garmin');
-  const ci=checkin(t);if(ci)c+=contrib('How you feel',ci.feel+'/10',ci.sick?'Pay attention':ci.feel>=8?'Optimal':ci.feel>=6?'Good':ci.feel>=4?'Fair':'Pay attention',ci.feel/10,'morning check-in'+(ci.sick?' · ill or pain':''));
   if(ctl!=null&&atl!=null){const f=ctl-atl;c+=contrib('Form',(f>0?'+':'')+Math.round(f),f>=-10?'Good':f>=-25?'Fair':'Pay attention',.5+f/60,'fitness '+Math.round(ctl)+' − fatigue '+Math.round(atl));}
-  let h=back+hero('Today · Readiness',rd?rd.v+' of 100.':'No data yet.',a?ADVICE[a][0]:'',a?[ADVICE[a][1]]:rd&&rd.base<14?['Baseline is being built ('+rd.base+'/14 days): HRV and resting HR do not count yet.']:[],rangeSeg());
-  h+=sec('Contributors',c?P(c):empty('Waiting for watch data.'));
-  h+=sec('Readiness · '+R+' days',P(lineSvg([{pts:RD}],{label:'Readiness',band:[45,55],h:180,w:640,connect:1})));
-  h+='<p class="os-note os-foot2">Readiness starts at 50, your normal day. HRV above your 60-day baseline and resting HR below it add points; short sleep, a low sleep score and both of them below normal take points away.'+' The traffic light uses the same baseline and only last night’s values: green when HRV and resting HR are in your normal range (at most half a spread worse than the baseline) and the sleep score, if there is one, is 70 or more; red when HRV is 1.5 spreads below, resting HR 1.5 above, or the sleep score is under 50; a check-in feeling of 3 or less is never green. It needs 14 days of data.'+'</p>';
+  const adv=A0.v?ADVICE[A0.v]:null,base=Math.min(hb.n||0,rb.n||0),NW={green:'In range',yellow:'A bit off',red:'Poor'};
+  let h=back+hero('Today · Recovery',adv?esc(adv[0]):m?'No verdict yet.':'No data yet.','',adv?[esc(adv[1]),V&&V.why&&V.why!=='trend'?WHY[V.why]:null,ciLine(A0.ci)]:base<14?['Baseline is being built ('+base+'/14 days): no verdict yet.']:[A0.stale?'Waiting for last night’s data.':A0.miss?esc(A0.miss)+'.':null],rangeSeg());
+  /* the two halves of the verdict side by side */
+  h+=sec('Last night and your week',P(statsGrid([stat('Last night',V?NW[V.night]:'–','',V&&V.night==='red'&&V.why?WHY[V.why].replace(' last night',''):'only red counts'),
+    stat('HRV · 7 nights before',tr.avg!=null?Math.round(tr.avg):hrv7(LD.add(t,-1),r)!=null?Math.round(hrv7(LD.add(t,-1),r)):'–','ms',tr.lo!=null?'range '+Math.round(tr.lo)+'–'+Math.round(tr.hi)+(tr.low?' · below':''):''),
+    stat('Nights',tr.n+' of '+tr.of,'',tr.low==null?'fewer than '+S0.TREND_MIN+': no trend':'with HRV')])));
+  h+=sec('Last night',c?P(c):empty('Waiting for watch data.'));
+  h+=sec('HRV · '+R+' days',P(lineSvg([{pts:H7,name:'7 days'},{pts:H,name:'Night',col:'var(--os-ink2)',dash:1}],{label:'HRV per night and over 7 nights',band:tr.lo!=null?[tr.lo,tr.hi]:null,h:180,w:640,connect:1,unit:' ms',fy:v=>String(Math.round(v))})
+    +'<div class="os-legend"><span><i class="os-li1"></i>7 days</span><span><i class="os-li2"></i>Night</span></div>'));
+  h+='<p class="os-note os-foot2">The verdict has two halves. Last night counts only when it is clearly off: HRV 1.5 spreads below your 60-day baseline, resting HR 1.5 above it, or a sleep score under 50. Your week is the mean of ln(HRV) over the '+S0.TREND_DAYS+' nights before last night (so one bad night does not count twice) against your 60-day mean; it is low more than '+S0.TREND_SD+' spread below it, and needs '+S0.TREND_MIN+' nights with HRV. Night fine and week fine: Go. Bad night, week fine: one bad night, train as planned. Night fine, week low: sliding, cut one set. Both low: back off. «Tired» in the check-in is never Go. These thresholds are start values, not proven for you; they need 14 days of data.</p>';
   return h;
 }
 function sleepDetail(){
@@ -1375,7 +1405,7 @@ function detail(){
   const D=LD.ui.osD||{};
   switch(D.t){
     case 'act':return actDetail(D.id,D.d);
-    case 'rd':return readinessDetail();
+    case 'rd':return recoveryDetail();
     case 'sleep':return sleepDetail();
     case 'week':return weekDetail(D.d||LD.monday(LD.T()));
     case 'lift':return liftDetail(D.id);
@@ -1393,6 +1423,7 @@ document.addEventListener('input',sheetField);document.addEventListener('change'
 Object.assign(LD.ACT,{
   osSheet:el=>{LD.ui.sheetBack=LD.focusKey?LD.focusKey(el):null;LD.ui.osSheet={t:el.dataset.t,d:el.dataset.d||LD.T(),k:el.dataset.k||'main'};LD.render();},
   osClose:closeSheet,
+  osCiOpen:()=>{LD.ui.osSheet={t:'checkin',d:LD.T(),k:'main'};LD.render();},
   /* the choice lives in the open sheet's state too, so a redraw (back from another app, a sync) keeps it */
   osPick:el=>{const S=LD.ui.osSheet;if(S&&(el.dataset.g==='ci-feel'||el.dataset.g==='fb-feel'))S.feel=+el.dataset.v;
     const g=document.getElementById(el.dataset.g);if(!g)return;g.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b===el);b.setAttribute('aria-pressed',String(b===el));});},
@@ -1567,6 +1598,6 @@ function planPick(d,id){
   snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
   LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
 }
-window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,readiness:readiness,unlinkMove:unlinkMove,paceMS:paceMS,sessMin:sessMin,e1Clean:e1Clean};
+window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,verdictFor:verdictFor,hrv7:hrv7,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,unlinkMove:unlinkMove,paceMS:paceMS,sessMin:sessMin,e1Clean:e1Clean};
 LD.render();
 })();
