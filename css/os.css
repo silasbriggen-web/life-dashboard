@@ -712,7 +712,6 @@ body.rt-on .toast{bottom:calc(160px + env(safe-area-inset-bottom,0px))}
 .os-wko{font-size:13px;color:var(--muted);margin:6px 0 0}
 .os-wko.ok{color:var(--ok-text)}
 .os-wko.no,.os-wko.err{color:var(--warn)}
-<<<<<<< HEAD
 /* endurance (js/endure.js): the easy cap, same heartbeat */
 .os-cap{margin:8px 0 0;font-size:14px}.os-cap b{font-weight:600}.os-cap small{display:block;color:var(--muted);font-size:12.5px;margin-top:1px}
 .os-cap.ok{color:var(--ok-text)}.os-cap.no{color:var(--warn)}
@@ -736,7 +735,5 @@ body.belt-on{overflow:hidden}
 .bl-adj{display:flex;justify-content:center;gap:18px;margin-top:22px}.bl-adj .btn{min-width:110px;min-height:56px;font-size:22px}
 .bl-track{height:6px;border-radius:3px;background:rgba(244,246,250,.15);margin:22px 0 4px;overflow:hidden}.bl-track i{display:block;height:100%;background:#8fb8ff}
 .os-beat{margin:4px 0 8px}.os-beat b{display:block;font-size:20px;font-weight:600}.os-beat small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
-=======
 
 @media (max-width:340px){.rir button{font-size:11px;padding:0}}
->>>>>>> 8478be8d5d085540ba41a685993fd0177f7037c6
