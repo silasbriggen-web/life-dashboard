@@ -1208,7 +1208,7 @@ function liveLoad(){
 /* ---------- the screen stays on during a running workout (Screen Wake Lock), so the timer stays visible on the bench.
    Asked again when you come back to the app (the browser lets it go when the app is hidden), let go at Finish. */
 const wake={s:null,busy:false};
-function wakeWanted(){return document.visibilityState==='visible'&&!!(activeWorkout()||rest.iv);}
+function wakeWanted(){return document.visibilityState==='visible'&&!!(activeWorkout()||rest.iv||(window.LDBelt&&window.LDBelt.on()));} /* the treadmill mode too (js/belt.js) */
 function wakeSync(){
   const want=wakeWanted(),wl=navigator.wakeLock;
   if(want&&!wake.s&&!wake.busy&&wl&&wl.request){
@@ -1542,7 +1542,7 @@ function navLocked(){return !!(ui.osSheet||ui.osD);}
 /* something typed or open that a reload would lose (an update then waits for "Reload now"): a running workout,
    sets not ticked yet, an open sheet or preview, a save still waiting, or a field whose text differs from what was drawn */
 function unsaved(){
-  if(qt||activeWorkout()||ui.osSheet||ui.clPrev||ui.impPrev||(ui.draft&&Object.keys(ui.draft).length))return true;
+  if(qt||activeWorkout()||ui.osSheet||ui.clPrev||ui.impPrev||(ui.draft&&Object.keys(ui.draft).length)||(window.LDBelt&&window.LDBelt.view()))return true; /* the treadmill screen is open */
   const f=document.querySelectorAll('#view input, #view textarea');
   for(let i=0;i<f.length;i++){const e=f[i];if(/^(file|hidden|checkbox|radio|button)$/.test(e.type||''))continue;if(e.value!==e.defaultValue)return true;}
   return false;
@@ -1563,6 +1563,7 @@ window.LD={
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
   planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,painOn:painOn,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,setsNow:setsNow,resumeWanted:resumeWanted,
+  beep:beep,audioWake:audioWake,wakeSync:wakeSync, /* tone and screen on for the treadmill mode (js/belt.js) */
   chartWrap:chartWrap,cardioCheck:cardioCheck,focusKey:focusKey,
   updateReady(fn){ui.upd=fn;safeRender();}
 };

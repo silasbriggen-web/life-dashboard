@@ -31,7 +31,7 @@ store['silas.life.v1']=JSON.stringify(old);
 const root=path.join(__dirname,'..','js');
 let pass=0,fail=0;
 const ok=(v,msg)=>{if(v){pass++;}else{fail++;console.log('FAIL '+msg);}};
-['config','workout','plan','ampel','watch','endure','review','lift','app','sync','garmin','brief','os','push','wko'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
+['config','workout','plan','ampel','watch','endure','review','lift','app','sync','garmin','brief','os','belt','push','wko'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
 const LD=window.LD,view=()=>el('#view').innerHTML,strip=h=>h.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
 const go=(a,ds)=>LD.ACT[a]({dataset:ds||{}});
 const sheet=()=>{const h=view(),i=h.indexOf('class="os-sheet"');return i<0?'':strip(h.slice(i));};
@@ -360,6 +360,29 @@ try{
    LD.ui.tab='today';R[t].activities[0].hrz=[4,20,16,4,0];LD.render();ok(/Not easy: 20 min above 148/.test(strip(view())),'after: not easy');
    st.days[t].plan='RUN_I';LD.render();ok(!/Keep it under|Easy kept|Not easy/.test(strip(view())),'a hard session gets no cap');
    window.LDGarmin=realG;if(dd)st.days[t]=dd;else delete st.days[t];LD.render();}
+  // report «Belt Mode»: intervals on the treadmill. Speeds once, clock on Date.now(), ±0.2 per part, the run is saved, next time a suggestion
+  {const dd=st.days[t]?JSON.parse(JSON.stringify(st.days[t])):null,kb=st.belt,BL=window.LDBelt;
+   st.days[t]=Object.assign({},st.days[t],{plan:'RUN_I'});delete st.days[t].skip;delete st.days[t].mode;delete st.days[t].done;delete st.belt;
+   LD.ui.tab='today';LD.render();ok(/data-a="beltOpen"/.test(view()),'interval run today: «Start on treadmill»');
+   st.days[t].mode='easy';LD.render();ok(!/data-a="beltOpen"/.test(view()),'Easy instead: no treadmill mode');delete st.days[t].mode;
+   st.days[t].plan='RUN_E';LD.render();ok(!/data-a="beltOpen"/.test(view()),'an easy run without intervals: no treadmill mode');st.days[t].plan='RUN_I';
+   go('beltOpen',{d:t,k:'main'});ok(BL.view()==='setup'&&/Set your speeds once/.test(strip(el('#belt').innerHTML)),'first time: set the speeds once');
+   el('#bl-easy').value='9.5';el('#bl-hard').value='30';el('#bl-jog').value='8,5';go('beltSave');ok(!st.belt||!st.belt.speeds,'a bad speed is not saved');
+   el('#bl-hard').value='14';go('beltSave');ok(st.belt.speeds.easy===9.5&&st.belt.speeds.hard===14&&st.belt.speeds.jog===8.5&&BL.view()==='ready','speeds saved, ready to start');
+   ok(/5 × 3 min hard 14\.0 \/ 2 min jog 8\.5/.test(strip(el('#belt').innerHTML)),'the parts with their speeds: '+strip(el('#belt').innerHTML).slice(0,160));
+   go('beltGo');const R=BL.cur();ok(R&&R.t0&&BL.on()&&store['silas.life.v1.beltrun'],'running: clock kept on this device');
+   ok(/Warm-up/.test(strip(el('#belt').innerHTML))&&/9\.5/.test(strip(el('#belt').innerHTML))&&/Next: hard · rep 1 14\.0/.test(strip(el('#belt').innerHTML)),'warm-up shows the speed and what comes next: '+strip(el('#belt').innerHTML).slice(0,120));
+   R.t0-=(15*60+3*60+2*60+60)*1000;BL.tick();ok(R.reps[0]===14&&/Hard · Rep 2 of 5/.test(strip(el('#belt').innerHTML)),'by the clock: rep 2, rep 1 logged at 14.0');
+   go('beltAdj',{v:'0.2'});ok(R.sp.hard===14.2&&/14\.2/.test(strip(el('#belt').innerHTML)),'+0.2 on a hard rep');
+   go('beltPause');const p0=R.pause;ok(p0&&!/Hard · Rep 3/.test(strip(el('#belt').innerHTML)),'pause stops the clock');go('beltPause');ok(!R.pause,'resume');
+   R.t0-=60*60*1000;BL.tick();ok(BL.view()==='end'&&/Done · 5 of 5 reps at 14\.0–14\.2/.test(strip(el('#belt').innerHTML))&&!BL.on(),'the end: reps and the question: '+strip(el('#belt').innerHTML).slice(0,80));
+   go('beltFeel',{v:'more'});const lg=st.belt.log[t+'|main'];
+   ok(lg&&lg.id==='RUN_I'&&lg.reps.length===5&&lg.reps[0]===14&&lg.reps[4]===14.2&&lg.feel==='more'&&!store['silas.life.v1.beltrun'],'saved in the log, the clock cleared: '+JSON.stringify(lg));
+   ok(BL.sugText(BL.suggest(LD.add(t,7),'RUN_I'))==='Last time 5 × 14.0–14.2, you had more. Try 14.2.','next time: '+BL.sugText(BL.suggest(LD.add(t,7),'RUN_I')));
+   go('beltOpen',{d:t,k:'main'});go('beltGo');BL.cur().t0-=(15*60+5*60+30)*1000;BL.tick();go('beltStop');ok(BL.on(),'Stop asks once');go('beltStop');
+   ok(BL.view()==='end'&&/1 of 5 reps/.test(strip(el('#belt').innerHTML)),'stopped early: the reps run so far');go('beltFeel',{v:'much'});
+   ok(BL.suggest(LD.add(t,7),'RUN_I').kmh===13.8,'too much: −0.2 from the lowest rep ('+BL.suggest(LD.add(t,7),'RUN_I').kmh+')');
+   if(dd)st.days[t]=dd;else delete st.days[t];if(kb)st.belt=kb;else delete st.belt;LD.render();}
   // traffic light → plan: one tap, existing mode, Undo
   {const kept=JSON.stringify(st.days[t]||null);st.days[t]=Object.assign({},st.days[t]);delete st.days[t].mode;delete st.days[t].skip;
    const m0=LDOS.weekStats(LD.monday(t)).mins;

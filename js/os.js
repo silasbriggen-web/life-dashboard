@@ -764,6 +764,7 @@ function slotHtml(d,sl,big){
     +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')+(wt?'<span class="os-from">'+WATCH_ICO+' from watch</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+chg+'</div>'
     +(p.k==='r'&&/^rest/i.test(LD.planName(p))?'':'<div class="'+(big?'os-big':'os-mid')+'">'+esc(LD.planName(p))+'</div>')+ /* a rest day: the headline says it already, the card only says what to do */(!mode&&stepsOf(p).length?stepsHtml(p):desc?'<p class="os-desc">'+esc(desc)+'</p>':'')+(!mode&&!dn?fuelHtml(p,d,sl.key):'')
     +(p.k==='c'&&easySport(p,mode)?(!dn?capBefore(easySport(p,mode)):wt?capAfter(tickAct(d,sl)):''):'') /* report 08 «Easy Cap»: the cap before, kept or not after */
+    +(window.LDBelt?window.LDBelt.offer(d,sl,mode,dn):'') /* «Belt Mode»: intervals on the treadmill, only when they read clearly */
     +(!dn&&window.LDWko?window.LDWko.slotLine(d,sl):'') /* workouts to watch and Zwift: Sent / Waiting / the reason (off by default) */
     +(!dn&&p.k!=='r'?painAsk(d,sl,mode):'') /* «Last run: knee hurt. Still there?» (report 13) */
     +(fb&&(fb.feel!=null||fb.note||fb.area||fb.pain)?'<p class="os-fb">'+[fb.feel!=null?'Felt '+fb.feel+'/10':null,fb.area?areaW(fb.area)+' hurt'+(fb.cleared?' · gone by '+esc(LD.fmtS(fb.cleared)):''):fb.pain?'pain':null,fb.note?esc(fb.note):null].filter(Boolean).join(' · ')+'</p>':'')
@@ -1072,7 +1073,7 @@ function capAfter(a){
 function tickAct(d,sl){const tk=autoMap(d).get(sl.key);return tk&&!tk.own?acts(d).find(a=>String(a.id)===String(tk.id))||null:null;}
 /* easy sessions of the last 4 weeks with a watch activity: how many stayed under the cap */
 function capWeeks(t){
-  let n=0,k=0;
+  let n=0,k=0;if(!window.LDEndure)return {n:0,k:0};
   for(let i=27;i>=0;i--){const d=LD.add(t,-i);slots(d).forEach(sl=>{if(sl.key!=='main'&&sl.key!=='pm')return;if(!easySport(sl.p,slotMode(d,sl)))return;
     const a=tickAct(d,sl),v=a&&window.LDEndure.capVerdict(a);if(v){n++;if(v.kept)k++;}});}
   return {n:n,k:k};
@@ -1171,7 +1172,8 @@ function cardioDay(s,sl){
     +'<section class="os-panel os-wait"><div class="os-big sm">'+(s>t?'Planned.':'Waiting for Garmin.')+'</div><p class="os-desc">'
     +(s>t?'After the session, time, heart rate, power and zones show up here by themselves.':'Garmin → intervals.icu → here, automatically several times a day; the import can run hours late. Nothing to type in.'+(imp?' Last import '+esc(imp)+'.':'')+(last?' Newest watch day: '+esc(LD.fmtS(last))+'.':''))+'</p>'
     +'<div class="os-cta"><button class="btn ghost" data-a="osRefresh">Check now</button><button class="os-link" data-a="tmode" data-m="cardio">Log by hand instead</button></div></section>';
-  if(easy&&s>=t){const cb=capBefore(easySport(p,md));if(cb)h='<section class="os-panel os-pad os-plan-c">'+cb+'</section>'+h;} /* report 08 «Easy Cap»: the one number before an easy session */
+  if(easy&&s>=t){const cb=capBefore(easySport(p,md));if(cb)h='<section class="os-panel os-pad os-plan-c">'+cb+'</section>'+h;}
+  {const bs=sl||slots(s).find(x=>x.key==='main'),bo=window.LDBelt&&bs?window.LDBelt.offer(s,bs,md,isDone(s,bs)):'';if(bo)h='<section class="os-panel os-pad os-plan-c">'+bo+'</section>'+h;} /* report 08 «Easy Cap»: the one number before an easy session */
   return h;
 }
 function doneToday(t){const a=acts(t)[0];return a?'✓ Done · '+hm(a.min)+(a.km?' · '+LD.r1(a.km)+' km':'')+(a.watts?' · '+Math.round(a.watts)+' W':'')+(a.hr?' · '+Math.round(a.hr)+' bpm':''):null;}

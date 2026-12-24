@@ -6,7 +6,7 @@ import vm from 'vm';
 
 // DS_JS=<folder> runs the same tests against other versions of the scripts (to check that they catch the old bugs)
 const JS = f => readFileSync(process.env.DS_JS ? process.env.DS_JS + '/' + f + '.js' : new URL('../js/' + f + '.js', import.meta.url), 'utf8');
-const SCRIPTS = ['plan', 'ampel', 'watch', 'review', 'lift', 'app', 'sync', 'os', 'push'].map(f => [f, JS(f)]);
+const SCRIPTS = ['plan', 'ampel', 'watch', 'endure', 'review', 'lift', 'app', 'sync', 'os', 'belt', 'push'].map(f => [f, JS(f)]);
 const clone = o => JSON.parse(JSON.stringify(o));
 const KEY = 'silas.life.v1';
 
@@ -462,6 +462,24 @@ await test('A3-M6 Sim 10: the same workout opened offline on two devices is one 
   const z = cloud().sessions.filter(x => x.date === T0 && x.type === 'B');
   eq(z.length, 1, 'one session');
   eq(z[0].sets.pu.map(x => x && x.reps), [6, 5]);
+});
+await test('Belt Mode: speeds typed on one device and a run saved on the other are merged field by field, nothing lost', async () => {
+  const [, A] = await ready('A', seed());
+  const [, B] = await ready('B');
+  A.ctx.navigator.onLine = false; B.ctx.navigator.onLine = false;
+  step(); A.LD.state.belt = { speeds: { easy: 9.5, hard: 14, jog: 8.5 } }; A.LD.save();
+  step(); B.LD.state.belt = { log: { [T0 + '|main']: { id: 'RUN_I', reps: [14, 14], of: 5, feel: 'right' } } }; B.LD.save();
+  A.ctx.navigator.onLine = true; B.ctx.navigator.onLine = true;
+  await A.sync(); await B.sync(); await A.sync();
+  for (const w of [A, B]) {
+    eq(w.LD.state.belt.speeds, { easy: 9.5, hard: 14, jog: 8.5 }, w.dev.name + ' speeds');
+    eq(w.LD.state.belt.log[T0 + '|main'].reps, [14, 14], w.dev.name + ' run');
+  }
+  /* the same day: «Treadmill instead» on one device, a tick on the other: both stay */
+  step(); A.LD.state.days[T0] = Object.assign({}, A.LD.state.days[T0], { where: 'in' }); A.LD.save();
+  step(); B.LD.state.days[T0] = Object.assign({}, B.LD.state.days[T0], { done: { main: true } }); B.LD.save();
+  await A.sync(); await B.sync(); await A.sync();
+  for (const w of [A, B]) eq([w.LD.state.days[T0].where, w.LD.state.days[T0].done.main], ['in', true], w.dev.name + ' day');
 });
 await test('A3-M6 doubles from before the fixed ids are joined on load, the other id stays deleted', async () => {
   const st = seed();
