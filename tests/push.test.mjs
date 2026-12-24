@@ -210,6 +210,20 @@ test('durationOf / shortTitle', () => {
   eq(L.shortTitle('Strength B · pull + upper body'), 'Strength B');
 });
 
+test('morning (review): HRV in, resting HR or sleep score not yet → wait, not a final quiet morning; the last hour decides', () => {
+  const low = () => lowWeek(history());
+  const r = low(); r[T] = { hrv: 64, sleep_h: 7 };
+  eq(run('07:00', r), [], 'waits for resting HR and the score');
+  r[T] = { hrv: 64, rhr: 52, sleep_h: 7, sleep_score: 85 }; eq(run('07:05', r)[0].title, 'Shorten Strength A today');
+  const q = low(); q[T] = { hrv: 64, rhr: 52, sleep_h: 7 }; eq(run('10:05', q)[0].title, 'Shorten Strength A today', 'no score by the last hour: decided without it');
+});
+test('morning (review): no-data warning not on a rest day, not after the start; a short window warns only in its own time', () => {
+  eq(run('10:05', history(), { days: [{ ...days[0], k: 'r', t: 'Rest' }] }), [{ key: 'morning|' + T, silent: true }]);
+  eq(run('10:05', history(), { days: [{ ...days[0], at: '06:00' }] }), [{ key: 'morning|' + T, silent: true }]);
+  const p = L.mergePrefs({ morning: { from: '07:00', to: '07:30' } });
+  eq(L.decide({ now: ms(T, '07:00'), prefs: p, days, rows: history(), sent: new Set() })[0].title, 'No watch data from last night');
+});
+
 /* ---- «ill» in the check-in: you said so yourself, the morning stays quiet ---- */
 const sickDays = [{ ...days[0], sick: true }, days[1], days[2]];
 test('sick: no message (not even with low values), decided once and only in the window', () => {
@@ -226,7 +240,7 @@ test('js/push.js: planDays() marks today as sick after the check-in, 14 days ahe
   const add = (d, n) => A.add(d, n);
   const LD = {
     KEY: 'k', hooks: { save: [] }, ACT: {}, CHG: {}, ui: {}, render() {}, toast() {}, esc: s => s,
-    state: { settings: {}, checkins: { [T]: { feel: 3, sick: true } } },
+    state: { settings: {}, checkins: { [T]: { feel: 3, sick: true }, [A.add(T, 3)]: { pain: 'knee' } } },
     T: () => T, add, planFor: d => (d === add(T, 2) ? null : { t: 'Easy run', d: '40 min', k: 'c' })
   };
   const ctx = {
@@ -238,9 +252,9 @@ test('js/push.js: planDays() marks today as sick after the check-in, 14 days ahe
   vm.createContext(ctx); vm.runInContext(src, ctx);
   const d = JSON.parse(JSON.stringify(ctx.LDPush.planDays()));
   eq(d.length, 13); // 14 days, one without a plan
-  eq(d[0].sick, true); ok(!('sick' in d[1]));
+  eq(d[0].sick, true); ok(!('sick' in d[1])); ok(d.find(x => x.d === A.add(T, 3)).sick, 'pain goes as sick (the push function running today would say «train as planned»)');
   LD.planFor = () => null;
-  eq(JSON.parse(JSON.stringify(ctx.LDPush.planDays())), [{ d: T, t: '', desc: '', k: 'r', sick: true }]);
+  eq(JSON.parse(JSON.stringify(ctx.LDPush.planDays())), [{ d: T, t: '', desc: '', k: 'r', sick: true }, { d: A.add(T, 3), t: '', desc: '', k: 'r', sick: true }]);
   /* report 18 / 09: the start of the day goes along (at, am); a rest day gets none */
   ctx.LDOS = { dayStart: () => ({ at: '06:00', am: true }) };
   LD.planFor = d => (d === add(T, 1) ? { t: 'Rest', d: '', k: 'r' } : { t: 'Easy run', d: '40 min', k: 'c' });

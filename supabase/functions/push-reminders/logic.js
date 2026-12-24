@@ -98,20 +98,26 @@ export function decide({ now, prefs, days, rows, sent }) {
 
   if (morningOpen(prefs, z, sent)) {
     const row = (rows || {})[z.date], today = byDate(z.date), key = `morning|${z.date}`;
-    const lastHour = z.min >= toMin(m.to) - 60;
+    const lastHour = z.min >= Math.max(toMin(m.from), toMin(m.to) - 60);
+    const started = today && today.at && /^\d\d:\d\d$/.test(today.at) && z.min >= toMin(today.at);
     // silent: decided, nothing to send (marked as done, so the rows are not loaded again every 5 minutes)
     const quiet = () => out.push({ key, silent: true });
     if (today && today.sick) quiet(); // you said so yourself in the app: nothing to tell
     else if (!hasWatchData(row) || A.num(row.hrv) == null) {
       // a broken import must not look like «all good»: when the last hour of the window begins without last night's
       // data (or without HRV), say so once; before that, wait for it
-      if (lastHour) out.push({ key, title: hasWatchData(row) ? "No HRV from last night" : "No watch data from last night",
-        body: "No verdict today. Open the app: Today says what is missing; if it repeats, the import is stuck.", tag: "ld-morning" });
+      // (only on a day with a session that has not started: on a rest day silence means nothing)
+      if (lastHour) {
+        if (isRest(today) || started) quiet();
+        else out.push({ key, title: hasWatchData(row) ? "No HRV from last night" : "No watch data from last night",
+          body: "No verdict today. Open the app: Today says what is missing; if it repeats, the import is stuck.", tag: "ld-morning" });
+      }
+    } else if (!lastHour && (A.num(row.rhr) == null || A.num(row.sleep_score) == null)) {
+      // HRV is in, resting HR or the sleep score not yet: wait (a quiet morning marked now would be final)
     } else {
       const V = A.verdict(rows, row, z.date);
       // the data came after the planned start: too late to change anything, stay quiet
-      const late = today && today.at && /^\d\d:\d\d$/.test(today.at) && z.min >= toMin(today.at);
-      const msg = late ? null : morningMsg(V, today);
+      const msg = started ? null : morningMsg(V, today);
       if (msg) out.push({ key, title: msg.title, body: msg.body, tag: "ld-morning" });
       else quiet();
     }

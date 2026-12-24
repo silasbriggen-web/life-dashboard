@@ -538,13 +538,16 @@ await test('A2-5 / quiet morning: one tap saves the check-in at once; ill and pa
   eq(W.LD.state.checkins[T0].feel, 6, 'nothing saved before the place is chosen');
   W.act('osCi', { v: 'pain', p: 'knee' });
   const c1 = W.LD.state.checkins[T0];
-  eq([c1.pain, !!c1.sick, c1.feel, c1.note], ['knee', false, undefined, 'legs heavy'], 'pain is not ill; the old feeling goes, the note stays');
+  eq([c1.pain, !!c1.sick, c1.feel, c1.note], ['knee', false, 6, 'legs heavy'], 'pain is not ill; only the tapped field changes (feeling and note stay)');
   W.act('osCi', { v: 'sick' });
   eq([W.LD.state.checkins[T0].pain, W.LD.state.checkins[T0].sick], ['knee', true], 'ill added, pain kept');
   W.hide(); W.show(); W.LD.render();
   eq(W.LD.state.checkins[T0].sick, true, 'saved, also after going to another app and back');
   W.act('osCiUndo'); eq([W.LD.state.checkins[T0].pain, !!W.LD.state.checkins[T0].sick], ['knee', false], 'Undo takes the last tap back');
   W.act('osCi', { v: 'fine' }); eq(W.LD.state.checkins[T0].tag, 'fine'); ok(!W.LD.state.checkins[T0].pain, 'Fine clears the rest');
+  /* review: an old «ill or pain» entry from a device on the old version keeps sick and feel when «Tired» is tapped */
+  W.LD.state.checkins[T0] = { feel: 4, sick: true, at: 'x' }; W.act('osCi', { v: 'tired' });
+  eq([W.LD.state.checkins[T0].sick, W.LD.state.checkins[T0].feel, W.LD.state.checkins[T0].tag], [true, 4, 'tired']);
 });
 
 await test('report 13: «How did it go?» saves where it hurt with the sport; an old pain tick stays when the place is not touched', async () => {

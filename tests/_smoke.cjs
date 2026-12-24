@@ -164,6 +164,7 @@ try{
          delete st.fb[LD.add(t,-30)+'|main'];
          go('osDone',{d:t,k:'main'});ok(!LD.ui.osSheet&&/Something hurt\?/.test(strip(view())),'ticking off opens no sheet; «Something hurt?» sits under the session');
          go('osHurt',{d:t,k:'main',v:'shin'});const fq=st.fb[t+'|main'];ok(fq&&fq.area==='shin'&&fq.pain&&fq.sport===sp,'one tap notes the place and the sport');
+         LD.ui.tab='train';LD.ui.date=t;LD.render();ok(!/undefined/.test(view())&&/How did it go\?/.test(view()),'Training: no «Felt undefined/10», «How did it go?» stays (review)');LD.ui.tab='today';
          go('osHurt',{d:t,k:'main',v:'shin'});ok(!st.fb[t+'|main'],'a second tap takes it back (nothing else was noted)');
          if(dk==='null')delete st.days[t];else st.days[t]=JSON.parse(dk);}}
      A.verdict=rv;window.LDGarmin=rg;}

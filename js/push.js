@@ -59,7 +59,9 @@ function setPref(k,v){
 function planDays(){
   const out=[],t=LD.T(),ci=LD.state.checkins||{};
   for(let i=0;i<14;i++){
-    const d=LD.add(t,i),sick=!!(ci[d]&&ci[d].sick);
+    /* sick: ill, or pain in the check-in (pain is no illness in the app, but the push function running today would
+       otherwise say «train as planned»; the new one stays quiet on sick either way) */
+    const d=LD.add(t,i),sick=!!(ci[d]&&(ci[d].sick||ci[d].pain));
     /* the whole day (Spec 1): both sessions, skipped ones left out, Easy/Short in the title; same format for the server */
     const OS=window.LDOS,P=window.LDPlan,items=OS&&OS.dayItems&&P&&P.pushLine?OS.dayItems(d):null;
     const p=items?(items.length?P.pushLine(items):null):LD.planFor(d);

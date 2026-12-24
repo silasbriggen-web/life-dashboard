@@ -110,7 +110,7 @@ function assess(t){
   const V=m&&!stale?verdictFor(x,t):null;
   let a=V?V.a:null,v=V?V.v:null;
   /* «Tired» in the check-in (or an old feeling of 1–3 of 10) is never green */
-  if(a==='green'&&ci&&(ci.tag==='tired'||(ci.feel!=null&&ci.feel<=3))){a='yellow';v='tired';}
+  if(a==='green'&&ci&&(ci.tag==='tired'||(!ci.tag&&ci.feel!=null&&ci.feel<=3))){a='yellow';v='tired';}
   if(ci&&ci.sick){a='sick';v='sick';}
   const miss=m&&!stale&&!a?missingToday(x):'';
   const N=normalRange(),hrv=num(x.hrv),rhr=num(x.rhr),parts=[];let out=0;
@@ -1023,7 +1023,8 @@ function trainTop(s){
   const others=sls.filter(q=>q.key!=='main');
   if(others.length)h+='<p class="os-intro">Also today: '+others.map(q=>'<b>'+esc(LD.planName(q.p))+'</b>'+(q.at?' at '+esc(q.at):'')+(q.key==='pm'&&x.modePm?' <span class="os-chip mode">'+esc(MODE[x.modePm])+'</span> '+esc(modeText(q.p,x.modePm)):'')).join(', ')+(others.some(q=>q.key==='pm'&&x.modePm)?'':'.')+'</p>'; /* the mode text ends with its own full stop */
   h+='<div class="os-trainbar"><button class="btn ghost" data-a="osSheet" data-t="adjust" data-d="'+s+'">Adjust day</button>'+planSelect(s)
-    +(main&&p.k!=='r'&&fb?'<span class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+'</span><button class="os-link" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">Edit</button>':has?'<button class="btn ghost" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">How did it go?</button>':'')+'</div>';
+    /* a place noted by one tap has no feeling yet: no «Felt undefined/10», «How did it go?» stays (review) */
+    +(main&&p.k!=='r'&&fb&&fb.feel!=null?'<span class="os-fb">Felt '+fb.feel+'/10'+(fb.area?' · '+areaW(fb.area).toLowerCase()+' hurt':fb.pain?' · pain':'')+'</span><button class="os-link" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">Edit</button>':has?'<button class="btn ghost" data-a="osSheet" data-t="after" data-d="'+s+'" data-k="main">How did it go?</button>':'')+'</div>';
   return h+sheet();
 }
 function trainBottom(){
@@ -1234,7 +1235,7 @@ function prog(){
   }else if(!A.m){title='Waiting for watch data.';dim='No watch data yet. It arrives automatically via intervals.icu.';}
   if(A.v){title=ADVICE[A.v][0];dim=A.range||'';}
   else if(A.out)dim=A.range;
-  const H7=[];for(let i=27;i>=0;i--){const d=LD.add(t,-i);H7.push({d:d,v:hrv7(d,r)});}
+  const H7=[];for(let i=27;i>=0;i--){const d=LD.add(t,-i);H7.push({d:d,v:hrv7(LD.add(d,-1),r)});} /* the week the verdict of day d uses: the 7 nights before it */
   const vo2=(LD.state.bench.vo2||[]).slice(-12).map(e=>({d:e.date,v:e.v}));
   let h=hero('Progress',title,dim,trendTxt?[esc(trendTxt)]:[],null);
   /* the page is long: jump marks to its four parts */
@@ -1338,7 +1339,7 @@ function contrib(lab,val,state,frac,sub){
 function recoveryDetail(){
   const t=LD.T(),m=morning(t),x=m?m.x:{},A0=assess(t),V=A0.V,r=rows(),R=LD.ui.osR||28;
   const hb=baseline('hrv',t),rb=baseline('rhr',t),hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score),ctl=num(x.ctl),atl=num(x.atl);
-  const H=series('hrv',R,t),H7=H.map(p=>({d:p.d,v:hrv7(p.d,r)})),tr=V?V.trend:window.LDAmpel.hrvTrend(r,t),S0=window.LDAmpel.START;
+  const H=series('hrv',R,t),H7=H.map(p=>({d:p.d,v:hrv7(LD.add(p.d,-1),r)})),tr=V?V.trend:window.LDAmpel.hrvTrend(r,t),S0=window.LDAmpel.START;
   const st=(z,lowGood)=>{z=lowGood?-z:z;return z>=.5?'Optimal':z>=-.5?'Good':z>=-1.5?'Fair':'Pay attention';};
   let c='';
   if(hrv!=null&&hb.m!=null)c+=contrib('HRV',hrv+' ms',st(hb.s?(hrv-hb.m)/hb.s:0),.5+(hb.s?(hrv-hb.m)/hb.s/4:0),'baseline '+Math.round(hb.m)+' ms');
@@ -1371,7 +1372,7 @@ function sleepDetail(){
   /* Lights out: tonight's time and the three values it is counted from, changeable here (settings.sleep) */
   const opt=(vals,cur,lab)=>vals.concat(vals.indexOf(cur)<0&&cur!=null?[cur]:[]).sort((a,b)=>a-b).map(v=>'<option value="'+v+'"'+(v===cur?' selected':'')+'>'+lab(v)+'</option>').join('');
   const leads=[15,20,30,40,45,50,60,75,90,120],needs=[420,435,450,465,480,495,510,525,540,555,570];
-  h+=sec('Lights out',P((lo?'<div class="os-num2">'+lo.out+'</div><p class="os-note">Tonight, for '+esc(lo.name)+' at '+lo.at+(lo.usual?' (your usual start)':'')+': up '+lo.up+', '+fmtH(needH)+' sleep + '+lo.fall+' min to fall asleep. The push comes an hour before.</p>'
+  h+=sec('Lights out',P((lo?'<div class="os-num2">'+lo.out+'</div><p class="os-note">Tonight, for '+esc(lo.name)+' at '+lo.at+(lo.usual?' (your usual start)':'')+': up '+lo.up+', '+fmtH(needH)+' sleep + '+lo.fall+' min to fall asleep. '+(lo.pushMin<0?'The push comes an hour before.':'Lights out is after midnight: no evening push.')+'</p>'
       :'<p class="os-note">No early start tomorrow: no lights-out time and no push.</p>')
     +'<label class="os-fl" for="os-sl-lead">Up before the first session</label><select class="sel" id="os-sl-lead" data-chg="sleepSet" data-k="lead">'+opt(leads,SP.lead,v=>v+' min')+'</select>'
     +'<label class="os-fl" for="os-sl-need">Sleep you need</label><select class="sel" id="os-sl-need" data-chg="sleepSet" data-k="need">'+opt(needs,SP.need,v=>fmtH(v/60))+'</select>'
@@ -1510,19 +1511,16 @@ Object.assign(LD.ACT,{
   osCiOpen:()=>{LD.ui.ciOpen=LD.T();LD.ui.osD=null;if(LD.ui.tab!=='today')LD.ui.tab='today';LD.render();},
   osCiClose:()=>{LD.ui.ciOpen=null;LD.ui.ciPain=null;LD.render();},
   osCi:el=>{
-    const st=LD.state,t=LD.T(),v=el.dataset.v,p=el.dataset.p,prev=checkin(t),o=prev||{},n={};
+    const st=LD.state,t=LD.T(),v=el.dataset.v,p=el.dataset.p,prev=checkin(t),o=prev||{};
     if(v==='pain'&&!p){LD.ui.ciPain=LD.ui.ciPain===t?null:t;LD.render();return;} /* «Something hurts» first asks where */
-    const wasSick=!!o.sick&&o.feel==null; /* an old «pain or ill» tick (with a feeling 1–10) is not carried into the new kind */
-    if(o.note)n.note=o.note;
-    if(v==='fine')n.tag='fine';
-    else{
-      if(o.tag==='tired'&&v!=='tired')n.tag='tired';
-      if(o.pain&&v!=='pain')n.pain=o.pain;
-      if(wasSick&&v!=='sick')n.sick=true;
-      if(v==='tired')n.tag=o.tag==='tired'?null:'tired'; /* a second tap takes it back */
-      if(v==='sick')n.sick=wasSick?null:true;
-      if(v==='pain')n.pain=o.pain===p?null:p;
-    }
+    /* only the tapped field changes: a feeling, note or field from another device or version stays (review) */
+    const n=Object.assign({},o);
+    if(v==='fine'){n.tag='fine';n.sick=null;n.pain=null;}
+    else if(v==='tired')n.tag=o.tag==='tired'?null:'tired'; /* a second tap takes it back */
+    else if(v==='sick')n.sick=o.sick?null:true;
+    else if(v==='pain')n.pain=o.pain===p?null:p;
+    else return;
+    if(n.tag==='fine'&&(n.sick||n.pain))n.tag=null;
     Object.keys(n).forEach(k=>{if(n[k]==null)delete n[k];});
     if(!n.sick&&!n.pain&&!n.tag)n.tag='fine';
     n.at=new Date().toISOString();
