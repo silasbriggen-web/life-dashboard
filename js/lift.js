@@ -231,6 +231,9 @@ function advise(ex,last,ctx){
   const sec=!!ex.sec,field=sec?'reps':'kg',step=advStep(ex,ctx.step),lo=ex.r[0],hi=ex.r[1],n=sets.length,want=ex.s||n;
   const kgs=sets.map(x=>typeof x.kg==='number'&&isFinite(x.kg)?x.kg:null);
   if(!sec&&!ex.bw&&kgs.every(v=>v==null))return null; /* weights never logged: nothing to build on */
+  /* different weights per set (heavy first set, pyramid): one value for every open set would flatten it; the sets
+     go on from their own last weight (liveSets) */
+  if(!sec){const k=kgs.filter(v=>v!=null);if(k.some(v=>v!==k[0]))return null;}
   const base=sec?Math.max.apply(null,sets.map(x=>x.reps)):Math.max.apply(null,kgs.map(v=>v||0));
   const reps=sets.map(x=>x.reps),rirs=sets.map(x=>x.rir).filter(v=>typeof v==='number'),minRir=rirs.length===n?Math.min.apply(null,rirs):null;
   const u=sec?' s':'',same=reps.every(v=>v===reps[0]);
@@ -250,19 +253,94 @@ function advise(ex,last,ctx){
   else if(ctx.deload){dir='down';why='Deload week';cut=2;}
   else if(ctx.mode==='easy'||ctx.mode==='travel'){dir='down';why='Easy day';cut=1;}
   else if(gap>14){dir='down';why='Last time '+Math.round(gap/7)+' weeks ago';cut=1;}
-  else if(ctx.pain&&dir==='up'){dir='same';why='Pain noted: no increase';}
-  else if(ctx.mode==='short'&&dir==='up'){dir='same';why='Short day: no increase';}
+  else if(dir==='up'&&noUpWhy(ctx)){dir='same';why=noUpWhy(ctx);}
   /* 3. the value */
-  const eps=1e-9;let v=base;
-  if(dir==='up')v=r2((Math.floor(base/step+eps)+1)*step);
-  else if(dir==='down'){
-    const t=cut===2?base-Math.max(step,base*0.1):base-step;
-    v=r2(Math.min(Math.round(t/step)*step,Math.ceil(base/step-eps)*step-step));
-    if(v<0)v=0;
-    if(sec&&v<step)v=Math.min(base,step);
-    if(v>=base){dir='same';v=base;}
+  let v=base;
+  if(dir!=='same'){
+    v=onGrid(base,dir,step,cut);
+    if(sec&&dir==='down'&&v<step)v=Math.min(base,step);
+    if(dir==='down'&&v>=base){dir='same';v=base;}
   }
   return {dir:dir,field:field,v:v,reps:dir==='up'&&!sec?lo:null,why:why,step:step};
+}
+/* the one rule set for every suggestion (advise() between sessions, liveSets() between sets): the day never allows
+   an increase with pain, a red light, «Short», «Easy», «On the road» or in a deload week. The reason, or null. */
+function noUpWhy(ctx){
+  ctx=ctx||{};
+  if(ctx.pain)return 'Pain noted: no increase';
+  if(ctx.red)return 'Red light today: no increase';
+  if(ctx.deload)return 'Deload week: no increase';
+  if(ctx.mode==='easy'||ctx.mode==='travel')return 'Easy day: no increase';
+  if(ctx.mode==='short')return 'Short day: no increase';
+  return null;
+}
+/* one step up or down on the step grid (loadable weights); cut 2 = about −10 % (at least one step); never below 0 */
+function onGrid(base,dir,step,cut){
+  const eps=1e-9;
+  if(dir==='up')return r2((Math.floor(base/step+eps)+1)*step);
+  const t=cut===2?base-Math.max(step,base*0.1):base-step;
+  return Math.max(0,r2(Math.min(Math.round(t/step)*step,Math.ceil(base/step-eps)*step-step)));
+}
+/* What every set of an exercise shows today, in one place (gym log rows, + / −, ✓ and «Use» read it):
+     logged  a set ticked today: as logged
+     own     typed, + / −, «Use», «Keep» or a set taken back: always wins, never changed by the app
+     carry   «Say it once»: an open set without its own value takes the change of the nearest earlier set that has one
+             (logged or own) against that set's own start value; per set, so a pyramid 70/75/80 with +5 becomes
+             75/80/85, and a new exercise without history takes the typed weight itself
+     live    the first open set after a logged one: one step up when that set reached the top of the range with 2 or
+             more reps left, one step down when it fell short of the range (0–1 left, or no RIR); never up on a day of
+             noUpWhy(ctx). keep = the value without the step («Keep»)
+     base    last time's set of the same number (suggest)
+   cur = today's sets of the exercise, drafts[i] = {kg,reps,rir} not logged yet, lastS = last time's sets,
+   ctx = {step, pain, red, mode, deload}. Timed sets (sec) get no carry and no live step. Pure: changes nothing. */
+function liveSets(ex,cur,drafts,lastS,ctx){
+  ctx=ctx||{};cur=cur||[];drafts=drafts||[];
+  const out=[],n=(ex&&ex.s)||0,sec=!!(ex&&ex.sec),isN=v=>typeof v==='number'&&isFinite(v);
+  for(let i=0;i<n;i++){
+    const v=cur[i]||{},dr=drafts[i]||{},b=suggest(ex,lastS,i);
+    if(v.reps!=null){out.push({kg:sec?null:v.kg,reps:v.reps,rir:v.rir,src:'logged',base:b.kg});continue;}
+    const o={kg:b.kg,reps:dr.reps!=null?dr.reps:b.reps,rir:dr.rir,src:'base',base:b.kg};
+    if(!sec&&isN(dr.kg)){o.kg=dr.kg;o.src='own';}
+    else if(!sec&&isN(v.kg)){o.kg=v.kg;o.src='own';}
+    else if(!sec){
+      for(let k=i-1;k>=0;k--){const p=out[k];if(!(p.src==='logged'||p.src==='own')||!isN(p.kg))continue;
+        const kg=!isN(p.base)||!isN(b.kg)?p.kg:Math.max(0,r2(b.kg+p.kg-p.base));
+        if(kg!==b.kg){o.kg=kg;o.src='carry';o.from=k;o.d=isN(p.base)&&isN(b.kg)?r2(p.kg-p.base):null;}
+        break;}
+    }
+    out.push(o);
+  }
+  /* the live step: only the first open set, right after a logged one */
+  const j=out.findIndex(o=>o.src!=='logged');
+  if(sec||!ex.r||j<1||out[j].src==='own')return out;
+  const p=out[j-1],o=out[j],lo=ex.r[0],hi=ex.r[1],kg=isN(o.kg)?o.kg:(ex.bw?0:null);
+  if(kg==null||!isN(p.reps))return out;
+  let dir=null,why='';
+  if(p.reps<lo&&(p.rir==null||p.rir<=1)){dir='down';why='set '+j+' fell short of '+lo+' reps';}
+  else if(p.reps>=hi&&p.rir!=null&&p.rir>=2&&!noUpWhy(ctx)){dir='up';why='set '+j+' had room ('+p.reps+' reps, '+(p.rir>=3?'3+':p.rir)+' left)';}
+  if(!dir)return out;
+  const nv=onGrid(kg,dir,advStep(ex,ctx.step),1);
+  if(nv===kg||(dir==='down'&&nv>kg))return out;
+  out[j]=Object.assign({},o,{kg:nv,src:'live',dir:dir,why:why,keep:kg});
+  return out;
+}
+/* where to go back to after a reload: the next open set after the exercise logged last (in list order; a superset
+   goes on with the partner that has fewer sets), else the first open set at all. {id,i} or null */
+function resumeAt(list,z){
+  list=list||[];
+  const d=e=>doneSets(z,e.id),open=e=>d(e)<e.s;
+  let k=-1;list.forEach((e,q)=>{if(d(e))k=q;});
+  let ex=null;
+  if(k>=0){
+    const g=list[k].g,grp=g?list.filter(e=>e.g===g&&open(e)):[];
+    if(grp.length)ex=grp.reduce((a,e)=>d(e)<d(a)?e:a,grp[0]);
+    else ex=open(list[k])?list[k]:list.slice(k+1).find(open)||null;
+  }
+  ex=ex||list.find(open)||null;
+  if(!ex)return null;
+  const s=(z&&z.sets&&z.sets[ex.id])||[];
+  let i=0;while(i<ex.s&&s[i]&&s[i].reps!=null)i++;
+  return {id:ex.id,i:i};
 }
 /* the template's exercises with today's swaps applied: swap = {originalId: otherId} */
 function effectiveList(list,swap,all){
@@ -344,7 +422,7 @@ function lastNote(sessions,id,before){
 /* a short name for tight places (rest bar): without the part in brackets */
 const shortName=n=>String(n||'').replace(/\s*\([^)]*\)\s*/g,' ').replace(/\s+/g,' ').trim()||String(n||'');
 
-const api={bwSeries:bwSeries,modeList:modeList,lastNote:lastNote,restSec:restSec,lastOf:lastOf,lastSetsOf:lastSetsOf,suggest:suggest,advise:advise,advStep:advStep,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,restAfter:restAfter,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
+const api={bwSeries:bwSeries,modeList:modeList,lastNote:lastNote,restSec:restSec,lastOf:lastOf,lastSetsOf:lastSetsOf,suggest:suggest,advise:advise,noUpWhy:noUpWhy,onGrid:onGrid,liveSets:liveSets,resumeAt:resumeAt,advStep:advStep,stepVal:stepVal,stepOf:stepOf,effectiveList:effectiveList,candidates:candidates,isGroupLast:isGroupLast,restAfter:restAfter,doneSets:doneSets,volume:volume,budget:budget,budgetText:budgetText,finishCheck:finishCheck,shortName:shortName,normEx:normEx,parseTemplates:parseTemplates,parseSessions:parseSessions,parseData:parseData,hasData:hasData,applyData:applyData,diffLines:diffLines,mergeTemplates:mergeTemplates,normSet:normSet};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 root.LDLift=Object.assign(root.LDLift||{},api);
 })(typeof window!=='undefined'?window:globalThis);

@@ -219,6 +219,97 @@ test('advise: body weight lifts add kg, never below body weight', () => {
   const d = L.advise(PU, at([[0, 8], [0, 8], [0, 8]]), { date: D, red: true });
   eq([d.dir, d.v], ['same', 0]);
 });
+test('advise: different weights per set (heavy first set, pyramid) → no single value for all sets', () => {
+  eq(L.advise(BX, at([[50, 10], [45, 10], [45, 10]]), { date: D }), null, 'heavy first set');
+  eq(L.advise(BX, at([[70, 10], [75, 10], [80, 10]]), { date: D }), null, 'pyramid');
+  eq(L.advise(BX, at([[40, 10], [40, 10], [null, 10]]), { date: D }).v, 42.5, 'a set without weight does not count as different');
+  eq(L.advise({ id: 'pl', s: 3, r: [30, 45], sec: 1 }, at([[null, 45], [5, 45], [null, 45]]), { date: D }).dir, 'up', 'timed sets: kg plays no part');
+});
+
+/* liveSets: what every set shows today (Smart Sets, Say It Once) */
+const S3 = (a) => a.map(x => x == null ? null : { kg: x[0], reps: x[1], rir: x[2] });
+const LS = (sets) => sets.map(a => ({ kg: a[0], reps: a[1] }));
+test('liveSets: nothing logged → each set from its own last set', () => {
+  const r = L.liveSets(BX, [], [], LS([[40, 10], [40, 9], [40, 8]]), {});
+  eq(r.map(o => [o.kg, o.reps, o.src]), [[40, 10, 'base'], [40, 9, 'base'], [40, 8, 'base']]);
+});
+test('Say It Once: a changed weight carries to every open set after it; typed wins; logged sets stay', () => {
+  const last = LS([[80, 8], [80, 8], [80, 8], [80, 8]]), SQ = { id: 'sq', s: 4, r: [6, 8] };
+  let r = L.liveSets(SQ, [], [{ kg: 85 }], last, {});
+  eq(r.map(o => o.kg), [85, 85, 85, 85]);
+  eq([r[1].src, r[1].from, r[1].d], ['carry', 0, 5]);
+  r = L.liveSets(SQ, [], [{ kg: 85 }, null, { kg: 82.5 }], last, {});
+  eq(r.map(o => o.kg), [85, 85, 82.5, 82.5], 'a change at set 3 counts from there');
+  r = L.liveSets(SQ, S3([[85, 8, 1]]), [], last, {});
+  eq(r.map(o => o.kg), [85, 85, 85, 85], 'also after the set is logged');
+  r = L.liveSets(SQ, S3([[80, 8, 1], [85, 8, 1]]), [], last, {});
+  eq(r.map(o => o.kg), [80, 85, 85, 85], 'logged set 1 stays as it was');
+});
+test('Say It Once: a pyramid moves by the difference, each set from its own weight', () => {
+  const r = L.liveSets(BX, [], [{ kg: 75 }], LS([[70, 10], [75, 9], [80, 8]]), {});
+  eq(r.map(o => o.kg), [75, 80, 85]);
+});
+test('Say It Once: new exercise without history takes the typed weight; taken-back values are own', () => {
+  const NX = { id: 'nx', s: 3, r: [8, 10] };
+  eq(L.liveSets(NX, [], [{ kg: 30 }], [], {}).map(o => o.kg), [30, 30, 30]);
+  eq(L.liveSets(NX, [{ kg: 32.5, reps: null }], [], [], {}).map(o => [o.kg, o.src]), [[32.5, 'own'], [32.5, 'carry'], [32.5, 'carry']]);
+});
+test('Smart Sets: top of the range with 2+ left → next set one step up, with reason and Keep value', () => {
+  const r = L.liveSets(BX, S3([[60, 10, 3]]), [], LS([[60, 10], [60, 10], [60, 10]]), {});
+  eq([r[1].kg, r[1].src, r[1].dir, r[1].keep, r[1].why], [62.5, 'live', 'up', 60, 'set 1 had room (10 reps, 3+ left)']);
+  eq(r[2].kg, 60, 'only the next open set gets the step');
+});
+test('Smart Sets: short of the range → one step down; without RIR the reps decide; at most one step', () => {
+  const last = LS([[60, 8], [60, 8], [60, 8]]);
+  let r = L.liveSets(BX, S3([[60, 5, 0]]), [], last, {});
+  eq([r[1].kg, r[1].dir, r[1].why], [57.5, 'down', 'set 1 fell short of 8 reps']);
+  r = L.liveSets(BX, S3([[60, 2]]), [], last, {});
+  eq(r[1].kg, 57.5, 'no RIR, far short: still one step');
+  r = L.liveSets(BX, S3([[60, 9, 0]]), [], last, {});
+  eq(r[1].src, 'base', 'in the range at RIR 0: the weight stays');
+  r = L.liveSets(BX, S3([[60, 10]]), [], last, {});
+  eq(r[1].src, 'base', 'top of the range without RIR: no increase');
+  r = L.liveSets(BX, S3([[60, 6, 3]]), [], last, {});
+  eq(r[1].src, 'base', 'short but stopped with reps left: no cut');
+});
+test('Smart Sets: typed or kept value always wins over the step', () => {
+  const last = LS([[60, 10], [60, 10], [60, 10]]);
+  const r = L.liveSets(BX, S3([[60, 10, 3]]), [null, { kg: 60 }], last, {});
+  eq([r[1].kg, r[1].src], [60, 'own']);
+});
+test('Smart Sets: pain, red light, Short, Easy, deload → never up inside the session (down stays)', () => {
+  const last = LS([[60, 10], [60, 10], [60, 10]]);
+  [{ pain: true }, { red: true }, { mode: 'short' }, { mode: 'easy' }, { mode: 'travel' }, { deload: true }].forEach(c => {
+    const r = L.liveSets(BX, S3([[60, 10, 3]]), [], last, c);
+    ok(r.every(o => o.kg <= 60 && o.dir !== 'up'), JSON.stringify([c, r]));
+    eq(L.liveSets(BX, S3([[60, 5, 0]]), [], last, c)[1].kg, 57.5, 'a cut still comes: ' + JSON.stringify(c));
+  });
+});
+test('Smart Sets: a pyramid steps each set from its own weight; leg step and own step on the grid', () => {
+  const r = L.liveSets(BX, S3([[70, 10, 2]]), [], LS([[70, 10], [75, 10], [80, 10]]), {});
+  eq(r.map(o => o.kg), [70, 77.5, 80], 'set 2 from its own 75, not from 70');
+  eq(L.liveSets(Object.assign({}, BX, { low: 1 }), S3([[100, 10, 2]]), [], LS([[100, 10], [100, 10]]), {})[1].kg, 105);
+  eq(L.liveSets(BX, S3([[41, 10, 2]]), [], LS([[41, 10], [41, 10]]), { step: 2 })[1].kg, 42, 'own 2 kg step, onto the grid');
+});
+test('Smart Sets: timed sets and body weight', () => {
+  const PX = { id: 'pl', s: 3, r: [30, 45], sec: 1 };
+  ok(L.liveSets(PX, S3([[null, 50, 3]]), [], [], {}).every(o => o.src !== 'live' && o.src !== 'carry'), 'timed: unchanged');
+  const PU = { id: 'pu', s: 3, r: [6, 8], bw: 1 };
+  eq(L.liveSets(PU, S3([[null, 8, 2]]), [], [], {})[1].kg, 2.5, 'body weight: +2.5 kg added');
+  eq(L.liveSets(PU, S3([[null, 4, 0]]), [], [], {})[1].src, 'base', 'never below body weight');
+});
+test('resumeAt: the next open set after the exercise logged last; supersets alternate', () => {
+  const list = [{ id: 'a', s: 3 }, { id: 'b', s: 2, g: 1 }, { id: 'c', s: 2, g: 1 }, { id: 'd', s: 2 }];
+  const z = sets => ({ sets: sets });
+  const st = n => Array.from({ length: n }, () => ({ kg: 1, reps: 5 }));
+  eq(L.resumeAt(list, null), { id: 'a', i: 0 });
+  eq(L.resumeAt(list, z({ a: st(1) })), { id: 'a', i: 1 });
+  eq(L.resumeAt(list, z({ a: st(3) })), { id: 'b', i: 0 });
+  eq(L.resumeAt(list, z({ a: st(3), b: st(1) })), { id: 'c', i: 0 }, 'superset partner next');
+  eq(L.resumeAt(list, z({ a: st(3), b: st(1), c: st(1) })), { id: 'b', i: 1 });
+  eq(L.resumeAt(list, z({ a: st(1), d: st(2) })), { id: 'a', i: 1 }, 'last exercise done: back to the first open one');
+  eq(L.resumeAt(list, z({ a: st(3), b: st(2), c: st(2), d: st(2) })), null);
+});
 test('lastOf: date and sets of the last session (same template first)', () => {
   const S = [{ date: '2027-01-03', type: 'B', sets: { x: [{ kg: 50, reps: 5 }] } }, { date: '2027-01-01', type: 'A', sets: { x: [{ kg: 40, reps: 5 }, { kg: 40, reps: null }] } }, { date: '2027-01-02', type: 'cardio', sets: {} }];
   eq(L.lastOf(S, 'x', 'A', '2027-01-10'), { date: '2027-01-01', sets: [{ kg: 40, reps: 5 }] });
