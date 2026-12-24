@@ -172,8 +172,8 @@ Geänderte Pläne liegen in deinen Daten (`state.custom`, synchronisiert), nicht
 
 Drei Erinnerungen, in **Settings → Reminders** ein-/ausschaltbar, Zeiten änderbar (Zeitzone Europe/Zurich):
 
-- **Morgen-Ampel** (Standard AN): eine Nachricht pro Tag, sobald die Uhrdaten der letzten Nacht da sind (Zeile von heute in `garmin_daily` mit HRV oder Schlaf), frühestens 05:00, spätestens 11:00. Text z. B. «🟢 Recovered – train as planned: Strength A». Keine Rohwerte. Die Ampel wird mit derselben Funktion wie in der App berechnet (`js/ampel.js`, identische Kopie in `supabase/functions/push-reminders/ampel.js`; `node tests/push.test.mjs` schlägt Alarm, wenn sie auseinanderlaufen).
-- **Abend 20:00** (Standard AN): «Tomorrow: Einheit · Dauer», an Ruhetagen nichts.
+- **Morgen: nur wenn heute etwas zu ändern ist** (Standard AN, «Silence means go»): An einem normalen Morgen kommt nichts. Eine Nachricht kommt, wenn das Tagesurteil «Sliding for days» ist («Shorten Upper A today» mit dem Was und Warum) oder «Back off» / «Poor night» («Go easy instead of …», mit dem Wert, der die Nacht rot gemacht hat), und nur vor dem Start der Einheit (`days[].at`). Fehlen die Uhrdaten oder die HRV der letzten Nacht noch, wenn die letzte Stunde des Fensters beginnt, kommt «No watch data from last night» bzw. «No HRV from last night»: Stille heisst nie «Import kaputt». Nach eigenem «Ill» im Check-in kommt nichts. Fenster frühestens 05:00, spätestens 11:00. Das Urteil rechnet dieselbe Funktion wie die App (`js/ampel.js` `verdict`, identische Kopie in `supabase/functions/push-reminders/ampel.js`; `node tests/push.test.mjs` schlägt Alarm, wenn sie auseinanderlaufen).
+- **Lights out** (Standard AN) statt der festen Abendvorschau: am Vorabend einer frühen Einheit (Start bis 10:00) eine Stunde vor Lichterlöschen, z. B. «Lights out 20:55 · Upper body A at 06:00». Gerechnet aus der ersten Einheit von morgen, der Zeit, die du vorher aufstehst, und dem Schlafbedarf (einstellbar unter **Today → Sleep**, `settings.sleep`; Morgeneinheiten ohne Uhrzeit nehmen werktags den «usual start»). Ohne frühen Start keine Nachricht.
 - **Sonntag 18:00** (Standard AUS): «Plan your week».
 - **Send test notification** schickt sofort eine Testnachricht an alle Geräte.
 
@@ -181,7 +181,7 @@ Weg der Daten: Knopf in der App (nötig wegen iOS) → Abo in `push_subs` → di
 
 **Einrichten:** ein Skript, `LifeDashboard-setup\5-push-einrichten.ps1` (Rechtsklick → Mit PowerShell ausführen). Es erzeugt die Schlüssel, trägt den öffentlichen in `js/config.js` ein, setzt die Secrets, veröffentlicht die Function und bereitet das SQL vor (du fügst es im SQL Editor ein). Den Access Token tippst du selbst ein. Danach `js/config.js` und `sw.js` veröffentlichen und pro Gerät in der App einschalten (iPhone: über das Home-Bildschirm-Icon, iOS ab 16.4).
 
-Gut zu wissen: Der Plan für «Tomorrow» reicht fünf Tage voraus und wird bei jedem Öffnen erneuert; ohne Öffnen der App gibt es nach fünf Tagen nur noch die Ampel ohne Einheit. Unter Windows kommen Nachrichten nur, solange der Browser im Hintergrund laufen darf. Logs: Supabase → Edge Functions → push-reminders → Logs; Takt: Integrations → Cron.
+Gut zu wissen: Startwerte (7 Nächte, mindestens 4, 0,5 Streuungen; 20 min Einschlafen, Push 60 min vorher) stehen an einer Stelle in `js/ampel.js` (`START`). Bis die neue Function veröffentlicht ist, sendet der Server weiter die alte Ampel und um 20:00 «Tomorrow: …»; die App funktioniert mit beiden. Der Plan für «Tomorrow» reicht fünf Tage voraus und wird bei jedem Öffnen erneuert; ohne Öffnen der App gibt es nach fünf Tagen nur noch die Ampel ohne Einheit. Unter Windows kommen Nachrichten nur, solange der Browser im Hintergrund laufen darf. Logs: Supabase → Edge Functions → push-reminders → Logs; Takt: Integrations → Cron.
 
 ## 9. Workouts auf Uhr und Zwift (über intervals.icu), standardmässig AUS
 
