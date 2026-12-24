@@ -126,7 +126,7 @@ function page(){
   const back='<button class="os-back" data-a="osBack"><span aria-hidden="true">‹</span> Back</button>';
   const title=c.past?'Test days are over.':c.testNow?'Test today.':days(c.toTest)+' to the test.';
   let h=back+(O?O.hero('Aptitude test · Sport science Bern',esc(title),'',[c.reg?'Registered ✓':c.regOpen?'Register by '+LD.fmtS(BERN.reg)+' · '+days(c.toReg):'Registration closed',LD.fmtS(BERN.test[0])+'–'+LD.fmtS(BERN.test[1])+' '+BERN.test[0].slice(0,4)],null):'');
-  const r=(a,b,s)=>'<div class="os-r"><span class="os-rl">'+a+(s?'<small>'+s+'</small>':'')+'</span><span class="os-rr">'+b+'</span></div>';
+  const r=(a,b,s)=>'<div class="os-r" style="display:block"><div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px"><span>'+a+'</span><span>'+b+'</span></div>'+(s?'<small class="os-muted" style="display:block;margin-top:3px">'+s+'</small>':'')+'</div>';
   h+=sec('Dates','<div class="os-panel os-pad"><div class="os-list">'
     +r('Registration deadline',esc(dateTxt(BERN.reg))+(c.regOpen?' · <b>'+days(c.toReg)+'</b>':''),'Online at ZIB (University of Bern admissions), with Major or Minor')
     +r('Test (main date)',esc(LD.fmtS(BERN.test[0])+'–'+dateTxt(BERN.test[1]))+(c.toTest>0?' · <b>'+days(c.toTest)+'</b>':''),'Only held if more apply than there are places; the call comes at least 14 days before')
