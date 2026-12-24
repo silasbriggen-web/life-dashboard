@@ -577,6 +577,31 @@ function ciCard(t,A){
   return h+'</section>';
 }
 const fbOf=(d,k)=>((LD.state.fb||{})[d+'|'+k])||null;
+/* ---------- Thumb debrief (report 13): where it hurt after a session, asked again before the next one of that sport ----------
+   fb[date|slot] gets area (knee, shin, back, shoulder, other), sport (js/watch.js sportOfSlot), and later cleared (the
+   date you said «All good») or still (the date you said «Yes»). Nothing in the plan changes by itself. */
+const slotSport=p=>window.LDWatch&&window.LDPlan?window.LDWatch.sportOfSlot(p,window.LDPlan.sport):null;
+const SPORT_W={strength:'strength session',run:'run',ride:'ride',ski:'ski session',any:'session'};
+const PAIN_DAYS=21; /* start value: a pain older than 3 weeks is not asked about any more */
+function openPain(d,sp){
+  if(!sp)return null;const fb=LD.state.fb||{},from=LD.add(d,-PAIN_DAYS);let best=null;
+  Object.keys(fb).forEach(k=>{const f=fb[k],dd=k.slice(0,10);if(!f||!f.area||f.cleared||dd>=d||dd<from||f.sport!==sp)return;if(!best||k>best.k)best={k:k,d:dd,f:f};});
+  return best;
+}
+const areaW=a=>(PAIN_AREAS[a]||'Something');
+/* the question (or, after «Yes», the offer) in today's open session of the same sport */
+function painAsk(d,sl,mode){
+  if(d!==LD.T()||(sl.key!=='main'&&sl.key!=='pm'))return '';
+  const sp=slotSport(sl.p),op=openPain(d,sp);if(!op)return '';
+  if(op.f.still===d)return mode?'':'<div class="os-ao"><span class="os-muted">'+esc(areaW(op.f.area))+' still hurts. Make it easy? Stop if it gets worse.</span><span class="os-aob"><button class="btn ghost" data-a="osAmpel" data-v="easy" data-k="'+sl.key+'">Easy instead</button></span></div>';
+  const b=(v,l)=>'<button class="btn ghost" data-a="osPainAns" data-id="'+esc(op.k)+'" data-v="'+v+'">'+l+'</button>';
+  return '<div class="os-ao"><span class="os-muted">Last '+SPORT_W[sp]+' ('+esc(LD.fmtS(op.d))+'): '+esc(areaW(op.f.area).toLowerCase())+' hurt. Still there?</span><span class="os-aob">'+b('ok','All good')+b('yes','Yes')+'</span></div>';
+}
+/* after a session (today or yesterday): one tap says where it hurt */
+function hurtRow(d,sl,fb){
+  const cur=fb&&fb.area;
+  return '<div class="os-hurt" role="group" aria-label="Something hurt?"><span class="os-muted">Something hurt?</span>'+Object.keys(PAIN_AREAS).map(k=>'<button data-a="osHurt" data-d="'+d+'" data-k="'+sl.key+'" data-v="'+k+'" aria-pressed="'+(cur===k)+'"'+(cur===k?' class="on"':'')+'>'+(k==='other'?'Other':PAIN_AREAS[k])+'</button>').join('')+'</div>';
+}
 const MODE={short:'Short on time',travel:'On the road',easy:'Easy instead'};
 /* the mode of a slot (main: days[d].mode, evening: modePm) and its minutes (Spec 4): strength «Short» 25, endurance
    «Short» half, «Easy» 40 (30 + 10 mobility), «On the road» 20; without a mode the planned minutes */
@@ -739,7 +764,10 @@ function slotHtml(d,sl,big){
     +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')+(wt?'<span class="os-from">'+WATCH_ICO+' from watch</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+chg+'</div>'
     +(p.k==='r'&&/^rest/i.test(LD.planName(p))?'':'<div class="'+(big?'os-big':'os-mid')+'">'+esc(LD.planName(p))+'</div>')+ /* a rest day: the headline says it already, the card only says what to do */(!mode&&stepsOf(p).length?stepsHtml(p):desc?'<p class="os-desc">'+esc(desc)+'</p>':'')+(!mode&&!dn?fuelHtml(p,d,sl.key):'')
     +(!dn&&window.LDWko?window.LDWko.slotLine(d,sl):'') /* workouts to watch and Zwift: Sent / Waiting / the reason (off by default) */
-    +(fb?'<p class="os-fb">Felt '+fb.feel+'/10'+(fb.pain?' · pain':'')+(fb.note?' · '+esc(fb.note):'')+'</p>':dn&&p.k!=='r'?'<button class="os-link" data-a="osSheet" data-t="after" data-d="'+d+'" data-k="'+sl.key+'">How did it go? →</button>':'')
+    +(!dn&&p.k!=='r'?painAsk(d,sl,mode):'') /* «Last run: knee hurt. Still there?» (report 13) */
+    +(fb&&(fb.feel!=null||fb.note||fb.area||fb.pain)?'<p class="os-fb">'+[fb.feel!=null?'Felt '+fb.feel+'/10':null,fb.area?areaW(fb.area)+' hurt'+(fb.cleared?' · gone by '+esc(LD.fmtS(fb.cleared)):''):fb.pain?'pain':null,fb.note?esc(fb.note):null].filter(Boolean).join(' · ')+'</p>':'')
+    +(dn&&p.k!=='r'&&d>=LD.add(LD.T(),-1)?hurtRow(d,sl,fb):'')
+    +(dn&&p.k!=='r'&&(!fb||fb.feel==null)?'<button class="os-link" data-a="osSheet" data-t="after" data-d="'+d+'" data-k="'+sl.key+'">How did it go? →</button>':'')
     +'</div></div>';
 }
 
@@ -791,7 +819,8 @@ function sheet(){
     h='<h2>After training</h2><p class="os-muted">'+esc(sl?LD.planName(sl.p):'Session')+' · '+esc(longDate(S.d))+'</p>'
       +'<label class="os-fl">How do you feel after the session?</label>'+scale('fb-feel',S.feel!=null?S.feel:f.feel,'Exhausted','Top')
       +'<label class="os-fl" for="os-fb-note">Note</label><textarea id="os-fb-note" class="in" rows="2" placeholder="Legs, mood, anything special">'+esc(S.note!=null?S.note:(f.note||''))+'</textarea>'
-      +'<label class="os-cb"><input type="checkbox" id="os-fb-pain"'+((S.pain!=null?S.pain:f.pain)?' checked':'')+'> Pain or something felt off</label>'
+      /* where it hurt (report 13): asked again before the next session of this sport */
+      +'<label class="os-fl">Something hurt?</label>'+(sl?hurtRow(S.d,sl,{area:S.area!==undefined?S.area:f.area}).replace(/data-a="osHurt"/g,'data-a="osPickArea"'):'')
       +'<div class="os-sheet-b"><button class="btn os-go" data-a="osSaveFb">Save</button></div>';
   }else if(S.t==='adjust'&&S.k==='pm'&&pmState(S.d)){
     h=adjustPm(S.d);
@@ -1471,7 +1500,7 @@ function detail(){
 const closeSheet=()=>{LD.ui.osSheet=null;LD.render();};
 function pickVal(id){const on=document.querySelector('#'+id+' button.on');if(on)return +on.dataset.v;const S=LD.ui.osSheet;return S&&S.feel!=null?S.feel:null;}
 /* note and tick boxes of the check-in / after-training sheet: kept in the sheet's state while you type */
-const SHEET_F={'os-fb-note':'note','os-fb-pain':'pain'};
+const SHEET_F={'os-fb-note':'note'};
 function sheetField(e){const t=e.target,S=LD.ui.osSheet,f=t&&SHEET_F[t.id];if(!S||!f)return;S[f]=t.type==='checkbox'?!!t.checked:t.value;}
 document.addEventListener('input',sheetField);document.addEventListener('change',sheetField);
 Object.assign(LD.ACT,{
@@ -1509,10 +1538,30 @@ Object.assign(LD.ACT,{
     const st=LD.state,S=LD.ui.osSheet,feel=pickVal('fb-feel');
     if(feel==null){LD.toast('Pick how you feel (1–10)');return;}
     st.fb=st.fb||{};
-    st.fb[S.d+'|'+S.k]={feel:feel,note:(document.getElementById('os-fb-note')||{}).value||'',pain:!!(document.getElementById('os-fb-pain')||{}).checked,at:new Date().toISOString()};
+    const f0=fbOf(S.d,S.k)||{},area=S.area!==undefined?S.area:(f0.area||null),sl=slots(S.d).find(q=>q.key===S.k);
+    const o={feel:feel,note:(document.getElementById('os-fb-note')||{}).value||'',pain:!!area||(!!f0.pain&&!f0.area&&S.area===undefined),at:new Date().toISOString()};
+    if(area){o.area=area;o.sport=f0.sport||(sl?slotSport(sl.p):null);if(f0.area===area){if(f0.cleared)o.cleared=f0.cleared;if(f0.still)o.still=f0.still;}}
+    if(!o.sport)delete o.sport;
+    st.fb[S.d+'|'+S.k]=o;
     const x=dayOf(S.d),dn=Object.assign({},x.done||{});dn[S.k]=true;setDay(S.d,{done:dn});
     LD.toast('Saved');closeSheet();
   },
+  /* «Something hurt?» under a done session: one tap notes the place (a second tap takes it back) */
+  osHurt:el=>{
+    const st=LD.state,d=el.dataset.d,k=el.dataset.k,v=el.dataset.v,key=d+'|'+k,f0=fbOf(d,k),sl=slots(d).find(q=>q.key===k);
+    if(!PAIN_AREAS[v])return;
+    const o=Object.assign({},f0||{});
+    if(o.area===v){delete o.area;delete o.sport;delete o.cleared;delete o.still;o.pain=false;}
+    else{o.area=v;o.pain=true;delete o.cleared;delete o.still;const sp=sl?slotSport(sl.p):null;if(sp)o.sport=sp;}
+    o.at=new Date().toISOString();
+    st.fb=st.fb||{};
+    if(!o.area&&o.feel==null&&!o.note)delete st.fb[key];else st.fb[key]=o;
+    LD.save();LD.toast(o.area?areaW(v)+' noted. The app asks before your next '+(SPORT_W[o.sport]||'session')+'.':'Taken back');LD.render();},
+  osPickArea:el=>{const S=LD.ui.osSheet;if(!S)return;const v=el.dataset.v,cur=S.area!==undefined?S.area:((fbOf(S.d,S.k)||{}).area||null);S.area=cur===v?null:v;LD.render();},
+  /* the question before the next session of that sport: «All good» closes it, «Yes» offers Easy (only on tap) */
+  osPainAns:el=>{const st=LD.state,k=el.dataset.id,f=(st.fb||{})[k];if(!f)return;const t=LD.T();
+    st.fb[k]=Object.assign({},f,el.dataset.v==='ok'?{cleared:t,still:null}:{still:t});if(st.fb[k].still==null)delete st.fb[k].still;
+    LD.save();LD.toast(el.dataset.v==='ok'?'Good. Not asked again.':'Noted. Easy is one tap away; nothing changed.');LD.render();},
   osJump:el=>{const g=document.getElementById(el.dataset.id);if(!g)return;
     const calm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     g.scrollIntoView({behavior:calm?'auto':'smooth',block:'start'});
@@ -1549,7 +1598,7 @@ Object.assign(LD.ACT,{
     const d=el.dataset.d,k=el.dataset.k,dn=Object.assign({},dayOf(d).done||{});
     if(dn[k])delete dn[k];else dn[k]=true;
     setDay(d,{done:Object.keys(dn).length?dn:null});
-    if(dn[k]&&!fbOf(d,k)){LD.ui.osSheet={t:'after',d:d,k:k};}
+    /* quiet: no sheet pops up; «Something hurt?» and «How did it go?» sit under the session (reports 13 / 16) */
     LD.render();
   },
   osAdj:el=>{

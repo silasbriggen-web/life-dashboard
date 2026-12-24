@@ -547,6 +547,20 @@ await test('A2-5 / quiet morning: one tap saves the check-in at once; ill and pa
   W.act('osCi', { v: 'fine' }); eq(W.LD.state.checkins[T0].tag, 'fine'); ok(!W.LD.state.checkins[T0].pain, 'Fine clears the rest');
 });
 
+await test('report 13: «How did it go?» saves where it hurt with the sport; an old pain tick stays when the place is not touched', async () => {
+  const s = seed(); s.fb = { [T0 + '|main']: { feel: 4, pain: true, note: 'old', at: 'x' } };
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(s) }), { cloud: false });
+  clock.now = new RD(2026, 11, 22, 19, 0).getTime();
+  W.LD.ui.tab = 'today'; W.act('osSheet', { t: 'after', d: T0, k: 'main' });
+  ok(/data-a="osPickArea"/.test(W.view()), 'the places are in the sheet');
+  W.act('osPick', { g: 'fb-feel', v: '6' }); W.act('osSaveFb');
+  const f1 = W.LD.state.fb[T0 + '|main'];
+  eq([f1.feel, f1.pain, f1.area], [6, true, undefined], 'old tick kept, no place invented');
+  W.act('osSheet', { t: 'after', d: T0, k: 'main' }); W.act('osPickArea', { v: 'back' }); W.act('osPick', { g: 'fb-feel', v: '6' }); W.act('osSaveFb');
+  const f2 = W.LD.state.fb[T0 + '|main'];
+  ok(f2.area === 'back' && f2.pain === true && typeof f2.sport === 'string', 'place and sport saved: ' + JSON.stringify(f2));
+});
+
 /* ================= Audit 3 medium: unknown test ids ================= */
 await test('A3-M9 Sim 21: an unknown test id from Claude is dropped with a warning; an old one in the plan does not crash Training', async () => {
   const W = openWindow(device('x', { [KEY]: JSON.stringify(seed()) }), { cloud: false });

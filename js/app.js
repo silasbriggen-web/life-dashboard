@@ -237,7 +237,7 @@ function lastSession(tm,before){
 /* the exercise's own step (kg, seconds for timed sets), chosen in the log; null = the default */
 const ownStep=id=>{const v=(state.liftStep||{})[id];return typeof v==='number'&&v>0?v:null;};
 /* ill or pain in the check-in (kept apart since the quiet morning: sick / pain = body area) or pain after a session */
-const painOn=d=>{const fb=state.fb||{},ci=(state.checkins||{})[d];return !!(ci&&(ci.sick||ci.pain))||Object.keys(fb).some(k=>k.indexOf(d+'|')===0&&fb[k]&&(fb[k].pain||fb[k].area));};
+const painOn=d=>{const fb=state.fb||{},ci=(state.checkins||{})[d];return !!(ci&&(ci.sick||ci.pain))||Object.keys(fb).some(k=>k.indexOf(d+'|')===0&&fb[k]&&(fb[k].pain||fb[k].area)&&!fb[k].cleared);}; /* «All good» before the next session ends it */
 /* the day of a strength session for advise(): mode (Easy / Short), deload week, pain entry, today's red light */
 function dayCtx(tm,s){
   const ph=LP.phaseAt(state.plan,s)||{},deload=weekDays(monday(s)).some(d=>(planFor(d)||{}).id==='DELOAD')||/deload/i.test(ph.name||'');

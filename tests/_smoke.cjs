@@ -150,7 +150,22 @@ try{
        A.verdict=()=>({v:'go',a:'green',night:'green',trend:{n:7,of:7,low:false},why:null});st.checkins=st.checkins||{};st.checkins[t]={pain:'knee',at:'x'};const md0=(st.days[t]||{}).mode;ciOn();
        if(LDOS.slots(t).some(s=>s.p.k!=='r'))ok(/Knee hurts\. Make/.test(strip(view()))&&!/Rest today/.test(strip(view()))&&(st.days[t]||{}).mode===md0,'pain: Easy offered, nothing changed, not ill');
        ok(LD.painOn(t),'pain in the check-in counts for the gym log (no weight up)');
-       delete st.checkins[t];}
+       delete st.checkins[t];
+       /* report 13 thumb debrief: pain noted after a session is asked about before the next one of that sport; change only on tap */
+       const ms=LDOS.slots(t).find(s=>s.key==='main'&&s.p.k!=='r');
+       if(ms&&!(LDOS.slots(t).some(s=>s.key==='pm'))){const sp=LDWatch.sportOfSlot(ms.p,LDPlan.sport),fk=LD.add(t,-3)+'|main',dk=JSON.stringify(st.days[t]||null);st.fb=st.fb||{};
+         st.fb[fk]={feel:5,area:'knee',pain:true,sport:sp,at:'x'};ciOn();
+         ok(/knee hurt\. Still there\?/.test(strip(view())),'the question in today’s session of the same sport ('+sp+')');
+         go('osPainAns',{id:fk,v:'yes'});ok(st.fb[fk].still===t&&/Knee still hurts/.test(strip(view()))&&/Easy instead/.test(strip(view()))&&(st.days[t]||{}).mode===md0,'«Yes»: Easy offered, nothing changed');
+         go('osPainAns',{id:fk,v:'ok'});ok(st.fb[fk].cleared===t&&!/Still there\?|still hurts/.test(strip(view())),'«All good»: not asked again');
+         ok(!LD.painOn(LD.add(t,-3)),'a pain said to be gone no longer stops weight increases');
+         st.fb[fk]={feel:5,area:'knee',pain:true,sport:'other-sport',at:'x'};ciOn();ok(!/Still there\?/.test(strip(view())),'another sport: no question');
+         st.fb[fk]={area:'knee',pain:true,sport:sp,at:'x'};st.fb[LD.add(t,-30)+'|main']={area:'back',pain:true,sport:sp};delete st.fb[fk];ciOn();ok(!/Still there\?/.test(strip(view())),'older than 3 weeks: no question');
+         delete st.fb[LD.add(t,-30)+'|main'];
+         go('osDone',{d:t,k:'main'});ok(!LD.ui.osSheet&&/Something hurt\?/.test(strip(view())),'ticking off opens no sheet; «Something hurt?» sits under the session');
+         go('osHurt',{d:t,k:'main',v:'shin'});const fq=st.fb[t+'|main'];ok(fq&&fq.area==='shin'&&fq.pain&&fq.sport===sp,'one tap notes the place and the sport');
+         go('osHurt',{d:t,k:'main',v:'shin'});ok(!st.fb[t+'|main'],'a second tap takes it back (nothing else was noted)');
+         if(dk==='null')delete st.days[t];else st.days[t]=JSON.parse(dk);}}
      A.verdict=rv;window.LDGarmin=rg;}
     /* report 09 Lights out: from 18:00 the card counts back from tomorrow's first session; after the time, the sleep left */
     if(LD.planFor(nx).k!=='r'){const keep=JSON.stringify(st.days[nx]||null),ks=JSON.stringify(st.settings.sleep||null);st.days[nx]=Object.assign({},st.days[nx]||{},{at:'06:00'});
