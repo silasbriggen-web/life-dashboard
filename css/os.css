@@ -713,6 +713,9 @@ body.rt-on .toast{bottom:calc(160px + env(safe-area-inset-bottom,0px))}
 /* endurance (js/endure.js): the easy cap, same heartbeat */
 .os-cap{margin:8px 0 0;font-size:14px}.os-cap b{font-weight:600}.os-cap small{display:block;color:var(--muted);font-size:12.5px;margin-top:1px}
 .os-cap.ok{color:var(--ok-text)}.os-cap.no{color:var(--warn)}
+/* weather card on Today (js/os.js wxCard): like Lights out, one card at most */
+.os-wxc{margin:-10px 0 26px;padding:14px 16px;border-radius:20px;border:1px solid rgba(143,184,255,.4);background:linear-gradient(90deg,rgba(143,184,255,.16),rgba(143,184,255,.04))}
+.os-wxc b{display:block;font-size:16px}.os-wxc small{display:block;color:rgba(244,246,250,.78);font-size:13px;margin-top:2px}.os-wxc .os-cta{margin-top:10px}
 /* treadmill mode (js/belt.js): full screen over the app, readable from the belt */
 .os-belt{margin:10px 0 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.os-belt small{color:var(--muted);font-size:13px}
 .belt{display:none}

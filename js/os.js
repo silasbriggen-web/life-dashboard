@@ -331,7 +331,8 @@ function today(){
     +'<button class="os-link" data-a="osSheet" data-t="adjust" data-d="'+y+'" data-k="'+sl.key+'">Move or skip</button></span>').join('')+'</div>';}
   h+='</section>';
   if(window.LDSync&&window.LDSync.signedOutHint)h+=window.LDSync.signedOutHint(); /* e.g. the session expired */
-  h+=ciCard(t,A)+lightsCard(t,new Date());
+  const wxc=wxCard(t,new Date());
+  h+=ciCard(t,A)+lightsCard(t,new Date())+wxc;
   if(new Date().getHours()<12&&!window.LDReview.hasWeightThisWeek(LD.state.weights,t)&&LD.state.settings.wDismiss!==mon)h+='<div class="os-wq"><label for="os-wq-i"><b>Weight</b><small>None logged this week. Fasted, if you can.</small></label><input class="in" id="os-wq-i" inputmode="decimal" placeholder="kg" aria-label="Weight in kg"><button class="btn" data-a="osWSave">Save</button><button class="os-link" data-a="osWSkip">Not now</button></div>';
   // three dials
   h+='<div class="os-dials">'
@@ -341,7 +342,8 @@ function today(){
     +dial(planned?tot/planned:null,(tot/60).toFixed(1),'h','This week','of '+(planned/60).toFixed(1)+' h planned'+(WS.optMins?' + '+(WS.optMins/60).toFixed(1)+' optional':''),'var(--os-acc)',goD('week',null,mon))
     +'</div>';
   // today's sessions + weather
-  const sls=slots(t),w=B?B.weatherInfo(t,sls.map(sl=>({p:sl.p,at:sl.at,done:isDone(t,sl)}))):null; /* run hint at the run's own time */
+  const sls=slots(t),w=B?B.weatherInfo(t,sls.map(sl=>({p:sl.p,at:sl.at,done:isDone(t,sl)||dayOf(t)[WHERE(sl.key)]==='in'}))):null; /* run hint at the run's own time; a run moved indoors needs none */
+  if(w&&wxc)w.run=''; /* the weather card says it already */
   let tp=sls.length?sls.map((sl,i)=>slotHtml(t,sl,i===0)).join(''):'<p class="os-desc">Skipped. Nothing to catch up.</p>';
   if(w&&!w.fail)tp+='<div class="os-wx"><span><b>'+w.mx+'°</b> / '+w.mn+'° · '+esc(w.label)+' · rain '+(w.rain!=null?w.rain+' %':'–')+'</span>'+(w.run?'<span class="os-muted">'+esc(w.run)+'</span>':'')+'</div>';
   else if(w&&w.fail)tp+='<div class="os-wx"><span class="os-muted">Weather unavailable right now.</span></div>'; /* said, not left out (50 agents #24) */
@@ -501,6 +503,41 @@ function lightsCard(t,now){
   const how='Up '+lo.up+' · '+esc(lo.name)+' at '+lo.at+(lo.usual?' (your usual start)':'')+' · '+need+' sleep + '+lo.fall+' min to fall asleep';
   if(nm<outAbs)return '<section class="os-lo" aria-label="Lights out"><b>Lights out '+lo.out+'</b><small>'+how+'</small></section>';
   return '<section class="os-lo" aria-label="Lights out"><b>Lights out was '+lo.out+'</b><small>If you switch off now: '+fmtH(Math.max(0,upAbs-nm-lo.fall)/60)+' of sleep. '+how+'.</small></section>';
+}
+/* Weather plan (reports «Dry Slot», «Outside or Zwift»): at most one card, on the day and from 18:00 for tomorrow, when
+   the forecast at the session's hours is bad for outside (js/endure.js wxCheck: ≤ 0 °C, thunderstorms, rain or snow from
+   70 %, a ride in the dark; start values). One tap does the same session indoors (treadmill or Zwift: days[d].where /
+   wherePm = 'in', with Undo); «Go anyway» ('out') hides the card. Strength and tests never, nothing is moved, on the road,
+   with no forecast or one older than 6 h: no card. A session without a time: the usual start on weekdays, else daytime. */
+const WHERE=k=>k==='pm'?'wherePm':'where';
+function wxSport(d,sl){
+  const p=sl.p,P=window.LDPlan;if(!p||p.k!=='c'||!P||(sl.key!=='main'&&sl.key!=='pm'))return null;
+  if(P.tagsOf(p.id,p).indexOf('test')>=0||testName(p))return null;
+  if(slotMode(d,sl)==='travel'||isDone(d,sl)||dayOf(d)[WHERE(sl.key)])return null;
+  const sp=P.sport(p.id,p),txt=String(p.t||'')+' '+String(p.d||'');
+  if(sp==='run')return /treadmill|indoor/i.test(p.t||'')?null:'run';
+  if(sp==='bike')return /zwift|indoor|trainer/i.test(p.t||'')&&!/road|outdoor|outside/i.test(txt)?null:'ride';
+  return null;
+}
+function wxFor(d,sl,now){
+  const B=window.LDBrief,E=window.LDEndure,W=B&&B.wx?B.wx():null,sp=E&&W?wxSport(d,sl):null;if(!sp)return null;
+  const at=sl.at||(sl.key==='main'&&dw(d)<5?sleepPrefs().def:null);
+  const r=E.wxCheck(W.d,{d:d,at:at,mins:slotMins(d,sl),sport:sp,now:now.getTime(),fetched:W.at});
+  return r&&!r.stale&&r.bad?Object.assign(r,{sp:sp,at:at,from:W.at}):null;
+}
+function wxWhy(r){
+  const w=[];if(r.cold)w.push(String(r.t).replace('-','−')+'°');if(r.storm)w.push('thunderstorms');if(r.wet)w.push((r.snow?'snow':'rain')+' likely ('+r.p+' %)');
+  if(r.dark)w.push(r.at&&r.sunrise&&r.at<r.sunrise?'dark until '+r.sunrise:'dark from '+r.sunset);
+  return w.join(', ');
+}
+function wxCard(t,now){
+  const days=[t].concat(now.getHours()>=18?[LD.add(t,1)]:[]);
+  for(const d of days)for(const sl of slots(d)){const r=wxFor(d,sl,now);if(!r)continue;
+    const k=sl.key==='pm'?'pm':'main',fr=new Date(r.from),ft=String(fr.getHours()).padStart(2,'0')+':'+String(fr.getMinutes()).padStart(2,'0');
+    const head=(d===t?'Today':'Tomorrow')+(r.allDay?'':' '+r.at)+' · '+LD.planName(sl.p)+': '+wxWhy(r)+(r.allDay?' all day':'')+'.';
+    return '<section class="os-wxc" aria-label="Weather"><b>'+esc(head)+'</b><small>'+(r.sp==='run'?'Same session on the treadmill':'Same ride on Zwift')+'. Forecast from '+ft+'.</small>'
+      +'<div class="os-cta"><button class="btn" data-a="osWxIn" data-d="'+d+'" data-k="'+k+'">'+(r.sp==='run'?'Treadmill instead':'Zwift instead')+'</button><button class="os-link" data-a="osWxOut" data-d="'+d+'" data-k="'+k+'">Go anyway</button></div></section>';}
+  return '';
 }
 /* the start of a day for the push and Lights out: at = the first session with a time (not rest, not skipped),
    am = a morning session without a time (Lights out then uses the usual start, settings.sleep.def, on weekdays) */
@@ -696,7 +733,7 @@ function rebLines(sh){
 }
 /* the day fields a plan change touches (all of them go into the undo snapshot).
    movedTo / movedFrom (and …Pm for the evening): a move is a pair of days, undone together and counted once */
-const PLAN_KEYS=['plan','why','skip','mode','at','skipPm','planPm','modePm','atPm','whyPm','movedTo','movedFrom','movedToPm','movedFromPm'];
+const PLAN_KEYS=['plan','why','skip','mode','at','skipPm','planPm','modePm','atPm','whyPm','movedTo','movedFrom','movedToPm','movedFromPm','where','wherePm'];
 /* Undo of the last plan change (Audit 1 H2): the snapshot holds the values before the change (before) and right after
    it (after, sealed once the change is done). Undo puts a field back only where it still has the value of the change,
    so ticks, extra sessions or other days changed later stay as they are. */
@@ -761,7 +798,9 @@ function slotHtml(d,sl,big){
   const desc=mode?modeText(p,mode):(p.d&&p.k!=='r'?String(p.d).slice(0,160):p.k==='r'?(p.d?String(p.d).slice(0,160):'Sleep, walk, stretch.'):'');
   return '<div class="os-slot'+(dn?' done':'')+'">'
     +(p.k!=='r'?'<button class="os-chk'+(dn?' on':'')+(wt?' wt':'')+'" '+(wt?'data-a="osUnwatch" data-d="'+d+'" data-id="'+esc(wt.id)+'" aria-label="Done from the watch. Tap to undo" title="From watch. Tap to undo"':'data-a="osDone" data-d="'+d+'" data-k="'+sl.key+'" aria-label="'+(dn?'Done':'Mark as done')+'"'+(auto?' disabled title="Done: logged"':''))+'>'+(dn?'✓':'')+(wt?WATCH_ICO:'')+'</button>':'<span class="os-chk rest" aria-hidden="true"></span>')
-    +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')+(wt?'<span class="os-from">'+WATCH_ICO+' from watch</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+chg+'</div>'
+    +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')
+    +(p.k==='c'&&(sl.key==='main'||sl.key==='pm')&&x[WHERE(sl.key)]==='in'?'<span class="os-chip mode">'+(window.LDPlan.sport(p.id,p)==='run'?'Treadmill':'Zwift')+'</span>'+(!dn?'<button class="os-link" data-a="osWxBack" data-d="'+d+'" data-k="'+sl.key+'">Outside after all</button>':''):'') /* the weather card's choice */
+    +(wt?'<span class="os-from">'+WATCH_ICO+' from watch</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+chg+'</div>'
     +(p.k==='r'&&/^rest/i.test(LD.planName(p))?'':'<div class="'+(big?'os-big':'os-mid')+'">'+esc(LD.planName(p))+'</div>')+ /* a rest day: the headline says it already, the card only says what to do */(!mode&&stepsOf(p).length?stepsHtml(p):desc?'<p class="os-desc">'+esc(desc)+'</p>':'')+(!mode&&!dn?fuelHtml(p,d,sl.key):'')
     +(p.k==='c'&&easySport(p,mode)?(!dn?capBefore(easySport(p,mode)):wt?capAfter(tickAct(d,sl)):''):'') /* report 08 «Easy Cap»: the cap before, kept or not after */
     +(window.LDBelt?window.LDBelt.offer(d,sl,mode,dn):'') /* «Belt Mode»: intervals on the treadmill, only when they read clearly */
@@ -1654,6 +1693,12 @@ Object.assign(LD.ACT,{
     if(!MODE[v]||(pm?x.modePm:x.mode)===v)return;
     snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,pm?{modePm:v}:{mode:v,skip:null});sealUndo();
     LD.toast((v==='short'?'Shorter session':MODE[v])+(pm?' tonight':' for today')+(v==='short'?' (a bit tired)':''),{a:'osUndo',l:'Undo'});LD.render();},
+  /* the weather card: the same session indoors, or outside anyway; both with Undo. Nothing else of the day changes. */
+  osWxIn:el=>{const d=el.dataset.d,k=WHERE(el.dataset.k);snapUndo(d,PLAN_KEYS);setDay(d,{[k]:'in'});sealUndo();
+    const sl=slots(d).find(s=>s.key===(el.dataset.k==='pm'?'pm':'main')),run=sl&&window.LDPlan.sport(sl.p.id,sl.p)==='run';
+    LD.toast((run?'On the treadmill':'On Zwift')+(d===LD.T()?' today':' tomorrow'),{a:'osUndo',l:'Undo'});LD.render();},
+  osWxOut:el=>{const d=el.dataset.d,k=WHERE(el.dataset.k);snapUndo(d,PLAN_KEYS);setDay(d,{[k]:'out'});sealUndo();LD.toast('Outside as planned',{a:'osUndo',l:'Undo'});LD.render();},
+  osWxBack:el=>{const d=el.dataset.d,k=WHERE(el.dataset.k);if(!dayOf(d)[k])return;snapUndo(d,PLAN_KEYS);setDay(d,{[k]:'out'});sealUndo();LD.toast('Outside after all',{a:'osUndo',l:'Undo'});LD.render();},
   osModeOff:el=>{const d=LD.T(),pm=el.dataset.k==='pm';if(!(pm?dayOf(d).modePm:dayOf(d).mode))return;
     snapUndo(d,PLAN_KEYS.concat(['extra','done']));setDay(d,pm?{modePm:null}:{mode:null});sealUndo();
     LD.toast('Full session'+(pm?' tonight':' today'),{a:'osUndo',l:'Undo'});LD.render();},

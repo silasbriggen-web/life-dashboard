@@ -383,6 +383,31 @@ try{
    ok(BL.view()==='end'&&/1 of 5 reps/.test(strip(el('#belt').innerHTML)),'stopped early: the reps run so far');go('beltFeel',{v:'much'});
    ok(BL.suggest(LD.add(t,7),'RUN_I').kmh===13.8,'too much: −0.2 from the lowest rep ('+BL.suggest(LD.add(t,7),'RUN_I').kmh+')');
    if(dd)st.days[t]=dd;else delete st.days[t];if(kb)st.belt=kb;else delete st.belt;LD.render();}
+  // reports «Dry Slot» / «Outside or Zwift»: a card on the evening before (and the day), one tap indoors with Undo, never strength or tests, an old forecast says nothing
+  {const RD=Date,[y,mo,da]=t.split('-').map(Number),nx=LD.add(t,1),B=window.LDBrief,wx0=B.wx,kd=JSON.stringify(st.days[nx]||null);
+   global.Date=class extends RD{constructor(...a){if(a.length)super(...a);else super(y,mo-1,da,19,0);}static now(){return new RD(y,mo-1,da,19,0).getTime();}};
+   const mkW=(fill)=>{const time=[],tt=[],pp=[],cc=[];[t,nx].forEach(d=>{for(let h=0;h<24;h++){const v=fill(h);time.push(d+'T'+String(h).padStart(2,'0')+':00');tt.push(v[0]);pp.push(v[1]);cc.push(v[2]);}});
+     return {hourly:{time,temperature_2m:tt,precipitation_probability:pp,weather_code:cc},daily:{time:[t,nx],sunrise:[t+'T08:10',nx+'T08:10'],sunset:[t+'T16:50',nx+'T16:50'],temperature_2m_max:[1,1],temperature_2m_min:[-5,-5],precipitation_probability_max:[10,10],weather_code:[3,3]}};};
+   let W=mkW(()=>[-4,10,3]),at=Date.now();B.wx=()=>({at:at,d:W});
+   const card=()=>{LD.ui.tab='today';LD.ui.osSheet=null;LD.render();return (view().match(/<section class="os-wxc"[\s\S]*?<\/section>/)||[''])[0];};
+   st.days[nx]={plan:'RUN_I',at:'06:00'};
+   ok(/Tomorrow 06:00 · Run intervals: −4°\./.test(strip(card()))&&/Treadmill instead/.test(card()),'evening before: the card with the reason: '+strip(card()));
+   go('osWxIn',{d:nx,k:'main'});ok(st.days[nx].where==='in'&&!card()&&st.days[nx].plan==='RUN_I'&&st.days[nx].at==='06:00','one tap: the same session indoors, nothing else changed');
+   go('osUndo');ok(!st.days[nx].where&&!!card(),'Undo brings the card back');
+   go('osWxOut',{d:nx,k:'main'});ok(st.days[nx].where==='out'&&!card(),'«Go anyway» hides the card');delete st.days[nx].where;
+   at=Date.now()-7*3600e3;ok(!card(),'a forecast older than 6 h: no card');at=Date.now();
+   W=mkW(()=>[5,20,3]);ok(!card(),'mild and dry: no card');W=mkW(()=>[-4,10,3]);
+   st.days[nx]={plan:'A',at:'06:00'};ok(!card(),'strength: never');
+   {const tid=Object.keys(LD.PT).find(k=>LD.PT[k].k==='c'&&LDPlan.sport(k,LD.PT[k])==='run'&&LDPlan.tagsOf(k,LD.PT[k]).indexOf('test')>=0);
+    if(tid){st.days[nx]={plan:tid,at:'06:00'};ok(!card(),'test day ('+tid+'): never');}
+    else{st.plan.tests=st.plan.tests||{};const kt=st.plan.tests[nx];st.plan.tests[nx]={t:'5 km test run',k:'c',d:'5 km all out',tests:['k5']};st.days[nx]={at:'06:00'};
+      const s0=LDOS.slots(nx)[0];ok(s0&&/test/i.test(s0.p.t)&&!card(),'test day: never ('+(s0&&s0.p.id)+')');if(kt)st.plan.tests[nx]=kt;else delete st.plan.tests[nx];}}
+   st.days[nx]={plan:'RUN_I',at:'06:00',mode:'travel'};ok(!card(),'on the road: no card');
+   st.days[nx]={plan:'RIDE',at:'17:00'};W=mkW(()=>[6,10,2]);ok(/Tomorrow 17:00 · .*dark from 16:50/.test(strip(card()))&&/Zwift instead/.test(card()),'a ride after sunset: Zwift: '+strip(card()));
+   go('osWxIn',{d:nx,k:'main'});LD.ui.tab='today';LD.render();ok(st.days[nx].where==='in','ride on Zwift');
+   global.Date=class extends RD{constructor(...a){if(a.length)super(...a);else super(y,mo-1,da,17,0);}static now(){return new RD(y,mo-1,da,17,0).getTime();}};
+   W=mkW(()=>[-4,10,3]);at=Date.now();ok(!card(),'17:00: no card for tomorrow yet');
+   global.Date=RD;B.wx=wx0;if(kd==='null')delete st.days[nx];else st.days[nx]=JSON.parse(kd);LD.render();}
   // traffic light → plan: one tap, existing mode, Undo
   {const kept=JSON.stringify(st.days[t]||null);st.days[t]=Object.assign({},st.days[t]);delete st.days[t].mode;delete st.days[t].skip;
    const m0=LDOS.weekStats(LD.monday(t)).mins;

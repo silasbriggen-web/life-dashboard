@@ -87,7 +87,9 @@ function items(t){
   const b=brief&&brief.d||{};
   return {at:b.generated||null,news:b.news||[],sport:b.sport||[],science:(b.science||[]).filter(x=>x.d&&LD.diff(x.d.slice(0,10),t)<=7)};
 }
-window.LDBrief={weatherInfo:weatherInfo,dayWx:dayWx,items:items,refresh:refresh};
+/* the stored forecast with the time it was fetched ({at, d}), for the weather card on Today (js/endure.js wxCheck) */
+const wx=()=>weather&&weather.d&&weather.at?weather:null;
+window.LDBrief={weatherInfo:weatherInfo,dayWx:dayWx,items:items,refresh:refresh,wx:wx};
 refresh();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();});
 })();
