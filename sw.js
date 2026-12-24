@@ -1,6 +1,6 @@
 /* Service worker: makes the app open offline.
    Bump VERSION whenever you change any app file, so phones and desktops pick up the update. */
-const VERSION = 'ld-2026-12-24-33';
+const VERSION = 'ld-2026-12-24-33b';
 const CORE = [
   './',
   'index.html',
@@ -39,7 +39,8 @@ self.addEventListener('install', e => {
     await c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })));
     // the sync lib URL is versioned: take the copy of the old cache over, so a shaky network during an update never loses it (50 agents #32)
     const old = await caches.match(CDN);
-    if (old) await c.put(CDN, old);
+    // an opaque copy (stored without CORS) would fail the integrity check for good: fetch it anew
+    if (old && old.type !== 'opaque') await c.put(CDN, old);
     else try { await c.add(new Request(CDN, { mode: 'cors' })); } catch (err) { /* offline install: sync lib loads later */ }
   })());
 });

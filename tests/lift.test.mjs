@@ -223,6 +223,7 @@ test('advise: different weights per set (heavy first set, pyramid) → no single
   eq(L.advise(BX, at([[50, 10], [45, 10], [45, 10]]), { date: D }), null, 'heavy first set');
   eq(L.advise(BX, at([[70, 10], [75, 10], [80, 10]]), { date: D }), null, 'pyramid');
   eq(L.advise(BX, at([[40, 10], [40, 10], [null, 10]]), { date: D }).v, 42.5, 'a set without weight does not count as different');
+  eq(L.advise({ id: 'pu', s: 3, r: [5, 8], bw: 1 }, at([[null, 8], [10, 8], [10, 8]]), { date: D }), null, 'pull-ups: only some sets with added weight');
   eq(L.advise({ id: 'pl', s: 3, r: [30, 45], sec: 1 }, at([[null, 45], [5, 45], [null, 45]]), { date: D }).dir, 'up', 'timed sets: kg plays no part');
 });
 
@@ -412,6 +413,10 @@ test('body-weight lifts: best reps and most added weight per session, by date', 
   eq(L.bwSeries(S, 'pu').map(q => [q.d, q.reps, q.kg, q.top.kg + '×' + q.top.reps]),
     [['2026-12-03', 7, 5, '5×4'], ['2026-12-10', 6, 0, '0×6'], ['2026-12-17', 7, 2.5, '2.5×7']]);
   eq(L.bwSeries(S, 'dip'), []);
+});
+
+test('advise: different weights per set → no single value for all sets', () => {
+  eq(L.advise(BX, { date: '2027-02-01', sets: [{ kg: 100, reps: 10, rir: 3 }, { kg: 80, reps: 10, rir: 3 }, { kg: 80, reps: 10, rir: 3 }] }, { date: '2027-02-03' }), null);
 });
 
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
