@@ -138,10 +138,21 @@ try{
    if(keepB)ph.weekB=keepB;else delete ph.weekB;}
   // QA3 N-L5/N-L6: by the clock (a fake Date at 08:00 and 21:30 today): check-in only in the morning, late today is no move target
   {const RD=Date,[y,mo,da]=t.split('-').map(Number),at=(h,m)=>{global.Date=class extends RD{constructor(...a){if(a.length)super(...a);else super(y,mo-1,da,h,m);}static now(){return new RD(y,mo-1,da,h,m).getTime();}};};
-    const ciOn=()=>{LD.ui.tab='today';LD.ui.osSheet=null;LD.render();return /Morning check-in/.test(view());};
+    const ciOn=()=>{LD.ui.tab='today';LD.ui.osSheet=null;LD.render();return /class="os-ci2"/.test(view());};
     const nx=LD.add(t,1),hasCi=!!((st.checkins||{})[t]);
-    at(8,0);if(!hasCi)ok(ciOn(),'check-in shows in the morning');
-    at(21,30);ok(!ciOn(),'no check-in at 21:30');ok(/data-a="osSheet" data-t="checkin"/.test(view()),'the check-in stays reachable at 21:30 (small link)');
+    at(8,0);if(!hasCi)ok(ciOn(),'no watch data: the check-in asks in the morning');
+    /* quiet morning: a Go day asks nothing, only the small link; a sliding week asks */
+    {const A=LDAmpel,rv=A.verdict,rg=window.LDGarmin;window.LDGarmin={rows:()=>({[t]:{hrv:60,rhr:50,sleep_h:8}})};
+     A.verdict=()=>({v:'go',a:'green',night:'green',trend:{n:7,of:7,low:false},why:null});
+     if(!hasCi){ok(!ciOn()&&/data-a="osCiOpen">Something off\?/.test(view()),'Go: no check-in card, only «Something off?»');
+       A.verdict=()=>({v:'slide',a:'yellow',night:'green',trend:{n:7,of:7,low:true},why:'trend'});ok(ciOn()&&/7-day HRV below your range/.test(view()),'sliding: the card asks and says why');
+       /* pain is no illness: no «Rest today», an Easy offer that changes nothing by itself */
+       A.verdict=()=>({v:'go',a:'green',night:'green',trend:{n:7,of:7,low:false},why:null});st.checkins=st.checkins||{};st.checkins[t]={pain:'knee',at:'x'};const md0=(st.days[t]||{}).mode;ciOn();
+       if(LDOS.slots(t).some(s=>s.p.k!=='r'))ok(/Knee hurts\. Make/.test(strip(view()))&&!/Rest today/.test(strip(view()))&&(st.days[t]||{}).mode===md0,'pain: Easy offered, nothing changed, not ill');
+       ok(LD.painOn(t),'pain in the check-in counts for the gym log (no weight up)');
+       delete st.checkins[t];}
+     A.verdict=rv;window.LDGarmin=rg;}
+    at(21,30);ok(!ciOn(),'no check-in card at 21:30');ok(/data-a="osCiOpen">Something off\?/.test(view()),'the check-in stays reachable at 21:30 (small link)');
     if(LD.monday(nx)===LD.monday(t)&&LD.planFor(nx).k!=='r'){
       at(8,0);go('osSheet',{t:'adjust',d:nx});ok(view().includes('data-to="'+t+'"'),'morning: today is a move target');
       at(21,30);LD.render();ok(!view().includes('data-to="'+t+'"'),'21:30: today is no move target');go('osClose');}

@@ -236,7 +236,8 @@ function lastSession(tm,before){
 /* ---------- next weight (js/lift.js advise): shown with its reason, put into the open sets only by a tap ---------- */
 /* the exercise's own step (kg, seconds for timed sets), chosen in the log; null = the default */
 const ownStep=id=>{const v=(state.liftStep||{})[id];return typeof v==='number'&&v>0?v:null;};
-const painOn=d=>{const fb=state.fb||{},ci=(state.checkins||{})[d];return !!(ci&&ci.sick)||Object.keys(fb).some(k=>k.indexOf(d+'|')===0&&fb[k]&&fb[k].pain);};
+/* ill or pain in the check-in (kept apart since the quiet morning: sick / pain = body area) or pain after a session */
+const painOn=d=>{const fb=state.fb||{},ci=(state.checkins||{})[d];return !!(ci&&(ci.sick||ci.pain))||Object.keys(fb).some(k=>k.indexOf(d+'|')===0&&fb[k]&&(fb[k].pain||fb[k].area));};
 /* the day of a strength session for advise(): mode (Easy / Short), deload week, pain entry, today's red light */
 function dayCtx(tm,s){
   const ph=LP.phaseAt(state.plan,s)||{},deload=weekDays(monday(s)).some(d=>(planFor(d)||{}).id==='DELOAD')||/deload/i.test(ph.name||'');
@@ -778,9 +779,10 @@ function feltLines(t){
   const out=[],ci=state.checkins||{},fb=state.fb||{},clip=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,200);
   for(let i=13;i>=0;i--){
     const d=add(t,-i),parts=[],c=ci[d],n=clip((state.days[d]||{}).note);
-    if(c&&(c.feel!=null||c.sick||c.note))parts.push('check-in '+(c.feel!=null?c.feel+'/10':'–')+(c.sick?', ill or pain':'')+(clip(c.note)?' ('+clip(c.note)+')':''));
+    /* ill and pain apart (quiet morning): «check-in tired, pain (knee)»; an old entry keeps «ill or pain» */
+    if(c&&(c.feel!=null||c.sick||c.note||c.tag||c.pain))parts.push('check-in '+([c.feel!=null?c.feel+'/10':null,c.tag,c.sick?(c.feel!=null?'ill or pain':'ill'):null,c.pain?'pain ('+c.pain+')':null].filter(Boolean).join(', ')||'–')+(clip(c.note)?' ('+clip(c.note)+')':''));
     Object.keys(fb).filter(k=>k.slice(0,10)===d).sort().forEach(k=>{const f=fb[k]||{},key=k.slice(11),p=key==='pm'?LP.pmOf(state.plan,d,state.days[d],PT):key==='main'?planFor(d):null;
-      parts.push('after '+(p?p.t:key==='pm'?'evening session':'session')+': '+(f.feel!=null?f.feel+'/10':'–')+(f.pain?', pain':'')+(clip(f.note)?' ('+clip(f.note)+')':''));});
+      parts.push('after '+(p?p.t:key==='pm'?'evening session':'session')+': '+(f.feel!=null?f.feel+'/10':'–')+(f.area?', pain ('+f.area+')'+(f.cleared?' gone by '+f.cleared:''):f.pain?', pain':'')+(clip(f.note)?' ('+clip(f.note)+')':''));});
     if(n)parts.push('note: '+n);
     if(parts.length)out.push(DAY[dow(d)]+' '+d+': '+parts.join(' · '));
   }
@@ -1559,7 +1561,7 @@ window.LD={
   save:save,saveLocal:saveLocal,queueSave:queueSave,flush:flush,catchUp:catchUp,byHand:byHand,hooks:hooks,ACT:ACT,ui:ui,loaded:loaded,
   render:render,safeRender:safeRender,toast:toast,arm:arm,safeRender:safeRender,e1Good:e1Good,
   esc:esc,T:T,add:add,diff:diff,fmtS:fmtS,fmtD:fmtD,r1:r1,monday:monday,CHG:CHG,
-  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
+  planFor:planFor,planAuto:planAuto,weekDays:weekDays,get PT(){return PT;},e1Entries:e1Entries,planName:p=>planName(p),get EXALL(){return EXALL;},get BM(){return BM;},fmtT:fmtT,isPhone:isPhone,sessHasData:sessHasData,painOn:painOn,activeWorkout:activeWorkout,liveList:liveList,claudeExport:claudeExport,restLeft:()=>rest.iv?Math.max(0,Math.ceil((rest.end-Date.now())/1000)):0,setsTxt:setsTxt,get EX(){return EX;},get TNAME(){return TNAME;},
   unsaved:unsaved,navLocked:navLocked,liveLoad:liveLoad,setsNow:setsNow,resumeWanted:resumeWanted,
   chartWrap:chartWrap,cardioCheck:cardioCheck,focusKey:focusKey,
   updateReady(fn){ui.upd=fn;safeRender();}

@@ -279,6 +279,12 @@ function ampelOffer(t,v,sls){
   const b=(v,l)=>'<button class="btn ghost" data-a="osAmpel" data-v="'+v+'" data-k="'+sl.key+'">'+l+'</button>';
   return '<div class="os-ao"><span class="os-muted">'+(a==='red'?'Recovery is low. Make '+esc(LD.planName(sl.p))+' easier?':(v==='slide'?'Your week is low. Shorten ':'A bit tired. Shorten ')+esc(LD.planName(sl.p))+'?')+'</span><span class="os-aob">'+(a==='red'?b('easy','Easy')+b('rest','Rest'):b('short','Short'))+'</span></div>';
 }
+/* «Something hurts» in the check-in: the hardest open session can be made easy with one tap; nothing changes by itself */
+function painOffer(t,ci,sls){
+  if(!ci||!ci.pain||ci.sick)return '';
+  const sl=hardestOpen(t,sls);if(!sl||slotMode(t,sl))return '';
+  return '<div class="os-ao"><span class="os-muted">'+esc(PAIN_AREAS[ci.pain]||'Something')+' hurts. Make '+esc(LD.planName(sl.p))+' easy? Stop if it gets worse.</span><span class="os-aob"><button class="btn ghost" data-a="osAmpel" data-v="easy" data-k="'+sl.key+'">Easy</button></span></div>';
+}
 function today(){
   const t=LD.T(),A=assess(t),m=A.m,x=A.x,ci=A.ci,a=A.a,V=A.V;
   const hrv=num(x.hrv),rhr=num(x.rhr),sl=num(x.sleep_h),ss=num(x.sleep_score);
@@ -313,7 +319,7 @@ function today(){
   else if(nxt){const q=typeOf(nxt.p),mn=slotMins(t,nxt),md=slotMode(t,nxt),sa=nxt.key==='main'||nxt.key==='pm'?' data-slot="'+nxt.key+'"':'';
     /* red or yellow: the offer (Easy / Rest / Short) sits in the Now card, Start steps back to a plain button (Audit 2 #11) */
     /* Easy / Short: the shortened minutes and the mode; ill: Start is no gold button (50 agents #01) */
-    aoNow=ampelOffer(t,A.v,sl0);const ask=aoNow.indexOf('data-a="osAmpel"')>=0||a==='sick',cls=ask?'btn ghost':'btn os-go';
+    aoNow=ampelOffer(t,A.v,sl0)||painOffer(t,ci,sl0);const ask=aoNow.indexOf('data-a="osAmpel"')>=0||a==='sick',cls=ask?'btn ghost':'btn os-go';
     const go='<button class="'+cls+'" data-a="nav" data-id="train"'+sa+'>'+(nxt.p.k==='s'?'Start':'Open')+' <span aria-hidden="true">→</span></button>';
     h+='<div class="os-nowr"><div><b>'+(nxt.key==='pm'?'Tonight · ':'')+esc(LD.planName(nxt.p))+'</b><small>'+(nxt.at?esc(nxt.at)+' · ':'')+q.t+(mn?' · '+mn+' min':'')+(md&&MODE[md]?' · '+esc(MODE[md]):'')+'</small></div>'+go+'</div>'+aoNow;}
   else h+='<div class="os-nowr"><div><b>'+(miss.length?'Not logged yet':dnList.length?'Done for today':restDay&&sl0.length?'Nothing planned today':sl0.length?'Done for today':'Skipped today')+'</b><small>'
@@ -325,8 +331,7 @@ function today(){
     +'<button class="os-link" data-a="osSheet" data-t="adjust" data-d="'+y+'" data-k="'+sl.key+'">Move or skip</button></span>').join('')+'</div>';}
   h+='</section>';
   if(window.LDSync&&window.LDSync.signedOutHint)h+=window.LDSync.signedOutHint(); /* e.g. the session expired */
-  if(!ci&&new Date().getHours()<12)h+='<button class="os-ci" data-a="osSheet" data-t="checkin"><span class="os-ci-i" aria-hidden="true">☀</span><span><b>Morning check-in</b><small>How do you feel? 20 seconds, then readiness includes it.</small></span><span aria-hidden="true">→</span></button>';
-  else if(!ci)h+='<p class="os-note"><button class="os-link" data-a="osSheet" data-t="checkin">Check in: how do you feel, pain or ill?</button></p>'; /* reachable all day (pain or illness can come later) */
+  h+=ciCard(t,A);
   if(new Date().getHours()<12&&!window.LDReview.hasWeightThisWeek(LD.state.weights,t)&&LD.state.settings.wDismiss!==mon)h+='<div class="os-wq"><label for="os-wq-i"><b>Weight</b><small>None logged this week. Fasted, if you can.</small></label><input class="in" id="os-wq-i" inputmode="decimal" placeholder="kg" aria-label="Weight in kg"><button class="btn" data-a="osWSave">Save</button><button class="os-link" data-a="osWSkip">Not now</button></div>';
   // three dials
   h+='<div class="os-dials">'
@@ -523,6 +528,23 @@ function ciText(ci){
   const s=p.join(' · ');return s.charAt(0).toUpperCase()+s.slice(1);
 }
 const ciLine=ci=>ci?'<button class="os-link" data-a="osCiOpen">'+esc(ciText(ci))+' · change</button>':null;
+/* Quiet morning (reports 02 / 16): the check-in only asks when something is off (a verdict other than Go, or no verdict
+   because last night's data is missing), in the morning; otherwise a small «Something off?», reachable all day.
+   One tap saves: Fine, Tired, Ill, or Something hurts → where. Ill and pain are kept apart (sick / pain). */
+const ciAsk=A=>!A.ci&&(!A.a||A.v==='night'||A.v==='slide'||A.v==='back'||A.v==='poor');
+function ciCard(t,A){
+  const ci=A.ci,open=LD.ui.ciOpen===t,V=A.V;
+  if(!open&&!(ciAsk(A)&&new Date().getHours()<12))return ci?'':'<p class="os-note os-off"><button class="os-link" data-a="osCiOpen">Something off?</button></p>';
+  const why=!A.m||A.stale?'No watch data from last night.':A.miss?A.miss+'.':!V?'No verdict yet: the baseline needs 14 days.':V.why&&WHY[V.why]?WHY[V.why]:(A.range||'');
+  const q=open&&!ciAsk(A)?'Something off?':A.a?'Anything off today?':'How do you feel?';
+  const cur=ci||{},on=(k,b)=>' aria-pressed="'+!!b+'"'+(b?' class="on"':'');
+  const b=(v,l,sel,x)=>'<button data-a="osCi" data-v="'+v+'"'+(x||'')+on(v,sel)+'>'+l+'</button>';
+  let h='<section class="os-ci2" aria-label="Check-in"><div class="os-ci2t"><b>'+esc(q)+'</b>'+(why&&!(open&&!ciAsk(A))?'<small>'+esc(why)+'</small>':'<small>One tap. It changes today’s advice, nothing else.</small>')+'</div>'
+    +'<div class="os-cib">'+b('fine','Fine',cur.tag==='fine')+b('tired','Tired',cur.tag==='tired')+b('sick','Ill',!!cur.sick)+b('pain','Something hurts',!!cur.pain||LD.ui.ciPain===t)+'</div>';
+  if(LD.ui.ciPain===t||cur.pain)h+='<div class="os-cib os-cip" role="group" aria-label="Where does it hurt?"><span class="os-muted">Where?</span>'+Object.keys(PAIN_AREAS).map(k=>b('pain',k==='other'?'Other':PAIN_AREAS[k],cur.pain===k,' data-p="'+k+'"')).join('')+'</div>';
+  if(open)h+='<button class="os-link" data-a="osCiClose">'+(ci?'Done':'Not now')+'</button>';
+  return h+'</section>';
+}
 const fbOf=(d,k)=>((LD.state.fb||{})[d+'|'+k])||null;
 const MODE={short:'Short on time',travel:'On the road',easy:'Easy instead'};
 /* the mode of a slot (main: days[d].mode, evening: modePm) and its minutes (Spec 4): strength «Short» 25, endurance
@@ -733,15 +755,7 @@ function scale(id,v,lo,hi){
 function sheet(){
   const S=LD.ui.osSheet;if(!S)return '';
   const t=LD.T();let h='';
-  if(S.t==='checkin'){
-    const c=checkin(t)||{},m=morning(t),x=m?m.x:{};
-    h='<h2>'+(checkin(t)?'Your check-in':'Check-in')+'</h2><p class="os-muted">'+esc(longDate(t))+'</p>'
-      +'<label class="os-fl">How do you feel after getting up?</label>'+scale('ci-feel',S.feel!=null?S.feel:c.feel,'Exhausted','Top')
-      +'<label class="os-fl" for="os-ci-note">Note</label><textarea id="os-ci-note" class="in" rows="2" placeholder="Legs, mood, anything special">'+esc(S.note!=null?S.note:(c.note||''))+'</textarea>'
-      +'<label class="os-cb"><input type="checkbox" id="os-ci-sick"'+((S.sick!=null?S.sick:c.sick)?' checked':'')+'> Pain or feeling ill</label>'
-      +'<div class="os-auto">From the watch'+(m&&m.d!==t?' (last synced night: '+esc(LD.fmtD(m.d))+')':'')+': '+[num(x.sleep_h)!=null?fmtH(num(x.sleep_h))+' sleep':null,num(x.sleep_score)!=null?'score '+Math.round(x.sleep_score):null,num(x.hrv)!=null?'HRV '+x.hrv:null,num(x.rhr)!=null?'RHR '+x.rhr:null].filter(Boolean).join(' · ')+(m?'':'no data yet')+'</div>'
-      +'<div class="os-sheet-b"><button class="btn os-go" data-a="osSaveCheckin">Save</button></div>';
-  }else if(S.t==='after'){
+  if(S.t==='after'){
     const sl=slots(S.d).find(q=>q.key===S.k),f=fbOf(S.d,S.k)||{};
     h='<h2>After training</h2><p class="os-muted">'+esc(sl?LD.planName(sl.p):'Session')+' · '+esc(longDate(S.d))+'</p>'
       +'<label class="os-fl">How do you feel after the session?</label>'+scale('fb-feel',S.feel!=null?S.feel:f.feel,'Exhausted','Top')
@@ -1417,23 +1431,40 @@ function detail(){
 const closeSheet=()=>{LD.ui.osSheet=null;LD.render();};
 function pickVal(id){const on=document.querySelector('#'+id+' button.on');if(on)return +on.dataset.v;const S=LD.ui.osSheet;return S&&S.feel!=null?S.feel:null;}
 /* note and tick boxes of the check-in / after-training sheet: kept in the sheet's state while you type */
-const SHEET_F={'os-ci-note':'note','os-fb-note':'note','os-ci-sick':'sick','os-fb-pain':'pain'};
+const SHEET_F={'os-fb-note':'note','os-fb-pain':'pain'};
 function sheetField(e){const t=e.target,S=LD.ui.osSheet,f=t&&SHEET_F[t.id];if(!S||!f)return;S[f]=t.type==='checkbox'?!!t.checked:t.value;}
 document.addEventListener('input',sheetField);document.addEventListener('change',sheetField);
 Object.assign(LD.ACT,{
   osSheet:el=>{LD.ui.sheetBack=LD.focusKey?LD.focusKey(el):null;LD.ui.osSheet={t:el.dataset.t,d:el.dataset.d||LD.T(),k:el.dataset.k||'main'};LD.render();},
   osClose:closeSheet,
-  osCiOpen:()=>{LD.ui.osSheet={t:'checkin',d:LD.T(),k:'main'};LD.render();},
+  /* the quick check-in on Today (ciCard): open, close, one tap saves, Undo in the toast */
+  osCiOpen:()=>{LD.ui.ciOpen=LD.T();LD.ui.osD=null;if(LD.ui.tab!=='today')LD.ui.tab='today';LD.render();},
+  osCiClose:()=>{LD.ui.ciOpen=null;LD.ui.ciPain=null;LD.render();},
+  osCi:el=>{
+    const st=LD.state,t=LD.T(),v=el.dataset.v,p=el.dataset.p,prev=checkin(t),o=prev||{},n={};
+    if(v==='pain'&&!p){LD.ui.ciPain=LD.ui.ciPain===t?null:t;LD.render();return;} /* «Something hurts» first asks where */
+    const wasSick=!!o.sick&&o.feel==null; /* an old «pain or ill» tick (with a feeling 1–10) is not carried into the new kind */
+    if(o.note)n.note=o.note;
+    if(v==='fine')n.tag='fine';
+    else{
+      if(o.tag==='tired'&&v!=='tired')n.tag='tired';
+      if(o.pain&&v!=='pain')n.pain=o.pain;
+      if(wasSick&&v!=='sick')n.sick=true;
+      if(v==='tired')n.tag=o.tag==='tired'?null:'tired'; /* a second tap takes it back */
+      if(v==='sick')n.sick=wasSick?null:true;
+      if(v==='pain')n.pain=o.pain===p?null:p;
+    }
+    Object.keys(n).forEach(k=>{if(n[k]==null)delete n[k];});
+    if(!n.sick&&!n.pain&&!n.tag)n.tag='fine';
+    n.at=new Date().toISOString();
+    st.checkins=st.checkins||{};LD.ui.ciPrev={t:t,v:prev?JSON.parse(JSON.stringify(prev)):null};
+    st.checkins[t]=n;LD.ui.ciPain=null;if(v!=='pain')LD.ui.ciOpen=null;
+    LD.save();LD.toast('Check-in: '+ciText(n),{a:'osCiUndo',l:'Undo'});LD.render();},
+  osCiUndo:()=>{const u=LD.ui.ciPrev,st=LD.state;if(!u)return;LD.ui.ciPrev=null;st.checkins=st.checkins||{};
+    if(u.v)st.checkins[u.t]=u.v;else delete st.checkins[u.t];LD.save();LD.toast('Check-in undone');LD.render();},
   /* the choice lives in the open sheet's state too, so a redraw (back from another app, a sync) keeps it */
   osPick:el=>{const S=LD.ui.osSheet;if(S&&(el.dataset.g==='ci-feel'||el.dataset.g==='fb-feel'))S.feel=+el.dataset.v;
     const g=document.getElementById(el.dataset.g);if(!g)return;g.querySelectorAll('button').forEach(b=>{b.classList.toggle('on',b===el);b.setAttribute('aria-pressed',String(b===el));});},
-  osSaveCheckin:()=>{
-    const st=LD.state,t=LD.T(),feel=pickVal('ci-feel');
-    if(feel==null){LD.toast('Pick how you feel (1–10)');return;}
-    st.checkins=st.checkins||{};
-    st.checkins[t]={feel:feel,note:(document.getElementById('os-ci-note')||{}).value||'',sick:!!(document.getElementById('os-ci-sick')||{}).checked,at:new Date().toISOString()};
-    LD.save();LD.toast('Check-in saved');closeSheet();
-  },
   osSaveFb:()=>{
     const st=LD.state,S=LD.ui.osSheet,feel=pickVal('fb-feel');
     if(feel==null){LD.toast('Pick how you feel (1–10)');return;}

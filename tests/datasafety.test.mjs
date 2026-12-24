@@ -528,20 +528,23 @@ await test('A2-3 weight on Progress: 754 is refused, 75.4 saved with a message, 
   W.act('wDel', { date: '2026-12-11' }); W.act('wDel', { date: '2026-12-11' });
   ok(W.LD.state.weights['2026-12-11'] == null && W.LD.state.gsrc['weights|2026-12-11'] === 'del', 'deleted and not refilled');
 });
-await test('A2-5 check-in: feel, note and tick survive going to another app and back (and a sync redraw)', async () => {
-  const W = openWindow(device('x', { [KEY]: JSON.stringify(seed()) }), { cloud: false });
+await test('A2-5 / quiet morning: one tap saves the check-in at once; ill and pain are kept apart; Undo; an old note stays', async () => {
+  const s = seed(); s.checkins = { [T0]: { feel: 6, note: 'legs heavy', at: 'x' } };
+  const W = openWindow(device('x', { [KEY]: JSON.stringify(s) }), { cloud: false });
   clock.now = new RD(2026, 11, 22, 7, 30).getTime();
-  W.LD.ui.tab = 'today'; W.act('osSheet', { t: 'checkin' });
-  W.act('osPick', { g: 'ci-feel', v: '7' });
-  W.input({ id: 'os-ci-note', value: 'legs heavy' });
-  W.change({ id: 'os-ci-sick', type: 'checkbox', checked: true });
+  W.LD.ui.tab = 'today'; W.act('osCiOpen');
+  ok(/data-a="osCi" data-v="sick"/.test(W.view()), 'the check-in is open: ' + (W.view().match(/os-ci2[\s\S]{0,200}/) || [''])[0]);
+  W.act('osCi', { v: 'pain' }); ok(/data-p="knee"/.test(W.view()), '«Something hurts» asks where');
+  eq(W.LD.state.checkins[T0].feel, 6, 'nothing saved before the place is chosen');
+  W.act('osCi', { v: 'pain', p: 'knee' });
+  const c1 = W.LD.state.checkins[T0];
+  eq([c1.pain, !!c1.sick, c1.feel, c1.note], ['knee', false, undefined, 'legs heavy'], 'pain is not ill; the old feeling goes, the note stays');
+  W.act('osCi', { v: 'sick' });
+  eq([W.LD.state.checkins[T0].pain, W.LD.state.checkins[T0].sick], ['knee', true], 'ill added, pain kept');
   W.hide(); W.show(); W.LD.render();
-  const v = W.view();
-  ok(/data-v="7"/.test(v) && /class="on" aria-pressed="true" data-a="osPick" data-g="ci-feel" data-v="7"/.test(v), 'feel 7 still chosen');
-  ok(/legs heavy<\/textarea>/.test(v), 'note kept');
-  ok(/id="os-ci-sick" checked/.test(v), 'tick kept');
-  W.act('osSaveCheckin');
-  eq(W.LD.state.checkins[T0].feel, 7);
+  eq(W.LD.state.checkins[T0].sick, true, 'saved, also after going to another app and back');
+  W.act('osCiUndo'); eq([W.LD.state.checkins[T0].pain, !!W.LD.state.checkins[T0].sick], ['knee', false], 'Undo takes the last tap back');
+  W.act('osCi', { v: 'fine' }); eq(W.LD.state.checkins[T0].tag, 'fine'); ok(!W.LD.state.checkins[T0].pain, 'Fine clears the rest');
 });
 
 /* ================= Audit 3 medium: unknown test ids ================= */

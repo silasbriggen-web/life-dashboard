@@ -392,6 +392,19 @@
 .os-ci>span:nth-child(2){flex:1}
 .os-ci b{display:block;font-size:15px}.os-ci small{color:rgba(244,246,250,.75);font-size:13px}
 .os-ci-i{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--os-acc);color:var(--os-acc-d);font-size:18px;flex:none}
+/* quiet morning: the one-tap check-in (only when something is off) and the small «Something off?» */
+.os-ci2{margin:-10px 0 26px;padding:14px 16px;border-radius:20px;border:1px solid rgba(233,196,106,.45);background:linear-gradient(90deg,rgba(233,196,106,.2),rgba(233,196,106,.06));-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.os-ci2t b{display:block;font-size:15px}.os-ci2t small{color:rgba(244,246,250,.75);font-size:13px}
+.os-cib{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.os-cib button{min-height:44px;padding:0 14px;border-radius:14px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font:inherit;font-size:15px;cursor:pointer}
+.os-cib button.on{background:var(--os-acc);color:var(--os-acc-d);border-color:transparent}
+.os-cip .os-muted{margin-right:4px}
+.os-off{margin:-14px 0 22px}
+.os-hurt{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.os-hurt button{min-height:36px;padding:0 12px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:#fff;font:inherit;font-size:14px;cursor:pointer}
+.os-hurt button.on{background:var(--os-acc);color:var(--os-acc-d);border-color:transparent}
+.os-lo{margin:-10px 0 26px;padding:14px 16px;border-radius:20px;border:1px solid rgba(169,193,255,.4);background:linear-gradient(90deg,rgba(169,193,255,.18),rgba(169,193,255,.05))}
+.os-lo b{display:block;font-size:17px}.os-lo small{display:block;color:rgba(244,246,250,.78);font-size:13px;margin-top:2px}
 
 /* ---------- sessions of a day ---------- */
 .os-slot{display:flex;gap:14px;align-items:flex-start;padding:4px 0 14px}
