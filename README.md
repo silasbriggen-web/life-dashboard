@@ -196,6 +196,15 @@ Weg der Daten: App → Tabelle `planned_workouts.days` (nächste 7 Tage) → Gar
 
 **Einrichten:** `supabase/workouts.sql` einmal im SQL Editor ausführen. In intervals.icu: Settings → Garmin → «Upload planned workouts» ankreuzen (ohne «Not»-Filter); Zwift verbinden; FTP in intervals.icu und Zwift gleich; für Läufe das Schwellentempo in den Lauf-Einstellungen setzen (sonst «No target» auf der Uhr).
 
+## 10. Ausdauer: Fitness-Kurve, Pulsdeckel, Laufband, Wetter
+
+Alles aus vorhandenen Daten, keine Einrichtung. Die Startwerte stehen an einer Stelle in `js/endure.js` (`START`).
+
+- **Am I getting fitter?** (Progress): Tempo der lockeren Läufe bei gleichem Puls, draussen und Laufband getrennt. Zählt nur Läufe ab 25 min mit mindestens 70 % in Zone 1–2, draussen höchstens 15 Hm pro km. Kurve ab 6 Läufen, Linie = Median der letzten 4, Band = übliche Streuung, Vergleich mit 8 Wochen vorher.
+- **Pulsdeckel:** Vor einer lockeren Einheit «Keep it under 148 bpm» (Obergrenze Zone 2 aus den intervals.icu-Zonen, also dort richtig einstellen), danach «Easy kept» ab 80 % der Zeit darunter.
+- **Laufband-Modus:** «Start on treadmill» nur bei Intervall-Läufen, deren Text klar lesbar ist. Tempi einmal eingeben, die App merkt sich jeden Lauf (`state.belt`) und schlägt das nächste Tempo vor. Wake Lock in installierten PWAs ab iOS 18.4. Ob der Ton bei Stummschalter oder Musik hörbar ist, auf dem Gerät prüfen.
+- **Wetter:** Am Vorabend (ab 18:00) und am Tag höchstens eine Karte, wenn es zur Startzeit kalt (≤ 0 °C), gewittrig oder nass (≥ 70 %) ist oder eine Ausfahrt im Dunkeln liegt. Ein Tipp nimmt dieselbe Einheit aufs Laufband bzw. auf Zwift, mit Undo. Kraft- und Testtage nie, nichts wird verschoben. Bei einer Prognose älter als 6 h keine Aussage. Der Wetterort ist fest in `js/brief.js`, unterwegs stimmt die Karte nicht.
+
 ## Updates einspielen
 
 1. Dateien ändern.
