@@ -89,8 +89,8 @@ function hrv7(t,r){
 }
 const ADVICE={
   sick:['Rest today.','You feel ill: no hard training. A walk is fine; below the neck (fever, chest, body aches) means full rest.'],
-  go:['Go.','Night and week are both in your range. Train as planned.'],
-  ok:['Go.','Last night is in your range. Train as planned.'],
+  go:['Go.','Nothing stands out: last night and your week are fine. Train as planned.'],
+  ok:['Go.','Nothing stands out last night. Train as planned.'],
   night:['One bad night.','Your 7-day HRV is still normal. Train as planned, let your first set decide.'],
   slide:['Sliding for days.','Last night looks fine, but your 7-day HRV is below your range. Cut one set per exercise today.'],
   back:['Back off.','Last night and your week are both low. Easy 30 min or rest.'],
@@ -114,7 +114,9 @@ function assess(t){
   if(ci&&ci.sick){a='sick';v='sick';}
   const miss=m&&!stale&&!a?missingToday(x):'';
   const N=normalRange(),hrv=num(x.hrv),rhr=num(x.rhr),parts=[];let out=0;
-  const cmp=(v,r,lab,unit)=>{if(v==null||!r)return;if(v<r[0]){parts.push(lab+' '+v+' below normal');out++;}else if(v>r[1]){parts.push(lab+' '+v+' above normal');out++;}else parts.push(lab+' '+v+' '+unit+' in range');};
+  /* «a bit»: outside the range (± 0.5 spreads) but not past the red limit of the verdict (1.5 spreads = one width further) */
+  const how=(v,r)=>Math.max(r[0]-v,v-r[1])<(r[1]-r[0])?'a bit ':'';
+  const cmp=(v,r,lab,unit)=>{if(v==null||!r)return;if(v<r[0]){parts.push(lab+' '+v+' '+how(v,r)+'below normal');out++;}else if(v>r[1]){parts.push(lab+' '+v+' '+how(v,r)+'above normal');out++;}else parts.push(lab+' '+v+' '+unit+' in range');};
   if(N){cmp(hrv,N.hrv,'HRV','ms');cmp(rhr,N.rhr,'Resting HR','bpm');}
   return {a:a,v:v,V:V,m:m,x:x,ci:ci,N:N,range:parts.join(' · '),out:out,stale:stale,miss:miss};
 }

@@ -152,6 +152,8 @@ function html(){
   if(local.endpoint&&Notification.permission==='granted'){
     h+=stat(true,'On for this device ('+LD.esc(device())+'). Times are Europe/Zurich and apply to all your devices.');
     /* silence means go (report 18): the server sends this only once the new push function is published (README) */
+    /* remove this line once the new push function is published */
+    h+='<p class="muted sm">Until the next server update the messages still follow the old rules: one every morning and a preview every evening.</p>';
     h+=row('Morning: only when today should change','Silent on a normal day. A message when your week is low or night and week both are, e.g. “Shorten Upper A today”, and when last night’s watch data is still missing in the last hour.','morning',tin('morning','from','not before')+tin('morning','to','not after'));
     h+=row('Lights out','The evening before an early session, an hour before lights out: “Lights out 20:55 · Upper A at 06:00”. Nothing without an early start. Counted from your first session, the time you get up before it and the sleep you need.','evening','<button class="os-link" data-a="osD" data-t="sleep">Change it under Today → Sleep</button>');
     h+=row('Sunday: plan your week','A nudge to look at the coming week.','week',tin('week','at','at'));
