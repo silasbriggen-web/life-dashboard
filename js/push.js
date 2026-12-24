@@ -62,6 +62,9 @@ function planDays(){
     if(p||sick){
       const o=p?{d:d,t:String(p.t||'').slice(0,80),desc:String(items?p.desc:p.d||'').slice(0,160),k:p.k||'c'}:{d:d,t:'',desc:'',k:'r'};
       if(sick)o.sick=true;
+      /* the start of the day (new fields, an older server ignores them): at = first session with a time, am = a morning
+         session without one. The morning message stays quiet once the session has started; Lights out counts back from it */
+      if(o.k!=='r'&&OS&&OS.dayStart){const st=OS.dayStart(d);if(st.at)o.at=st.at;if(st.am)o.am=true;}
       out.push(o);
     }
   }
@@ -142,7 +145,8 @@ function html(){
   if(Notification.permission==='denied')return msg('Notifications are blocked. '+(isIOS?'iPhone Settings → Notifications → Life → Allow Notifications.':'Click the lock icon next to the address (or the app’s ⋯ menu → App settings) and allow notifications.'));
   if(local.endpoint&&Notification.permission==='granted'){
     h+=stat(true,'On for this device ('+LD.esc(device())+'). Times are Europe/Zurich and apply to all your devices.');
-    h+=row('Morning traffic light','One message per day as soon as last night’s watch data has arrived, e.g. “🟢 Recovered – train as planned”.','morning',tin('morning','from','not before')+tin('morning','to','not after'));
+    /* silence means go (report 18): the server sends this only once the new push function is published (README) */
+    h+=row('Morning: only when today should change','Silent on a normal day. A message when your week is low or night and week both are, e.g. “Shorten Upper A today”, and when last night’s watch data is still missing in the last hour.','morning',tin('morning','from','not before')+tin('morning','to','not after'));
     h+=row('Evening preview','“Tomorrow: session · duration”. Nothing on rest days.','evening',tin('evening','at','at'));
     h+=row('Sunday: plan your week','A nudge to look at the coming week.','week',tin('week','at','at'));
     if(lastErr)h+='<p class="sm" style="color:var(--bad)">'+LD.esc(lastErr)+'</p>';

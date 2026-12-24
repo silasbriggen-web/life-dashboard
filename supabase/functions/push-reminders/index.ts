@@ -89,6 +89,7 @@ Deno.serve(async (req) => {
       // mark first: if two runs overlap, the second insert fails and that run skips the message
       const mark = await sb.from("push_sent").insert({ user_id: u.user_id, key: item.key });
       if (mark.error) continue;
+      if (item.silent) continue; // silence means go: decided, nothing to send
       const r = await sendAll(subs, item);
       sent += r.sent; failed += r.failed; messages++;
     }

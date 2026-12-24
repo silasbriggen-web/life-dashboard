@@ -94,53 +94,63 @@ test('verdict: no baseline → null; the start values are named in one place', (
   eq(A.verdict({}, { hrv: 70, rhr: 50 }, T), null);
   eq([A.START.TREND_DAYS, A.START.TREND_MIN, A.START.TREND_SD], [7, 4, 0.5]);
 });
-test('the server uses the same function as the app (same input → same result)', () => {
-  eq(L.morningText('green', days[0]), '🟢 Recovered – train as planned: Strength A');
+test('the server uses the same verdict as the app (same input → same result)', () => {
+  const V = A.verdict(lowWeek(history()), { hrv: 64, rhr: 52, sleep_score: 85 }, T);
+  eq(L.morningMsg(V, days[0]).title, 'Shorten Strength A today');
 });
 
 test('Audit 3 Sim 19: a badly formed days value ({}, "x", [null]) does not throw', () => {
   const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_score: 85, sleep_h: 7.8 };
   for (const bad of [{}, 'x', [null], null]) {
     const r = L.decide({ now: ms(T, '07:05'), prefs: P, days: bad, rows, sent: new Set() });
-    eq(r.length, 1);
+    eq(r, [{ key: 'morning|' + T, silent: true }]);
   }
 });
 
-/* ---- morning message ---- */
+/* ---- morning message: silence means go (report 18) ---- */
+const withNight = (x, rows = history()) => { rows[T] = { sleep_h: 7.5, ...x }; return rows; };
 test('morning: nothing before the watch data is there', () => {
   eq(run('07:00', history()), []);
 });
-test('morning: sent once data (hrv) is in, with the session', () => {
-  const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_score: 85, sleep_h: 7.8 };
-  const r = run('07:05', rows);
-  eq(r.length, 1); eq(r[0].key, 'morning|' + T);
-  eq(r[0].title, '🟢 Recovered – train as planned: Strength A');
+test('morning: a Go day sends nothing (decided once, marked, no message)', () => {
+  const r = run('07:05', withNight({ hrv: 70, rhr: 50, sleep_score: 85 }));
+  eq(r, [{ key: 'morning|' + T, silent: true }]);
 });
-test('morning: red and yellow texts, no raw values', () => {
-  const rows = history(); rows[T] = { hrv: 30, rhr: 52, sleep_score: 80, sleep_h: 6 };
-  eq(run('07:00', rows)[0].title, '🔴 Recovery first – easy 30 min or rest');
-  rows[T] = { hrv: 62, rhr: 53, sleep_score: 80, sleep_h: 6 };
-  const t = run('07:00', rows)[0].title;
-  eq(t, '🟡 Take it a bit easier today');
-  if (/\d/.test(t)) throw new Error('digits in text');
+test('morning: one bad night with a normal week sends nothing (train as planned)', () => {
+  eq(run('07:00', withNight({ hrv: 30, rhr: 52, sleep_score: 85 })), [{ key: 'morning|' + T, silent: true }]);
 });
-test('morning: not before 05:00 and not after 11:00', () => {
-  const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_h: 7 };
+test('morning: sliding week → «Shorten Strength A today» with what to do and why', () => {
+  const r = run('07:00', withNight({ hrv: 64, rhr: 52, sleep_score: 85 }, lowWeek(history())));
+  eq(r.length, 1); eq(r[0].title, 'Shorten Strength A today');
+  ok(/First 3 exercises, 2 sets each/.test(r[0].body) && /7-day HRV is below your range/.test(r[0].body), r[0].body);
+  const c = L.decide({ now: ms('2026-12-23', '07:00'), prefs: P, days, sent: new Set(),
+    rows: withNight({ hrv: 64, rhr: 52, sleep_score: 85 }, lowWeek(history())) });
+  eq(c, [], 'the rows are of the 22nd: on the 23rd at 07:00 it still waits for the night');
+});
+test('morning: night and week low → «Go easy instead of …» naming the value that made the night red', () => {
+  const r = run('07:00', withNight({ hrv: 30, rhr: 52, sleep_score: 85 }, lowWeek(history())));
+  eq(r[0].title, 'Go easy instead of Strength A');
+  ok(/30 min Zone 2/.test(r[0].body) && /HRV is well below your normal/.test(r[0].body) && /week is low too/.test(r[0].body), r[0].body);
+  const s = run('07:00', withNight({ hrv: 64, rhr: 52, sleep_score: 40 }, (() => { const h = history(); for (let i = 1; i <= 5; i++) delete h[A.add(T, -i)].hrv; return h; })()));
+  ok(/Sleep score under 50/.test(s[0].body) && !/week is low/.test(s[0].body), 'no trend: the night alone, said as such: ' + s[0].body);
+});
+test('morning: no message on a rest day, or once the session has started (data came too late)', () => {
+  const low = () => withNight({ hrv: 30, rhr: 52, sleep_score: 85 }, lowWeek(history()));
+  eq(run('07:00', low(), { days: [{ ...days[0], k: 'r', t: 'Rest day' }] }), [{ key: 'morning|' + T, silent: true }]);
+  eq(run('07:00', low(), { days: [{ ...days[0], at: '06:00' }] }), [{ key: 'morning|' + T, silent: true }]);
+  eq(run('05:30', low(), { days: [{ ...days[0], at: '06:00' }] })[0].title, 'Go easy instead of Strength A');
+});
+test('morning: a broken import does not look like «all good»: no data (or no HRV) by the last hour → a message', () => {
+  eq(run('08:00', history()), []);
+  eq(run('10:05', history())[0].title, 'No watch data from last night');
+  eq(run('10:05', withNight({ sleep_score: 80 }))[0].title, 'No HRV from last night');
+  ok(/import is stuck/.test(run('10:05', history())[0].body));
+});
+test('morning: not before 05:00 and not after 11:00; only once a day; switched off', () => {
+  const rows = withNight({ hrv: 70, rhr: 50 });
   eq(run('04:55', rows), []); eq(run('11:00', rows), []); eq(run('10:55', rows).length, 1);
-});
-test('morning: only once a day', () => {
-  const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_h: 7 };
   eq(run('07:00', rows, { sent: new Set(['morning|' + T]) }), []);
-});
-test('morning: sleep only, no HRV yet → wait; after 10:00 neutral message', () => {
-  const rows = history(); rows[T] = { sleep_h: 7 };
-  eq(run('08:00', rows), []);
-  eq(run('10:05', rows)[0].title, 'Good morning – today: Strength A');
-});
-test('morning: switched off', () => {
-  const rows = history(); rows[T] = { hrv: 70, rhr: 50, sleep_h: 7 };
-  const p = L.mergePrefs({ morning: { on: false } });
-  eq(L.decide({ now: ms(T, '07:00'), prefs: p, days, rows, sent: new Set() }), []);
+  eq(L.decide({ now: ms(T, '07:00'), prefs: L.mergePrefs({ morning: { on: false } }), days, rows, sent: new Set() }), []);
 });
 test('morning: DST – Zurich time in summer (UTC+2)', () => {
   const z = L.zurich(Date.parse('2026-07-01T05:10:00Z'));
@@ -179,23 +189,14 @@ test('durationOf / shortTitle', () => {
   eq(L.shortTitle('Strength B · pull + upper body'), 'Strength B');
 });
 
-/* ---- "ill or pain" check-in: never a green light ---- */
-const green = { ...history(), [T]: { hrv: 70, rhr: 50, sleep_score: 85, sleep_h: 7.5 } };
+/* ---- «ill» in the check-in: you said so yourself, the morning stays quiet ---- */
 const sickDays = [{ ...days[0], sick: true }, days[1], days[2]];
-test('sick: the server sends "rest" instead of 🟢, also with green watch data', () => {
-  eq(run('07:00', green).map(x => x.title), ['🟢 Recovered – train as planned: Strength A']); // without check-in
-  const out = run('07:00', green, { days: sickDays });
-  eq(out.length, 1); eq(out[0].key, 'morning|' + T);
-  ok(out[0].title.startsWith('🤒') && !/train as planned|🟢/.test(out[0].title), out[0].title);
-});
-test('sick: sent without waiting for watch data, but still only once and only in the window', () => {
-  eq(run('07:00', history(), { days: sickDays }).length, 1);
+test('sick: no message (not even with low values), decided once and only in the window', () => {
+  const low = withNight({ hrv: 30, rhr: 52, sleep_score: 85 }, lowWeek(history()));
+  eq(run('07:00', low, { days: sickDays }), [{ key: 'morning|' + T, silent: true }]);
+  eq(run('07:00', history(), { days: sickDays }), [{ key: 'morning|' + T, silent: true }], 'also before the watch data');
   eq(run('07:00', history(), { days: sickDays, sent: new Set(['morning|' + T]) }), []);
   eq(run('04:30', history(), { days: sickDays }), []);
-});
-test('sick on a day without a plan entry still counts', () => {
-  const out = run('07:00', green, { days: [{ d: T, t: '', desc: '', k: 'r', sick: true }] });
-  ok(out[0].title.startsWith('🤒'));
 });
 
 /* ---- the app side (js/push.js) uploads the flag ---- */
@@ -219,6 +220,12 @@ test('js/push.js: planDays() marks today as sick after the check-in, 14 days ahe
   eq(d[0].sick, true); ok(!('sick' in d[1]));
   LD.planFor = () => null;
   eq(JSON.parse(JSON.stringify(ctx.LDPush.planDays())), [{ d: T, t: '', desc: '', k: 'r', sick: true }]);
+  /* report 18 / 09: the start of the day goes along (at, am); a rest day gets none */
+  ctx.LDOS = { dayStart: () => ({ at: '06:00', am: true }) };
+  LD.planFor = d => (d === add(T, 1) ? { t: 'Rest', d: '', k: 'r' } : { t: 'Easy run', d: '40 min', k: 'c' });
+  const st = JSON.parse(JSON.stringify(ctx.LDPush.planDays()));
+  eq([st[0].at, st[0].am, 'at' in st[1]], ['06:00', true, false]);
+  delete ctx.LDOS;
   /* 50 agents #42: a refused time is not saved and the page is drawn again (the field showed it as if saved) */
   let r = 0; LD.render = () => { r++; }; LD.save = () => {};
   LD.CHG.pushPref({ dataset: { k: 'morning.from' }, type: 'time', value: 'xx' });

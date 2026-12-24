@@ -477,6 +477,12 @@ function slots(d){
   const k=s=>s.at||(s.key==='main'?'00':'99');return out.sort((a,b)=>k(a)<k(b)?-1:1);
 }
 const dayPlanOf=d=>window.LDPlan.dayPlan(LD.state.plan,d,dayOf(d),LD.PT||{});
+/* the start of a day for the push and Lights out: at = the first session with a time (not rest, not skipped),
+   am = a morning session without a time (Lights out then uses the usual start, settings.sleep.def, on weekdays) */
+function dayStart(d){
+  const s=slots(d).filter(sl=>sl.p&&sl.p.k!=='r'&&sl.p.id!=='NOPLAN'),tm=s.filter(sl=>/^\d\d:\d\d$/.test(sl.at||''));
+  return {at:tm.length?tm[0].at:null,am:s.some(sl=>sl.key==='main'&&!sl.at)};
+}
 /* the day for the evening push and previews: every session with its minutes and mode (skipped ones flagged) */
 /* Training on a day with two sessions: which one is shown. ui.slot when chosen (only for that day), else the evening
    once the morning is done or it is 14:00, else the morning */
@@ -1629,6 +1635,6 @@ function planPick(d,id){
   snapUndo(d,PLAN_KEYS);unlinkMove(d,false);setDay(d,{plan:null,skip:null,why:null,mode:null,movedTo:null,movedFrom:null});sealUndo();
   LD.toast('Back to the plan',{a:'osUndo',l:'Undo'});LD.render();
 }
-window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,verdictFor:verdictFor,hrv7:hrv7,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,unlinkMove:unlinkMove,paceMS:paceMS,sessMin:sessMin,e1Clean:e1Clean};
+window.LDOS={lineSvg:lineSvg,barsSvg:barsSvg,detail:detail,cardioDay:cardioDay,today:today,plan:plan,trainTop:trainTop,trainBottom:trainBottom,prog:prog,hero:hero,ampelFor:ampelFor,verdictFor:verdictFor,hrv7:hrv7,dayStart:dayStart,planPick:planPick,assess:assess,reviewInput:reviewInput,weekStats:weekStats,slots:slots,dayItems:dayItems,trainSlots:trainSlots,unlinkMove:unlinkMove,paceMS:paceMS,sessMin:sessMin,e1Clean:e1Clean};
 LD.render();
 })();

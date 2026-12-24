@@ -48,13 +48,26 @@ export function durationOf(desc) {
 }
 const isRest = (d) => !d || d.k === "r";
 
-export function morningText(ampel, day) {
-  const rest = isRest(day), name = day && day.t ? shortTitle(day.t) : null;
-  if (ampel === "sick") return "🤒 Rest today – you feel ill or have pain, no hard training";
-  if (ampel === "green") return rest && day ? "🟢 Recovered – enjoy the rest day" : "🟢 Recovered – train as planned" + (name ? `: ${name}` : "");
-  if (ampel === "yellow") return "🟡 Take it a bit easier today";
-  if (ampel === "red") return "🔴 Recovery first – easy 30 min or rest";
-  return "Good morning – " + (rest && day ? "rest day today" : name ? `today: ${name}` : "your watch data is in");
+/* Silence means go (report 18): the morning message only says what to change today, and why.
+   V: verdict (js/ampel.js) · day: today's entry from the app. Returns {title, body} or null (nothing to change). */
+const WHY = {
+  sleep: "Sleep score under 50 last night.",
+  hrv: "HRV is well below your normal.",
+  rhr: "Resting HR is well above your normal.",
+  trend: "Your 7-day HRV is below your range.",
+};
+export function morningMsg(V, day) {
+  if (!V || isRest(day)) return null;
+  const name = shortTitle(day.t) || "today's session";
+  if (V.v === "slide") {
+    return { title: `Shorten ${name} today`,
+      body: (day.k === "s" ? "First 3 exercises, 2 sets each. About 25 min." : "Half the time, same intensity.") + " " + WHY.trend + " Tap to choose." };
+  }
+  if (V.v === "back" || V.v === "poor") {
+    return { title: `Go easy instead of ${name}`,
+      body: "30 min Zone 2 or a walk + 10 min mobility. " + (WHY[V.why] || "") + (V.v === "back" ? " Your week is low too." : "") };
+  }
+  return null; // go, ok, one bad night: train as planned, no message
 }
 
 /** the watch has delivered last night: hrv or sleep_h on today's row */
@@ -79,15 +92,23 @@ export function decide({ now, prefs, days, rows, sent }) {
   const m = prefs.morning;
 
   if (morningOpen(prefs, z, sent)) {
-    const row = (rows || {})[z.date], today = byDate(z.date);
-    if (today && today.sick) {
-      // the morning check-in says ill or pain: like the app, this overrides the traffic light (no "🟢 train as planned")
-      out.push({ key: `morning|${z.date}`, title: morningText("sick", today), body: "", tag: "ld-morning" });
-    } else if (hasWatchData(row)) {
-      const ampel = A.ampelFor(rows, row, z.date);
-      // sleep arrived but HRV not yet: wait for it, unless the last hour of the window has begun
-      const waitForHrv = ampel == null && A.num(row.hrv) == null && z.min < toMin(m.to) - 60;
-      if (!waitForHrv) out.push({ key: `morning|${z.date}`, title: morningText(ampel, byDate(z.date)), body: "", tag: "ld-morning" });
+    const row = (rows || {})[z.date], today = byDate(z.date), key = `morning|${z.date}`;
+    const lastHour = z.min >= toMin(m.to) - 60;
+    // silent: decided, nothing to send (marked as done, so the rows are not loaded again every 5 minutes)
+    const quiet = () => out.push({ key, silent: true });
+    if (today && today.sick) quiet(); // you said so yourself in the app: nothing to tell
+    else if (!hasWatchData(row) || A.num(row.hrv) == null) {
+      // a broken import must not look like «all good»: when the last hour of the window begins without last night's
+      // data (or without HRV), say so once; before that, wait for it
+      if (lastHour) out.push({ key, title: hasWatchData(row) ? "No HRV from last night" : "No watch data from last night",
+        body: "No verdict today. Open the app: Today says what is missing; if it repeats, the import is stuck.", tag: "ld-morning" });
+    } else {
+      const V = A.verdict(rows, row, z.date);
+      // the data came after the planned start: too late to change anything, stay quiet
+      const late = today && today.at && /^\d\d:\d\d$/.test(today.at) && z.min >= toMin(today.at);
+      const msg = late ? null : morningMsg(V, today);
+      if (msg) out.push({ key, title: msg.title, body: msg.body, tag: "ld-morning" });
+      else quiet();
     }
   }
 
