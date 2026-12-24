@@ -763,6 +763,7 @@ function slotHtml(d,sl,big){
     +(p.k!=='r'?'<button class="os-chk'+(dn?' on':'')+(wt?' wt':'')+'" '+(wt?'data-a="osUnwatch" data-d="'+d+'" data-id="'+esc(wt.id)+'" aria-label="Done from the watch. Tap to undo" title="From watch. Tap to undo"':'data-a="osDone" data-d="'+d+'" data-k="'+sl.key+'" aria-label="'+(dn?'Done':'Mark as done')+'"'+(auto?' disabled title="Done: logged"':''))+'>'+(dn?'✓':'')+(wt?WATCH_ICO:'')+'</button>':'<span class="os-chk rest" aria-hidden="true"></span>')
     +'<div class="os-slot-b"><div class="os-today-top"><span class="os-chip '+ty.c+'">'+ty.t+'</span>'+(sl.at?'<span class="os-muted">'+esc(sl.at)+'</span>':'')+(mode?'<span class="os-chip mode">'+esc(MODE[mode])+'</span>':'')+(wt?'<span class="os-from">'+WATCH_ICO+' from watch</span>':'')+(sl.extra!=null?'<button class="os-x" data-a="osDelExtra" data-d="'+d+'" data-i="'+sl.extra+'" aria-label="Remove this session">×</button>':'')+chg+'</div>'
     +(p.k==='r'&&/^rest/i.test(LD.planName(p))?'':'<div class="'+(big?'os-big':'os-mid')+'">'+esc(LD.planName(p))+'</div>')+ /* a rest day: the headline says it already, the card only says what to do */(!mode&&stepsOf(p).length?stepsHtml(p):desc?'<p class="os-desc">'+esc(desc)+'</p>':'')+(!mode&&!dn?fuelHtml(p,d,sl.key):'')
+    +(p.k==='c'&&easySport(p,mode)?(!dn?capBefore(easySport(p,mode)):wt?capAfter(tickAct(d,sl)):''):'') /* report 08 «Easy Cap»: the cap before, kept or not after */
     +(!dn&&window.LDWko?window.LDWko.slotLine(d,sl):'') /* workouts to watch and Zwift: Sent / Waiting / the reason (off by default) */
     +(!dn&&p.k!=='r'?painAsk(d,sl,mode):'') /* «Last run: knee hurt. Still there?» (report 13) */
     +(fb&&(fb.feel!=null||fb.note||fb.area||fb.pain)?'<p class="os-fb">'+[fb.feel!=null?'Felt '+fb.feel+'/10':null,fb.area?areaW(fb.area)+' hurt'+(fb.cleared?' · gone by '+esc(LD.fmtS(fb.cleared)):''):fb.pain?'pain':null,fb.note?esc(fb.note):null].filter(Boolean).join(' · ')+'</p>':'')
@@ -1047,6 +1048,74 @@ function acts(s){const r=rows()[s]||{},gd=LD.state.gdel||{};return (r.activities
 function actName(a){const t=String(a.type||'');return /virtual_ride|indoor/.test(t)?'Zwift ride':/cycl|ride/.test(t)?'Ride':/run/.test(t)?(a.trainer?'Treadmill run':'Run'):/swim/.test(t)?'Swim':/walk|hik/.test(t)?'Walk':(a.name||'Cardio');}
 function actKind(a){const n=actName(a);return /ride/i.test(n)?'Ride':/run/i.test(n)?'Run':'Other';}
 function pace(min,km){const x=Math.round(min*60/km);return Math.floor(x/60)+':'+String(x%60).padStart(2,'0');}
+/* ---------- endurance (js/endure.js): easy cap before and after, same heartbeat in Progress ---------- */
+/* every watch activity with its day, oldest first */
+function allActs(){const out=[];Object.keys(rows()).sort().forEach(d=>acts(d).forEach(a=>out.push(Object.assign({d:d},a))));return out;}
+/* an easy run or ride: «Easy instead», or a session the plan calls easy (not hard, not a test) → 'run' | 'ride', else null */
+function easySport(p,mode){
+  if(!p||p.k!=='c'||!window.LDPlan)return null;
+  const P=window.LDPlan,tg=P.tagsOf(p.id,p),sp=P.sport(p.id,p);
+  if(mode!=='easy'&&(tg.indexOf('easy')<0||tg.indexOf('hard')>=0||tg.indexOf('test')>=0))return null;
+  return sp==='run'?'run':sp==='bike'?'ride':null;
+}
+/* before: «Keep it under 148 bpm» from the newest zones of that sport in intervals.icu */
+function capBefore(sp){
+  const E=window.LDEndure,c=E&&sp?E.capOf(allActs(),sp):null;
+  return c?'<p class="os-cap"><b>Keep it under '+c.bpm+' bpm</b><small>Top of Zone 2 from your intervals.icu zones. Set it as a heart-rate alert on the watch.</small></p>':'';
+}
+/* after: «Easy kept. 41 of 44 min under 148.» or «Not easy: 17 min above 148. Start slower next time.» */
+function capAfter(a){
+  const v=a&&window.LDEndure?window.LDEndure.capVerdict(a):null;if(!v)return '';
+  return '<p class="os-cap '+(v.kept?'ok':'no')+'">'+(v.kept?'<b>Easy kept.</b> '+v.under+' of '+v.tot+' min under '+v.cap+'.':'<b>Not easy:</b> '+v.above+' min above '+v.cap+'. Start slower next time.')+'</p>';
+}
+/* the activity that ticked a slot off (watch), or null */
+function tickAct(d,sl){const tk=autoMap(d).get(sl.key);return tk&&!tk.own?acts(d).find(a=>String(a.id)===String(tk.id))||null:null;}
+/* easy sessions of the last 4 weeks with a watch activity: how many stayed under the cap */
+function capWeeks(t){
+  let n=0,k=0;
+  for(let i=27;i>=0;i--){const d=LD.add(t,-i);slots(d).forEach(sl=>{if(sl.key!=='main'&&sl.key!=='pm')return;if(!easySport(sl.p,slotMode(d,sl)))return;
+    const a=tickAct(d,sl),v=a&&window.LDEndure.capVerdict(a);if(v){n++;if(v.kept)k++;}});}
+  return {n:n,k:k};
+}
+/* «After an easy run today: 5:29 /km at 145 bpm · inside your usual range» (needs the curve, 6 easy runs) */
+function beatLine(a,s){
+  const E=window.LDEndure;if(!E||actKind(a)!=='Run')return '';
+  const r=E.sameBeat(allActs().filter(q=>q.d<=s),a.trainer?'belt':'out',s),p=r.line&&r.pts.find(q=>String(q.id)===String(a.id));if(!p)return '';
+  const band=r.line[r.pts.indexOf(p)],inside=Math.abs(p.v-band)<=r.band;
+  return '<p class="os-note">Same heartbeat: <b>'+paceMS(p.v)+' /km at '+r.ref+' bpm</b> · '+(inside?'inside your usual range':p.v<band?'faster than your usual range':'slower than your usual range (cold, wind, a hill or a tired day can do that)')+'.</p>';
+}
+/* the curve: one dot per easy run, the median of the last 4 as a line, the usual scatter as a band; faster on top */
+function beatSvg(r){
+  const W=cw(420),H=150,L=40,R=8,Tp=10,B=22,n=r.pts.length,lab='Pace at '+r.ref+' bpm';
+  const vs=r.pts.map(p=>p.v).concat(r.line.map(v=>v-r.band),r.line.map(v=>v+r.band));
+  let lo=Math.min.apply(null,vs),hi=Math.max.apply(null,vs);const pad=(hi-lo)*.08||2;lo-=pad;hi+=pad;
+  const x=i=>L+(W-L-R)*i/Math.max(1,n-1),y=v=>Tp+(H-Tp-B)*(v-lo)/(hi-lo),f=v=>v.toFixed(1);
+  let s='<svg class="os-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(lab)+'">';
+  s+='<path d="'+r.line.map((v,i)=>(i?'L':'M')+f(x(i))+' '+f(y(v-r.band))).join(' ')+' '+r.line.map((v,i)=>i).reverse().map(i=>'L'+f(x(i))+' '+f(y(r.line[i]+r.band))).join(' ')+' Z" fill="var(--os-ink)" opacity=".08"/>';
+  [lo+pad,hi-pad].forEach(v=>{s+='<text x="'+(L-6)+'" y="'+f(y(v)+4)+'" text-anchor="end">'+esc(paceMS(v))+'</text>';});
+  s+='<path d="'+r.line.map((v,i)=>(i?'L':'M')+f(x(i))+' '+f(y(v))).join(' ')+'" fill="none" stroke="var(--os-ink)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+  r.pts.forEach((p,i)=>{const tip=LD.fmtD(p.d)+' · '+paceMS(p.v)+' /km at '+r.ref+' bpm (ran '+paceMS(p.raw)+' at '+p.hr+')';
+    s+='<g class="os-hit" data-tip="'+esc(tip)+'"><circle cx="'+f(x(i))+'" cy="'+f(y(p.v))+'" r="10" fill="transparent"/><circle class="os-dotc" cx="'+f(x(i))+'" cy="'+f(y(p.v))+'" r="2.6" fill="var(--os-ink2)"><title>'+esc(tip)+'</title></circle></g>';});
+  s+='<text x="'+L+'" y="'+(H-4)+'">'+esc(LD.fmtS(r.pts[0].d))+'</text><text x="'+(W-R)+'" y="'+(H-4)+'" text-anchor="end">'+esc(LD.fmtS(r.pts[n-1].d))+'</text>';
+  return LD.chartWrap(s+'</svg>',lab);
+}
+/* Progress: «Am I getting fitter?» outdoor and treadmill apart, and how many easy days stayed easy */
+function enduranceHtml(t){
+  const E=window.LDEndure;if(!E)return '';
+  const all=allActs(),out=[];
+  [['out','Outdoor runs'],['belt','Treadmill runs']].forEach(q=>{
+    const r=E.sameBeat(all,q[0],t);if(!r.n)return;
+    if(!r.line){out.push('<div class="os-subh">'+q[1]+'</div><p class="os-note">'+r.n+' of '+r.need+' easy runs collected. The curve starts at '+r.need+'.</p>');return;}
+    const d=Math.round(Math.abs(r.delta)),when=r.since?'since '+LD.fmtS(r.thenD):'than 8 weeks ago';
+    out.push('<div class="os-subh">'+q[1]+'</div><div class="os-beat"><b>At '+r.ref+' bpm you run '+paceMS(r.now)+' /km</b><small>'
+      +esc(r.level?'Level · within normal scatter ('+d+' s, scatter ±'+Math.round(r.s)+' s)':d+' s per km '+(r.delta>0?'faster':'slower')+' '+when)+' · '+r.n+' easy runs</small></div>'+beatSvg(r));
+  });
+  const cw4=capWeeks(t);
+  if(cw4.n)out.push('<div class="os-subh">Easy days kept easy · 4 weeks</div><div class="os-beat"><b>'+cw4.k+' of '+cw4.n+'</b><small>at least 80 % of the time under the top of Zone 2</small></div>');
+  if(!out.length)return '';
+  return sec('Am I getting fitter?','<div class="os-panel os-pad">'+out.join('')
+    +'<p class="os-note os-foot2">Easy runs only: from 25 min, 70 % of the time in Zone 1–2, outdoor at most 15 m climb per km. The pace is scaled to one heart rate, an estimate for a narrow range. Dot: one run · line: median of the last 4 · band: your usual scatter. Cold, wind, snow and the wrist sensor move single dots. On the treadmill the pace comes from the watch and can be off. Zwift rides join once power data arrives.</p></div>');
+}
 const hm=m=>m==null?'–':Math.floor(m/60)+':'+String(Math.round(m%60)).padStart(2,'0');
 const planMin=p=>{const v=planMins(p);return v||null;};
 function zoneBar(z,title){
@@ -1057,7 +1126,7 @@ function zoneBar(z,title){
 }
 /* val may be pre-built HTML only when passed as {h:'...'}; everything else is escaped */
 function stat(lab,val,unit,sub){return '<div class="os-st"><span>'+esc(lab)+'</span><b>'+(val&&val.h!=null?val.h:esc(val))+(unit?'<small>'+esc(unit)+'</small>':'')+'</b>'+(sub?'<em>'+esc(sub)+'</em>':'')+'</div>';}
-function actHtml(a,p,s){
+function actHtml(a,p,s,easy){
   const k=actKind(a),run=k==='Run',z=LD.state.sessions.find(q=>q.gid===String(a.id)),pm=planMin(p);
   const tm=a.start&&a.start.length>15?a.start.slice(11,16):'';
   let h='<div class="os-act-h">'+ico(k)+'<span class="os-rt"><b>'+esc(actName(a))+'</b><small>'+(tm?esc(tm)+' · ':'')+'from Garmin</small></span>'
@@ -1077,6 +1146,8 @@ function actHtml(a,p,s){
     +(a.gct?stat('Ground contact',a.gct,'ms'):'')
     +(a.vert?stat('Vertical osc.',a.vert,'cm'):'')
     +'</div>';
+  if(easy)h+=capAfter(a);
+  h+=beatLine(a,s);
   if(a.intv&&a.intv.length)h+='<p class="os-note">Intervals: <b>'+esc(a.intv.join(' · '))+'</b>'+(a.laps?' · '+a.laps+' laps':'')+'</p>';
   h+=zoneBar(a.hrz,'Heart-rate zones')+zoneBar(a.pz,'Power zones');
   if(a.decoup!=null)h+='<p class="os-note">Aerobic decoupling <b>'+esc(a.decoup)+' %</b>'+(Math.abs(a.decoup)<5?' · heart rate stayed steady, solid base.':' · heart rate drifted, the base still needs work.')+'</p>';
@@ -1090,7 +1161,8 @@ function cardioDay(s,sl){
   /* sl: one session of a two-session day (Training «Morning | Evening»): its plan, and only the activity that ticked it */
   const p=sl?sl.p:LD.planFor(s),t=LD.T(),tk=sl?autoMap(s).get(sl.key):null;
   const list=sl?acts(s).filter(a=>tk&&String(a.id)===tk.id):acts(s);
-  if(list.length)return list.map(a=>actHtml(a,p,s)).join('');
+  const easy=!!easySport(p,slotMode(s,sl||{key:'main'}));
+  if(list.length)return list.map(a=>actHtml(a,p,s,easy)).join('');
   const g=window.LDGarmin,last=g&&g.latest?g.latest():null,imp=g&&g.status?agoText(g.status().imp):'';
   /* Easy / Short / On the road: the planned steps and fueling no longer fit, the mode says what to do (50 agents #04) */
   const md=slotMode(s,sl||{key:'main'});
@@ -1099,6 +1171,7 @@ function cardioDay(s,sl){
     +'<section class="os-panel os-wait"><div class="os-big sm">'+(s>t?'Planned.':'Waiting for Garmin.')+'</div><p class="os-desc">'
     +(s>t?'After the session, time, heart rate, power and zones show up here by themselves.':'Garmin → intervals.icu → here, automatically several times a day; the import can run hours late. Nothing to type in.'+(imp?' Last import '+esc(imp)+'.':'')+(last?' Newest watch day: '+esc(LD.fmtS(last))+'.':''))+'</p>'
     +'<div class="os-cta"><button class="btn ghost" data-a="osRefresh">Check now</button><button class="os-link" data-a="tmode" data-m="cardio">Log by hand instead</button></div></section>';
+  if(easy&&s>=t){const cb=capBefore(easySport(p,md));if(cb)h='<section class="os-panel os-pad os-plan-c">'+cb+'</section>'+h;} /* report 08 «Easy Cap»: the one number before an easy session */
   return h;
 }
 function doneToday(t){const a=acts(t)[0];return a?'✓ Done · '+hm(a.min)+(a.km?' · '+LD.r1(a.km)+' km':'')+(a.watts?' · '+Math.round(a.watts)+' W':'')+(a.hr?' · '+Math.round(a.hr)+' bpm':''):null;}
@@ -1241,7 +1314,7 @@ function prog(){
   /* the page is long: jump marks to its four parts */
   h+='<nav class="os-jump" aria-label="Jump to">'+[['train','Training'],['rec','Recovery'],['str','Strength'],['body','Tests & weight']].map(q=>'<button class="os-jc" data-a="osJump" data-id="pj-'+q[0]+'">'+q[1]+'</button>').join('')+'</nav>';
   h+='<div id="pj-train" class="os-anchor"></div>'+sec('Training',perf(t),prRange());
-  h+=recordsHtml()+formHtml(t)+curvesHtml();
+  h+=enduranceHtml(t)+recordsHtml()+formHtml(t)+curvesHtml();
   let tr='';
   const N=normalRange();
   tr+=trend('rd','HRV · 7 days','ms',H7,{sub:'the trend behind the verdict',band:N&&N.hrv,fmt:v=>Math.round(v),go:goD('rd')});

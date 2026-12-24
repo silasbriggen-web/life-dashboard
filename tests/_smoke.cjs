@@ -31,7 +31,7 @@ store['silas.life.v1']=JSON.stringify(old);
 const root=path.join(__dirname,'..','js');
 let pass=0,fail=0;
 const ok=(v,msg)=>{if(v){pass++;}else{fail++;console.log('FAIL '+msg);}};
-['config','workout','plan','ampel','watch','review','lift','app','sync','garmin','brief','os','push','wko'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
+['config','workout','plan','ampel','watch','endure','review','lift','app','sync','garmin','brief','os','push','wko'].forEach(f=>{try{vm.runInThisContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),{filename:f+'.js'});}catch(e){ok(false,'load '+f+': '+e.stack);}});
 const LD=window.LD,view=()=>el('#view').innerHTML,strip=h=>h.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
 const go=(a,ds)=>LD.ACT[a]({dataset:ds||{}});
 const sheet=()=>{const h=view(),i=h.indexOf('class="os-sheet"');return i<0?'':strip(h.slice(i));};
@@ -340,6 +340,25 @@ try{
    ok(!/os-from/.test(view()),'a 6 min run does not tick a planned 45 min run (Audit 1 H3)');
    window.LDGarmin={rows:()=>({[t]:{activities:[{id:992,type:'cycling',start:t+' 07:05:00',min:60}]}})};delete st.days[t].unauto;LD.render();
    ok(!/os-from/.test(view())&&st.days[t].plan==='RUN_E','a ride does not tick a planned run and moves nothing');
+   window.LDGarmin=realG;if(dd)st.days[t]=dd;else delete st.days[t];LD.render();}
+  // report 08 «Easy Cap», 12/10 «Same Heartbeat»: the cap before an easy run, kept or not after, the curve in Progress
+  {const realG=window.LDGarmin,dd=st.days[t]?JSON.parse(JSON.stringify(st.days[t])):null,R={},zb=[130,148,160,170,180];
+   st.days[t]=Object.assign({},st.days[t],{plan:'RUN_E'});delete st.days[t].skip;delete st.days[t].unauto;delete st.days[t].mode;
+   for(let i=1;i<=3;i++)R[LD.add(t,-7*i)]={activities:[{id:'e'+i,type:'running',start:LD.add(t,-7*i)+' 07:00:00',min:50,km:9+(8-i)*0.05,hr:145,hrz:[5,40,5,0,0],hrz_b:zb}]};
+   window.LDGarmin={rows:()=>R};LD.ui.tab='prog';LD.render();
+   ok(/3 of 6 easy runs collected/.test(strip(view())),'Progress: too few easy runs says how many');
+   for(let i=4;i<=8;i++)R[LD.add(t,-7*i)]={activities:[{id:'e'+i,type:'running',start:LD.add(t,-7*i)+' 07:00:00',min:50,km:9+(8-i)*0.05,hr:145,hrz:[5,40,5,0,0],hrz_b:zb}]};
+   LD.ui.tab='today';LD.render();
+   ok(/Keep it under 148 bpm/.test(strip(view())),'easy run today: the cap before');
+   R[t]={activities:[{id:'e0',type:'running',start:t+' 07:05:00',min:44,km:8.2,hr:150,hrz:[4,36,4,0,0],hrz_b:zb}]};LD.render();
+   ok(/Easy kept\. 40 of 44 min under 148/.test(strip(view()))&&!/Keep it under/.test(strip(view())),'after: easy kept with the minutes: '+(strip(view()).match(/Easy kept.{0,40}|Not easy.{0,40}/)||[''])[0]);
+   ok(/Same heartbeat: \d:\d\d \/km at 145 bpm · /.test(strip(LDOS.cardioDay(t))),'Training: today’s run on the same-heartbeat scale: '+(strip(LDOS.cardioDay(t)).match(/Same heartbeat.{0,80}/)||[''])[0]);
+   LD.ui.tab='prog';LD.render();let v=strip(view());
+   ok(/Am I getting fitter\?/.test(v)&&/At 145 bpm you run \d:\d\d \/km/.test(v)&&/faster since|faster than 8 weeks ago|Level/.test(v),'Progress: the same-heartbeat curve: '+(v.match(/At \d+ bpm.{0,90}/)||[''])[0]);
+   ok(/Easy days kept easy · 4 weeks \d+ of \d+/.test(v),'Progress: easy days kept: '+(v.match(/Easy days kept.{0,40}/)||[''])[0]);
+   ok(!/Treadmill runs/.test(v),'no treadmill block without treadmill runs');
+   LD.ui.tab='today';R[t].activities[0].hrz=[4,20,16,4,0];LD.render();ok(/Not easy: 20 min above 148/.test(strip(view())),'after: not easy');
+   st.days[t].plan='RUN_I';LD.render();ok(!/Keep it under|Easy kept|Not easy/.test(strip(view())),'a hard session gets no cap');
    window.LDGarmin=realG;if(dd)st.days[t]=dd;else delete st.days[t];LD.render();}
   // traffic light → plan: one tap, existing mode, Undo
   {const kept=JSON.stringify(st.days[t]||null);st.days[t]=Object.assign({},st.days[t]);delete st.days[t].mode;delete st.days[t].skip;

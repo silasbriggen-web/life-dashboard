@@ -1,6 +1,6 @@
 /* Service worker: makes the app open offline.
    Bump VERSION whenever you change any app file, so phones and desktops pick up the update. */
-const VERSION = 'ld-2026-12-24-30';
+const VERSION = 'ld-2026-12-24-31';
 const CORE = [
   './',
   'index.html',
@@ -12,6 +12,7 @@ const CORE = [
   'js/plan.js',
   'js/ampel.js',
   'js/watch.js',
+  'js/endure.js',
   'js/review.js',
   'js/lift.js',
   'js/app.js',

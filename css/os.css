@@ -710,3 +710,7 @@ body.rt-on .toast{bottom:calc(160px + env(safe-area-inset-bottom,0px))}
 .os-wko{font-size:13px;color:var(--muted);margin:6px 0 0}
 .os-wko.ok{color:var(--ok-text)}
 .os-wko.no,.os-wko.err{color:var(--warn)}
+/* endurance (js/endure.js): the easy cap, same heartbeat */
+.os-cap{margin:8px 0 0;font-size:14px}.os-cap b{font-weight:600}.os-cap small{display:block;color:var(--muted);font-size:12.5px;margin-top:1px}
+.os-cap.ok{color:var(--ok-text)}.os-cap.no{color:var(--warn)}
+.os-beat{margin:4px 0 8px}.os-beat b{display:block;font-size:20px;font-weight:600}.os-beat small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
