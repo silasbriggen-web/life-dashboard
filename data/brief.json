@@ -1,56 +1,74 @@
 {
- "generated": "2026-12-24T17:45:51.907679+00:00",
+ "generated": "2026-12-25T08:03:46.164013+00:00",
  "news": [
   {
-   "t": "Kulturnews in Kurzform – «Avengers: Doomsday»: Disney verlangt mehr für Bonus-Szenen",
-   "l": "https://www.srf.ch/kultur/gesellschaft-religion/kulturnews-in-kurzform-avengers-doomsday-disney-verlangt-mehr-fuer-bonus-szenen",
-   "d": "2026-12-24T15:08:08+00:00",
+   "t": "Anhaltende Faszination – Harry Potter: Der junge Zauberer wird und wird nicht älter",
+   "l": "https://www.srf.ch/kultur/gesellschaft-religion/anhaltende-faszination-harry-potter-der-junge-zauberer-wird-und-wird-nicht-aelter",
+   "d": "2026-12-25T08:00:03+00:00",
    "s": "SRF"
   },
   {
-   "t": "Krieg im Jemen – Die Stadt Taiz kämpft ums Überleben",
-   "l": "https://www.srf.ch/news/international/krieg-im-jemen-die-stadt-taiz-kaempft-ums-ueberleben",
-   "d": "2026-12-24T15:07:22+00:00",
+   "t": "Preise an Zapfsäulen sinken – Treibstoffversorgung: Lage in der Schweiz entspannt sich",
+   "l": "https://www.srf.ch/news/schweiz/preise-an-zapfsaeulen-sinken-treibstoffversorgung-lage-in-der-schweiz-entspannt-sich",
+   "d": "2026-12-25T07:17:15+00:00",
+   "s": "SRF"
+  },
+  {
+   "t": "Drohkulisse gegen Kuba – Trump erhöht Druck auf Kuba und lässt Militärschlag offen",
+   "l": "https://www.srf.ch/news/international/drohkulisse-gegen-kuba-trump-erhoeht-druck-auf-kuba-und-laesst-militaerschlag-offen",
+   "d": "2026-12-25T06:43:15+00:00",
+   "s": "SRF"
+  },
+  {
+   "t": "Gefragte Games – Schweizer Videospielbranche stellt neuen Rekord auf",
+   "l": "https://www.srf.ch/news/dialog/gefragte-games-schweizer-videospielbranche-stellt-neuen-rekord-auf",
+   "d": "2026-12-25T06:14:20+00:00",
+   "s": "SRF"
+  },
+  {
+   "t": "SRF-DOK «Inside High Society» – «Die hohe Pelzmanteldichte in St. Moritz hat sich bestätigt»",
+   "l": "https://www.srf.ch/radio-srf-3/srf-dok-inside-high-society-die-hohe-pelzmanteldichte-in-st-moritz-hat-sich-bestaetigt",
+   "d": "2026-12-25T05:56:52+00:00",
+   "s": "SRF"
+  },
+  {
+   "t": "Mitternachtsmesse in Rom – Papst: Friede von Weihnachten soll sich in Welt ausbreiten",
+   "l": "https://www.srf.ch/news/international/mitternachtsmesse-in-rom-papst-friede-von-weihnachten-soll-sich-in-welt-ausbreiten",
+   "d": "2026-12-25T00:36:02+00:00",
+   "s": "SRF"
+  },
+  {
+   "t": "Krieg in der Ukraine – Belgien übergibt der Ukraine zehn F-16-Kampfflugzeuge",
+   "l": "https://www.srf.ch/news/international/ukraine/krieg-in-der-ukraine-belgien-uebergibt-der-ukraine-zehn-f-16-kampfflugzeuge",
+   "d": "2026-12-24T21:54:01+00:00",
    "s": "SRF"
   },
   {
    "t": "Feiern trotz Krieg – Bethlehem empfängt lateinischen Patriarchen an Weihnachten",
    "l": "https://www.srf.ch/news/international/feiern-trotz-krieg-bethlehem-empfaengt-lateinischen-patriarchen-an-weihnachten",
-   "d": "2026-12-24T15:05:15+00:00",
-   "s": "SRF"
-  },
-  {
-   "t": "Streit um Smart Glasses – Heimliches Filmen: Gericht nimmt Meta in die Verantwortung",
-   "l": "https://www.srf.ch/news/wirtschaft/streit-um-smart-glasses-heimliches-filmen-gericht-nimmt-meta-in-die-verantwortung",
-   "d": "2026-12-24T14:47:49+00:00",
-   "s": "SRF"
-  },
-  {
-   "t": "Volle Spitalnotfallstationen – Wann muss ich über die Festtage auf den Notfall und wann nicht?",
-   "l": "https://www.srf.ch/news/schweiz/volle-spitalnotfallstationen-wann-muss-ich-ueber-die-festtage-auf-den-notfall-und-wann-nicht",
-   "d": "2026-12-24T13:43:26+00:00",
-   "s": "SRF"
-  },
-  {
-   "t": "Neu im Stream – Justin Timberlake: Kann diese Doku sein Image retten?",
-   "l": "https://www.srf.ch/kultur/film-serien/neu-im-stream-justin-timberlake-kann-diese-doku-sein-image-retten",
-   "d": "2026-12-24T13:06:57+00:00",
-   "s": "SRF"
-  },
-  {
-   "t": "Weihnachtsessen in Europa – Diese Gerichte werden bei unseren europäischen Nachbarn serviert",
-   "l": "https://www.srf.ch/radio-srf-1/weihnachtsessen-in-europa-diese-gerichte-werden-bei-unseren-europaeischen-nachbarn-serviert",
-   "d": "2026-12-24T13:04:59+00:00",
-   "s": "SRF"
-  },
-  {
-   "t": "Pakistan – Mindestens 27 Tote bei Selbstmordanschlag in Pakistan",
-   "l": "https://www.srf.ch/news/international/pakistan-mindestens-27-tote-bei-selbstmordanschlag-in-pakistan",
-   "d": "2026-12-24T13:02:58+00:00",
+   "d": "2026-12-24T19:26:25+00:00",
    "s": "SRF"
   }
  ],
  "sport": [
+  {
+   "t": "Familie hilft Tigers-Stürmer – Ein Spiel als Zuschauer bringt für Schmutz die Wende",
+   "l": "https://www.srf.ch/sport/eishockey/national-league/familie-hilft-tigers-stuermer-ein-spiel-als-zuschauer-bringt-fuer-schmutz-die-wende",
+   "d": "2026-12-25T08:01:12+00:00",
+   "s": "SRF Sport"
+  },
+  {
+   "t": "Im Wert von 6,5 bis 7,5 Mio. – Schumachers früherer Bugatti wird versteigert",
+   "l": "https://www.srf.ch/sport/mehr-sport/allgemein/im-wert-von-6-5-bis-7-5-mio-schumachers-frueherer-bugatti-wird-versteigert",
+   "d": "2026-12-25T07:09:15+00:00",
+   "s": "SRF Sport"
+  },
+  {
+   "t": "News aus dem Tennis – Kein Comeback für Draper «Down Under»",
+   "l": "https://www.srf.ch/sport/tennis/news-aus-dem-tennis-kein-comeback-fuer-draper-down-under",
+   "d": "2026-12-25T06:58:29+00:00",
+   "s": "SRF Sport"
+  },
   {
    "t": "1. Station nach YB-Entlassung – Zurück im Trainerbusiness: Contini übernimmt den FC Aarau",
    "l": "https://www.srf.ch/sport/fussball/challenge-league/1-station-nach-yb-entlassung-zurueck-im-trainerbusiness-contini-uebernimmt-den-fc-aarau",
@@ -68,24 +86,6 @@
    "l": "https://www.srf.ch/sport/eishockey/spengler-cup/quiz-zum-spengler-cup-sind-sie-reif-fuer-den-turniersieg-in-davos",
    "d": "2026-12-24T14:33:10+00:00",
    "s": "SRF Sport"
-  },
-  {
-   "t": "Seit 1984 ohne Unterbruch Gast – Darum fehlt das Team Canada dieses Jahr am Spengler Cup",
-   "l": "https://www.srf.ch/sport/eishockey/spengler-cup/seit-1984-ohne-unterbruch-gast-darum-fehlt-das-team-canada-dieses-jahr-am-spengler-cup",
-   "d": "2026-12-24T14:32:48+00:00",
-   "s": "SRF Sport"
-  },
-  {
-   "t": "Start am Samstag – alle Infos – Schweizer Dominanz: Vorhang auf zum 98. Spengler Cup",
-   "l": "https://www.srf.ch/sport/eishockey/spengler-cup/start-am-samstag-alle-infos-schweizer-dominanz-vorhang-auf-zum-98-spengler-cup",
-   "d": "2026-12-24T14:32:33+00:00",
-   "s": "SRF Sport"
-  },
-  {
-   "t": "Spengler Cup: Gruppe Torriani – Ilves Tampere: Rückkehr nach 54 Jahren",
-   "l": "https://www.srf.ch/sport/eishockey/spengler-cup/spengler-cup-gruppe-torriani-ilves-tampere-rueckkehr-nach-54-jahren",
-   "d": "2026-12-24T14:32:17+00:00",
-   "s": "SRF Sport"
   }
  ],
  "science": [
@@ -94,6 +94,12 @@
    "l": "https://www.sciencedaily.com/releases/2026/12/261220024136.htm",
    "d": "2026-12-24T14:22:59+00:00",
    "s": "Nutrition"
+  },
+  {
+   "t": "Just 5 minutes with AI changed nearly 1 in 3 people’s minds",
+   "l": "https://www.sciencedaily.com/releases/2026/12/261223070758.htm",
+   "d": "2026-12-24T11:11:57+00:00",
+   "s": "AI"
   },
   {
    "t": "Stanford scientists discover a surprising way to reverse memory loss through the gut",
@@ -130,12 +136,6 @@
    "l": "https://www.sciencedaily.com/releases/2026/12/261221073127.htm",
    "d": "2026-12-21T12:31:27+00:00",
    "s": "Healthy aging"
-  },
-  {
-   "t": "Losing muscle as you age could signal a 42% higher risk of dementia",
-   "l": "https://www.sciencedaily.com/releases/2026/12/261215075926.htm",
-   "d": "2026-12-21T12:23:15+00:00",
-   "s": "Fitness"
   }
  ]
 }
