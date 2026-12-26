@@ -1,56 +1,68 @@
 {
- "generated": "2026-12-25T17:47:19.268739+00:00",
+ "generated": "2026-12-26T07:48:07.626710+00:00",
  "news": [
   {
-   "t": "Vorfall in Nato-Land – Russische Rakete über Finnland: Wie gefährlich ist der Vorfall?",
-   "l": "https://www.srf.ch/news/international/vorfall-in-nato-land-russische-rakete-ueber-finnland-wie-gefaehrlich-ist-der-vorfall",
-   "d": "2026-12-25T16:38:15+00:00",
+   "t": "Die Welt in Unordnung – Kriege, Krisen und Konflikte – und ein bisschen Hoffnung",
+   "l": "https://www.srf.ch/news/international/die-welt-in-unordnung-kriege-krisen-und-konflikte-und-ein-bisschen-hoffnung",
+   "d": "2026-12-26T06:52:21+00:00",
+   "s": "SRF"
+  },
+  {
+   "t": "Filmcheck – Harry Potters Tarnumhang: Wie realistisch ist Unsichtbarkeit?",
+   "l": "https://www.srf.ch/wissen/technik/filmcheck-harry-potters-tarnumhang-wie-realistisch-ist-unsichtbarkeit",
+   "d": "2026-12-26T06:02:49+00:00",
+   "s": "SRF"
+  },
+  {
+   "t": "Monatliche Europrämie – Finanzielle Unterstützung soll junge Menschen auf Sizilien halten",
+   "l": "https://www.srf.ch/news/international/monatliche-europraemie-finanzielle-unterstuetzung-soll-junge-menschen-auf-sizilien-halten",
+   "d": "2026-12-25T19:37:13+00:00",
+   "s": "SRF"
+  },
+  {
+   "t": "Krieg in der Ukraine – Nach Waffenruhe: Ukrainische Behörden melden Raketenangriffe",
+   "l": "https://www.srf.ch/news/international/ukraine/krieg-in-der-ukraine-nach-waffenruhe-ukrainische-behoerden-melden-raketenangriffe",
+   "d": "2026-12-25T19:21:02+00:00",
    "s": "SRF"
   },
   {
    "t": "Von Pakistan bis Australien – So wird in anderen Ländern Weihnachten gefeiert",
    "l": "https://www.srf.ch/news/gesellschaft/von-pakistan-bis-australien-so-wird-in-anderen-laendern-weihnachten-gefeiert",
-   "d": "2026-12-25T16:02:04+00:00",
-   "s": "SRF"
-  },
-  {
-   "t": "Plötzlich Rockstar – Britische Kultrocker «Nazareth» touren mit Baselbieter Leadsänger",
-   "l": "https://www.srf.ch/news/schweiz/ploetzlich-rockstar-britische-kultrocker-nazareth-touren-mit-baselbieter-leadsaenger",
-   "d": "2026-12-25T15:35:39+00:00",
-   "s": "SRF"
-  },
-  {
-   "t": "Zurück als Streamingserie – Viel Neues, viel Altes: Die Neuauflage von Harry Potter",
-   "l": "https://www.srf.ch/kultur/film-serien/zurueck-als-streamingserie-viel-neues-viel-altes-die-neuauflage-von-harry-potter",
-   "d": "2026-12-25T14:54:10+00:00",
-   "s": "SRF"
-  },
-  {
-   "t": "Krieg im Nahen Osten – Eisenkot trifft Netanjahu inmitten politischer Spannungen",
-   "l": "https://www.srf.ch/news/international/nahost/krieg-im-nahen-osten-eisenkot-trifft-netanjahu-inmitten-politischer-spannungen",
-   "d": "2026-12-25T14:34:29+00:00",
-   "s": "SRF"
-  },
-  {
-   "t": "Wildwest bei E-Bikes – Fatbikes aus dem Internet: zu schnell, zu gefährlich",
-   "l": "https://www.srf.ch/news/dialog/wildwest-bei-e-bikes-fatbikes-aus-dem-internet-zu-schnell-zu-gefaehrlich",
-   "d": "2026-12-25T14:04:06+00:00",
+   "d": "2026-12-25T19:19:33+00:00",
    "s": "SRF"
   },
   {
    "t": "«Urbi et Orbi» – Papst mahnt Menschlichkeit in Zeiten von Krieg und Krisen",
    "l": "https://www.srf.ch/news/international/urbi-et-orbi-papst-mahnt-menschlichkeit-in-zeiten-von-krieg-und-krisen",
-   "d": "2026-12-25T13:17:24+00:00",
+   "d": "2026-12-25T19:18:48+00:00",
    "s": "SRF"
   },
   {
-   "t": "Krieg in der Ukraine – Abgeschossenes Objekt in Finnland war russische Marschflugrakete",
-   "l": "https://www.srf.ch/news/international/ukraine/krieg-in-der-ukraine-abgeschossenes-objekt-in-finnland-war-russische-marschflugrakete",
-   "d": "2026-12-25T13:09:25+00:00",
+   "t": "Heimlich filmende Brillen – «Mittlerweile sind Millionen Smart Glasses im Umlauf»",
+   "l": "https://www.srf.ch/news/schweiz/heimlich-filmende-brillen-mittlerweile-sind-millionen-smart-glasses-im-umlauf",
+   "d": "2026-12-25T19:07:11+00:00",
+   "s": "SRF"
+  },
+  {
+   "t": "Krippenfiguren zum Basteln – Wie Schwester Anitas Weihnachtsfiguren bis nach Thailand kamen",
+   "l": "https://www.srf.ch/news/dialog/krippenfiguren-zum-basteln-wie-schwester-anitas-weihnachtsfiguren-bis-nach-thailand-kamen",
+   "d": "2026-12-25T17:52:32+00:00",
    "s": "SRF"
   }
  ],
  "sport": [
+  {
+   "t": "Es geht um 220 Mio. in der NBA – Towns vor Mega-Vertrag bei den Knicks",
+   "l": "https://www.srf.ch/sport/mehr-sport/basketball/es-geht-um-220-mio-in-der-nba-towns-vor-mega-vertrag-bei-den-knicks",
+   "d": "2026-12-25T19:55:00+00:00",
+   "s": "SRF Sport"
+  },
+  {
+   "t": "Christmas-Kracher in der NBA – Die Spurs revanchieren sich für die Final-Pleite",
+   "l": "https://www.srf.ch/sport/mehr-sport/basketball/christmas-kracher-in-der-nba-die-spurs-revanchieren-sich-fuer-die-final-pleite",
+   "d": "2026-12-25T19:50:31+00:00",
+   "s": "SRF Sport"
+  },
   {
    "t": "Schaufenster für NHL-Draft – Die U20-WM ist für Neuenschwander mehr als «nur» ein Turnier",
    "l": "https://www.srf.ch/sport/eishockey/nationalmannschaft/schaufenster-fuer-nhl-draft-die-u20-wm-ist-fuer-neuenschwander-mehr-als-nur-ein-turnier",
@@ -73,18 +85,6 @@
    "t": "7 Spiele in der Premier League – Dieses Jahr bietet der Boxing Day wieder volles Programm",
    "l": "https://www.srf.ch/sport/fussball/internationale-ligen/7-spiele-in-der-premier-league-dieses-jahr-bietet-der-boxing-day-wieder-volles-programm",
    "d": "2026-12-25T14:57:51+00:00",
-   "s": "SRF Sport"
-  },
-  {
-   "t": "Winkt nun an den richtigen Ort – Heuer noch ungeschlagen: Hürzeler im Dezember plötzlich im Hoch",
-   "l": "https://www.srf.ch/sport/fussball/internationale-ligen/winkt-nun-an-den-richtigen-ort-heuer-noch-ungeschlagen-huerzeler-im-dezember-ploetzlich-im-hoch",
-   "d": "2026-12-25T14:57:18+00:00",
-   "s": "SRF Sport"
-  },
-  {
-   "t": "News aus dem Tennis – Kein Comeback für Draper «Down Under»",
-   "l": "https://www.srf.ch/sport/tennis/news-aus-dem-tennis-kein-comeback-fuer-draper-down-under",
-   "d": "2026-12-25T14:32:09+00:00",
    "s": "SRF Sport"
   }
  ],
